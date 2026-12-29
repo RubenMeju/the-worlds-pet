@@ -10,9 +10,16 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from . import services
+from . import retrieval, services
+from .ai import AIProviderError, create_ai_provider
 from .models import Personality
-from .serializers import HealthSerializer, PetNotSeededSerializer, PetStateSerializer
+from .serializers import (
+    AskRequestSerializer,
+    AskResponseSerializer,
+    HealthSerializer,
+    PetNotSeededSerializer,
+    PetStateSerializer,
+)
 
 
 def _database_ok() -> bool:
@@ -23,6 +30,57 @@ def _database_ok() -> bool:
         return True
     except Exception:
         return False
+
+
+@extend_schema(
+    operation_id="askPet",
+    tags=["pet"],
+    request=AskRequestSerializer,
+    responses={
+        200: AskResponseSerializer,
+        400: AskRequestSerializer,
+        503: PetNotSeededSerializer,
+    },
+)
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def ask_view(request):
+    """Preguntar a la mascota.
+
+    Solo lee la memoria: no guarda la pregunta ni crea conocimiento.
+    UNKNOWN/DISPUTED/AMBIGUOUS nunca llaman al proveedor; KNOWN redacta
+    ceñido a los claims recuperados, con plantilla conservadora ante
+    cualquier fallo del proveedor. Sin throttling todavía (ver roadmap,
+    limitación antes de exposición pública).
+    """
+    if services.get_pet() is None:
+        return Response({"error": "pet_not_seeded"}, status=503)
+
+    serializer = AskRequestSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+
+    try:
+        provider = create_ai_provider()
+    except AIProviderError:
+        provider = None
+
+    answer = retrieval.answer_question(
+        data["question"], language=data.get("language"), provider=provider
+    )
+    body = AskResponseSerializer(
+        {
+            "status": answer.status.value,
+            "pet_text": answer.pet_text,
+            "language": answer.language,
+            "ai_used": answer.ai_used,
+            "concept_term": answer.concept_term,
+            "learned_from_language": answer.learned_from_language,
+            "ambiguous_term": answer.ambiguous_term,
+            "candidate_count": answer.candidate_count,
+        }
+    ).data
+    return Response(body)
 
 
 @extend_schema(

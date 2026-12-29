@@ -1,4 +1,7 @@
+from django.conf import settings
 from rest_framework import serializers
+
+from .textnorm import canonicalize_language_tag
 
 
 class HealthSerializer(serializers.Serializer):
@@ -27,3 +30,35 @@ class PetStateSerializer(serializers.Serializer):
 
 class PetNotSeededSerializer(serializers.Serializer):
     error = serializers.CharField()
+
+
+class AskRequestSerializer(serializers.Serializer):
+    question = serializers.CharField(
+        max_length=int(getattr(settings, "ASK_QUESTION_MAX_LENGTH", 500)),
+        trim_whitespace=True,
+    )
+    language = serializers.CharField(required=False, allow_blank=True, max_length=35)
+
+    def validate_question(self, value: str) -> str:
+        if not value.strip():
+            raise serializers.ValidationError("La pregunta no puede estar vacía.")
+        return value
+
+    def validate_language(self, value: str) -> str | None:
+        try:
+            return canonicalize_language_tag(value or None)
+        except ValueError:
+            raise serializers.ValidationError("Idioma no válido (se espera BCP 47).")
+
+
+class AskResponseSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(
+        choices=["known", "disputed", "unknown", "ambiguous"]
+    )
+    pet_text = serializers.CharField()
+    language = serializers.CharField()
+    ai_used = serializers.BooleanField()
+    concept_term = serializers.CharField(allow_null=True)
+    learned_from_language = serializers.CharField(allow_null=True, required=False)
+    ambiguous_term = serializers.CharField(allow_null=True, required=False)
+    candidate_count = serializers.IntegerField(required=False)
