@@ -15,9 +15,10 @@ learns becomes part of a single, persistent, global collective memory that
 belongs to the one shared pet — not to any individual user.
 
 This repository contains the code, documentation and specifications needed to
-build that creature. It is currently at **Phase 1: the technical foundation**.
-The collective learning experience itself will arrive in later phases (see
-[Current development status](#current-development-status)).
+build that creature. Phase 1 (the technical foundation) is committed; a local
+Phase 2 teach→persist→ask loop is implemented and manually demonstrated (see
+[Current development status](#current-development-status)). The collective,
+multi-user learning experience itself remains a later-phase goal.
 
 ---
 
@@ -78,9 +79,15 @@ Everything it learns can be traced back to its origin: in general terms, it can
 remember what it learned first, in which language it was taught and when —
 without exposing personal data about who taught it.
 
-> **Honest status:** the teaching/conversation loop does not exist yet. Phase 1
-> builds the foundation (architecture, database schema, API, providers) on which
-> that loop will be implemented in Phase 2.
+> **Honest status (updated 2026-12-29):** a local teach→persist→ask cycle now
+> exists and has been demonstrated manually from the interface (teach in
+> Spanish, reload the page, ask again, get the stored answer — see
+> [Primera demo local](#primera-demo-local)). This is a **single-machine local
+> demonstration**, not a public beta and not a demonstrated multi-user global
+> memory service: the write endpoints are unauthenticated and unthrottled,
+> moderation is a minimal ES/EN first layer, and the real AI provider
+> (OpenCode Go) remains **experimental and not authorised for public
+> production** until its terms of use are verified (P-03).
 
 ## The global collective memory
 
@@ -143,9 +150,10 @@ People will be able to teach the pet knowledge, languages, experiences and
 ideas about the world directly in the application. Accepted contributions feed
 the same collective memory, so what one person teaches benefits everyone.
 
-> These knowledge contributions will happen **inside the application** — they
-> will **not** require creating Pull Requests on GitHub. (The teaching loop is
-> planned for Phase 2; see the status section.)
+> These knowledge contributions happen **inside the application** — they do
+> **not** require creating Pull Requests on GitHub. (The local teaching loop
+> already works in the demo; see the status section. Public teaching waits for
+> throttling, authentication and full moderation.)
 
 ### B. Improve the project (code and engineering)
 
@@ -167,7 +175,7 @@ flowchart LR
     U[Visitor] --> W[React + TypeScript + Vite<br/>frontend]
     W -->|REST API| A[Django + DRF backend<br/>the only writer of memory]
     A --> P[(PostgreSQL<br/>collective memory)]
-    A -.-> AI[AI provider<br/>proposes, never decides<br/>real adapter: Phase 2]
+    A -.-> AI[AI provider<br/>proposes, never decides<br/>experimental local adapter<br/>public lane pending P-03]
     C[Caddy<br/>HTTPS + reverse proxy in production] --> W
     C --> A
 ```
@@ -192,20 +200,31 @@ BCP 47 data by the architecture — `en`, `es`, `zh-Hans`, `zh-Hant`, `hi`, `ar`
 
 ## Current development status
 
-**Phase 1 (foundation) is implemented.** The collective learning loop is not:
-please do not mistake this foundation for a working teachable pet yet.
+**Phase 1 (foundation) is committed. Phase 2's local teach→persist→ask loop is
+implemented and verified as described below — local only, not a public beta:**
+please do not mistake the local demonstration for a finished multi-user
+product.
+
+Status legend: ✅ implemented · 🧪 verified by automated tests ·
+🖐️ demonstrated manually from the UI · ⏳ implemented, pending fuller
+validation · 🔜 not yet available.
 
 | Area | Status today |
 |---|---|
 | Project structure, tooling (uv/pnpm), settings by environment | ✅ Implemented |
-| Database schema & migrations (pet, personality, concepts, aliases, claims, contributions, memories, AI invocations) | ✅ Implemented |
-| The one pet: singleton identity enforced by PostgreSQL (`id = 1`), idempotent seed | ✅ Implemented and tested |
-| Read API: `GET /health`, `GET /api/pet`, OpenAPI at `/api/schema/` | ✅ Implemented |
-| `AIProvider` abstraction with a deterministic mock (no network, no cost) | ✅ Implemented (tests/development) |
-| Frontend shell with i18n (ES/EN) and visual pet placeholder | ✅ Implemented (placeholder, not the 3D pet) |
+| Database schema & migrations (pet, personality, concepts, aliases, claims, contributions, memories, AI invocations) | ✅ Implemented 🧪 |
+| The one pet: singleton identity enforced by PostgreSQL (`id = 1`), idempotent seed | ✅ Implemented and tested 🧪 |
+| Read API: `GET /health`, `GET /api/pet`, OpenAPI at `/api/schema/` | ✅ Implemented 🧪 |
+| `AIProvider` abstraction with a deterministic mock (no network, no cost) | ✅ Implemented (tests/development) 🧪 |
+| Teach endpoint `POST /api/interactions/teach` (moderation → extraction → backend resolution/dedup/disputes → atomic PostgreSQL write) | ✅ Implemented 🧪 🖐️ local demo 2026-12-29 |
+| Ask endpoint `POST /api/ask` (backend decides known/disputed/unknown/ambiguous; "I don't know" without calling the provider) | ✅ Implemented 🧪 🖐️ local demo 2026-12-29 |
+| Persistence across page reloads / restarts (knowledge lives in PostgreSQL, not in the session) | ✅ Implemented 🧪 🖐️ local demo 2026-12-29 |
+| Cross-language retrieval (taught in Spanish, asked in English) | ✅ Implemented for the ES/EN paths exercised by tests 🧪 · ⏳ real-provider language matrix still to validate |
+| Real AI provider: OpenCode Go + Muse Ember 1.1 (Responses API) and a generic OpenAI-compatible lane | ✅ Implemented for local experimentation 🖐️ one manual demo · ⚠️ **experimental — not authorised for public production (P-03 open)** |
+| First-layer deterministic moderation (ES/EN lists, PII/URL/spam/manipulation patterns) | ✅ Implemented 🧪 · ⏳ full moderation (P-09) pending — **do not expose publicly yet** |
+| Frontend shell with i18n (ES/EN), teach/ask composer and visual pet placeholder | ✅ Implemented (placeholder, not the 3D pet) 🧪 |
 | Docker: PostgreSQL for development; production images (API + web/Caddy) prepared and built | ✅ Prepared — **not deployed** |
-| Real AI provider (OpenCode Go planned first, subject to prior verification) | 🔜 Phase 2 — interface exists, real adapter not yet implemented |
-| Teach / ask learning pipeline with memory retrieval across languages | 🔜 Phase 2 (includes the spec's octopus test with the real provider) |
+| Authentication, throttling, review queue for `pending_review` teachings | 🔜 Not yet available — **the write endpoints are local-only for now** |
 | 3D pet (Three.js vs React Three Fiber spike, licensed asset) | 🔜 Phase 3 |
 | Evolving personality rules and effects | 🔜 Phase 4 |
 | Playable experience: care actions, diary, polished conversation | 🔜 Phase 5 |
@@ -256,8 +275,10 @@ Notes:
 - If port `5433` is taken, change `POSTGRES_PORT` **and** the port inside
   `DATABASE_URL` in `.env` to match.
 - AI credentials live only in the backend (`.env`), never in the frontend.
-  `AI_PROVIDER=mock` is the default (no cost, no network). The real provider
-  arrives in Phase 2.
+  `.env.example` defaults to `AI_PROVIDER=mock` (no cost, no network). A real
+  provider (`opencode-go` / `openai-compatible`) is implemented for **local
+  experimentation only**; OpenCode Go is not authorised for public production
+  until P-03 is resolved (see `docs/provider-verification.md`).
 - The frontend talks to the API at `VITE_API_URL` (defaults to
   `http://127.0.0.1:8001` in development).
 
@@ -275,6 +296,38 @@ Production configuration (`docker-compose.prod.yml`, API image with Gunicorn,
 web image with Caddy, `Caddyfile`) is prepared for a future own server
 (Phase 7) but **nothing is deployed yet**. Real deployment — domain, secrets,
 backups and provider terms verification — belongs to that phase.
+
+## Primera demo local
+
+La forma más sencilla de ver y usar la mascota en tu navegador (solo local, nada se expone a Internet):
+
+```bash
+cp .env.example .env   # rellena los secretos locales (nunca los subas al repo)
+pnpm dev:local
+```
+
+Esto arranca PostgreSQL (Docker), aplica migraciones y la semilla idempotente, y pone en marcha:
+
+- **App:** http://localhost:5173
+- **API:** http://127.0.0.1:8001/health
+
+En la página puedes **preguntar** y **enseñar** desde el composer (selector ES/EN). Todo lo aprendido queda en PostgreSQL: recarga la página y la mascota seguirá recordándolo (el historial de conversación visible es solo de la sesión). Para detener los servicios, pulsa **Ctrl+C** en la terminal del script: los datos se conservan.
+
+> La demo usa el proveedor configurado en tu `.env`. Con `AI_PROVIDER=mock` las respuestas salen del mock determinista (sin coste); con un proveedor real, cada enseñanza/pregunta puede consumir tu suscripción según su configuración.
+
+### Primer hito funcional verificado (demostración local manual, 29-12-2026)
+
+Secuencia realizada desde la interfaz, en una sola máquina local:
+
+1. Enseñar: «Los coches tienen 4 ruedas» → la mascota respondió: «¡He aprendido algo nuevo! Lo guardaré en mi memoria: coche».
+2. Recargar la página.
+3. Preguntar: «¿Cuántas ruedas tiene un coche?» → la mascota respondió: «Un coche tiene 4 ruedas».
+
+Qué demuestra: el ciclo completo enseñanza → persistencia en PostgreSQL → recuperación tras recargar → respuesta basada en lo enseñado, sin que la respuesta estuviera en la sesión del navegador.
+
+Qué **no** demuestra (no confundir): no es una beta pública, no es una demostración multiusuario ni de la «memoria global» en producción, y no valida por sí sola la matriz completa de idiomas con el proveedor real. Los endpoints de escritura no tienen autenticación ni throttling todavía: uso exclusivamente local.
+
+Proveedor/modelo de esta demostración (confirmado en los registros locales `ai_invocations` y en la configuración no secreta del entorno, sin mostrar credenciales): **OpenCode Go — `muse-ember-1.1`** para extracción (22:00:51 UTC, estado `ok`) y para generación de la respuesta (22:02:04 UTC, estado `ok`); coste registrado `unknown` (suscripción por allowance, no importe USD por llamada). Go se mantiene como proveedor **experimental**, no autorizado para atender público hasta resolver P-03. El timeout efectivo en esa demo fue `AI_TIMEOUT_MS=30000` en el `.env` local (el defecto del repositorio sigue siendo 20000; ver `docs/provider-verification.md` §5).
 
 ## Contributing to the project
 
@@ -303,7 +356,10 @@ this repository.
 - The project is designed to be suitable for a general audience, including
   minors: moderation and privacy come before speed, and conflicts are resolved
   in favour of moderation and privacy. Full moderation arrives with the
-  community phases; until then, there are no public write endpoints.
+  community phases. Teach/ask write endpoints now exist for the local demo
+  (`AllowAny`, no authentication or throttling yet): **local use only — do not
+  expose them to a network you do not control until throttling, authentication
+  and full moderation land.**
 - No personal identity is required to participate in this phase, and user data
   produced by the application will not be published to GitHub.
 - Please report security problems responsibly and privately — never open a
@@ -347,9 +403,11 @@ and will never require a CLA or a Pull Request. See also
 
 Only steps already backed by the specification ([`PROJECT_SPEC.md` §15](./PROJECT_SPEC.md)):
 
-1. **Phase 2 — Memory prototype:** the learning pipeline with a real AI
-   provider, cross-language retrieval, and the spec's verifiable first goal
-   (teach in Spanish, ask in English, after a full restart).
+1. **Phase 2 — Memory prototype:** the local learning pipeline now exists and
+   was demonstrated end-to-end (teach in Spanish → reload → ask, answered from
+   PostgreSQL). Still pending within Phase 2: the full real-provider language
+   matrix (teach ES → ask EN after a full restart), throttling/authentication,
+   fuller moderation, and resolving P-03 before any public use of OpenCode Go.
 2. **Phase 3 — The 3D pet:** engine spike (Three.js vs React Three Fiber),
    licensed asset and basic animations driven by pet state.
 3. **Phase 4 — Personality:** gradual, explainable traits and their effects.
