@@ -88,18 +88,43 @@ class PersonalityEvent(models.Model):
 
 
 class Concept(models.Model):
+    class ValidationStatus(models.TextChoices):
+        PROPOSED = "proposed", "Proposed"
+        ACCEPTED = "accepted", "Accepted"
+        DISPUTED = "disputed", "Disputed"
+        REJECTED = "rejected", "Rejected"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)
     canonical_key = models.TextField(unique=True)
     category = models.TextField(null=True, blank=True)
     description = models.TextField(null=True, blank=True)
     description_language = models.TextField(null=True, blank=True)
-    validation_status = models.TextField(default="proposed")
+    validation_status = models.TextField(
+        choices=ValidationStatus.choices, default=ValidationStatus.PROPOSED
+    )
     confidence = models.FloatField(default=0.5)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = "concepts"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    validation_status__in=[
+                        "proposed",
+                        "accepted",
+                        "disputed",
+                        "rejected",
+                    ]
+                ),
+                name="concepts_validation_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(confidence__gte=0, confidence__lte=1),
+                name="concepts_confidence_range",
+            ),
+        ]
 
 
 class Contribution(models.Model):
@@ -115,6 +140,18 @@ class Contribution(models.Model):
 
     class Meta:
         db_table = "contributions"
+        constraints = [
+            # AUD-09: una aportación de enseñanza conservada debe traer su texto
+            # original (spec §7/§12). Las aportaciones rechazadas antes de crear
+            # la fila no se persisten; ver docs/architecture/ai-provider.md.
+            models.CheckConstraint(
+                condition=(
+                    ~Q(contribution_type="teaching")
+                    | (Q(original_text__isnull=False) & ~Q(original_text=""))
+                ),
+                name="contributions_teaching_text_required",
+            )
+        ]
         indexes = [
             models.Index(fields=["created_at"], name="contributions_created_idx")
         ]
@@ -145,7 +182,15 @@ class ConceptAlias(models.Model):
             models.UniqueConstraint(
                 fields=["concept", "language", "normalized_term"],
                 name="concept_aliases_concept_lang_term_unique",
-            )
+            ),
+            models.CheckConstraint(
+                condition=Q(origin__in=["taught", "ai_proposed"]),
+                name="concept_aliases_origin_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(confidence__gte=0, confidence__lte=1),
+                name="concept_aliases_confidence_range",
+            ),
         ]
         indexes = [
             # Búsqueda sin unicidad global: el mismo término puede ser ambiguo (§7).
@@ -199,7 +244,27 @@ class KnowledgeClaim(models.Model):
                     | Q(object_concept__isnull=True, object_value__isnull=False)
                 ),
                 name="knowledge_claims_exactly_one_object",
-            )
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    claim_type__in=["fact", "opinion", "preference", "proposal"]
+                ),
+                name="knowledge_claims_type_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    status__in=["proposed", "accepted", "disputed", "rejected"]
+                ),
+                name="knowledge_claims_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(confidence__gte=0, confidence__lte=1),
+                name="knowledge_claims_confidence_range",
+            ),
+            models.CheckConstraint(
+                condition=Q(source_count__gte=0),
+                name="knowledge_claims_source_count_nonneg",
+            ),
         ]
         indexes = [
             models.Index(
@@ -256,6 +321,13 @@ class MemoryConcept(models.Model):
 
 
 class AiInvocation(models.Model):
+    class CostKind(models.TextChoices):
+        # known: lo reporta el proveedor; estimated: calculado desde precios de
+        # configuración; unknown: no calculable (nunca se inventa un importe).
+        KNOWN = "known", "Known"
+        ESTIMATED = "estimated", "Estimated"
+        UNKNOWN = "unknown", "Unknown"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)
     provider = models.TextField()
     model = models.TextField(null=True, blank=True)
@@ -264,12 +336,25 @@ class AiInvocation(models.Model):
     input_tokens = models.IntegerField(null=True, blank=True)
     output_tokens = models.IntegerField(null=True, blank=True)
     estimated_cost_usd = models.FloatField(null=True, blank=True)
+    cost_kind = models.TextField(choices=CostKind.choices, default=CostKind.UNKNOWN)
     latency_ms = models.IntegerField(null=True, blank=True)
     status = models.TextField()
+    error_code = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = "ai_invocations"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(cost_kind__in=["known", "estimated", "unknown"]),
+                name="ai_invocations_cost_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(estimated_cost_usd__isnull=True)
+                | Q(estimated_cost_usd__gte=0),
+                name="ai_invocations_cost_nonneg",
+            ),
+        ]
         indexes = [
             models.Index(fields=["created_at"], name="ai_invocations_created_idx")
         ]
