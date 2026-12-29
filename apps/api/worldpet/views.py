@@ -10,7 +10,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from . import retrieval, services
+from . import learning, retrieval, services
 from .ai import AIProviderError, create_ai_provider
 from .models import Personality
 from .serializers import (
@@ -19,6 +19,9 @@ from .serializers import (
     HealthSerializer,
     PetNotSeededSerializer,
     PetStateSerializer,
+    TeachRequestSerializer,
+    TeachResponseSerializer,
+    TeachUnavailableSerializer,
 )
 
 
@@ -30,6 +33,66 @@ def _database_ok() -> bool:
         return True
     except Exception:
         return False
+
+
+@extend_schema(
+    operation_id="teachPet",
+    tags=["pet"],
+    request=TeachRequestSerializer,
+    responses={
+        200: TeachResponseSerializer,
+        503: TeachUnavailableSerializer,
+    },
+)
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def teach_view(request):
+    """Enseñar algo a la mascota.
+
+    Escribe memoria colectiva solo a través del servicio `learning`
+    (validación → moderación previa → extracción IA validada → resolución
+    → escritura atómica). Si el proveedor falla, 503 honesto y ninguna
+    escritura. Sin cuentas: `session_ref` opaca solo para idempotencia.
+    """
+    if services.get_pet() is None:
+        return Response({"error": "pet_not_seeded"}, status=503)
+
+    serializer = TeachRequestSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+
+    try:
+        provider = create_ai_provider()
+    except AIProviderError:
+        provider = None
+
+    language = data.get("language") or "es"
+    try:
+        result = learning.teach_pet(
+            data["text"],
+            language=language,
+            provider=provider,
+            session_ref=data.get("session_ref") or None,
+        )
+    except AIProviderError:
+        pet_text = (
+            "Ahora mismo no puedo pensar con claridad. Inténtalo de nuevo en un rato."
+            if language.startswith("es")
+            else "I can't think clearly right now. Please try again in a little while."
+        )
+        return Response({"error": "ai_unavailable", "pet_text": pet_text}, status=503)
+
+    body = TeachResponseSerializer(
+        {
+            "outcome": result.outcome.value,
+            "pet_text": result.pet_text,
+            "language": result.language,
+            "concept_term": result.concept_term,
+            "learned_from_language": result.learned_from_language,
+            "reason": result.reason,
+        }
+    ).data
+    return Response(body)
 
 
 @extend_schema(

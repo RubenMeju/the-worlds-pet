@@ -9,6 +9,7 @@
     "pnpm": ">=10"
   },
   "scripts": {
+    "dev:local": "bash scripts/dev-local.sh",
     "dev:web": "pnpm --filter @worldspet/web run dev",
     "dev:api": "uv --directory apps/api run python manage.py runserver 127.0.0.1:8001",
     "build": "pnpm --filter @worldspet/web run build",

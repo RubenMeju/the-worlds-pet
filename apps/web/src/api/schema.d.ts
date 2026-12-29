@@ -4,6 +4,55 @@
  */
 
 export interface paths {
+    "/api/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Preguntar a la mascota.
+         *
+         *     Solo lee la memoria: no guarda la pregunta ni crea conocimiento.
+         *     UNKNOWN/DISPUTED/AMBIGUOUS nunca llaman al proveedor; KNOWN redacta
+         *     ceñido a los claims recuperados, con plantilla conservadora ante
+         *     cualquier fallo del proveedor. Sin throttling todavía (ver roadmap,
+         *     limitación antes de exposición pública).
+         */
+        post: operations["askPet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interactions/teach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Enseñar algo a la mascota.
+         *
+         *     Escribe memoria colectiva solo a través del servicio `learning`
+         *     (validación → moderación previa → extracción IA validada → resolución
+         *     → escritura atómica). Si el proveedor falla, 503 honesto y ninguna
+         *     escritura. Sin cuentas: `session_ref` opaca solo para idempotencia.
+         */
+        post: operations["teachPet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pet": {
         parameters: {
             query?: never;
@@ -40,6 +89,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AskRequest: {
+            question: string;
+            language?: string;
+        };
+        AskResponse: {
+            status: components["schemas"]["StatusEnum"];
+            pet_text: string;
+            language: string;
+            ai_used: boolean;
+            concept_term: string | null;
+            learned_from_language?: string | null;
+            ambiguous_term?: string | null;
+            candidate_count?: number;
+        };
         /**
          * @description * `ok` - ok
          *     * `error` - error
@@ -51,6 +114,15 @@ export interface components {
             database: components["schemas"]["DatabaseEnum"];
             ai_provider: string;
         };
+        /**
+         * @description * `accepted` - accepted
+         *     * `duplicate` - duplicate
+         *     * `disputed` - disputed
+         *     * `pending_review` - pending_review
+         *     * `rejected` - rejected
+         * @enum {string}
+         */
+        OutcomeEnum: "accepted" | "duplicate" | "disputed" | "pending_review" | "rejected";
         Personality: {
             curiosity: number;
             sociability: number;
@@ -71,6 +143,31 @@ export interface components {
             energy: number;
             personality: components["schemas"]["Personality"];
         };
+        /**
+         * @description * `known` - known
+         *     * `disputed` - disputed
+         *     * `unknown` - unknown
+         *     * `ambiguous` - ambiguous
+         * @enum {string}
+         */
+        StatusEnum: "known" | "disputed" | "unknown" | "ambiguous";
+        TeachRequest: {
+            text: string;
+            language?: string;
+            session_ref?: string;
+        };
+        TeachResponse: {
+            outcome: components["schemas"]["OutcomeEnum"];
+            pet_text: string;
+            language: string;
+            concept_term?: string | null;
+            learned_from_language?: string | null;
+            reason?: string | null;
+        };
+        TeachUnavailable: {
+            error: string;
+            pet_text: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -80,6 +177,80 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    askPet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["AskRequest"];
+                "multipart/form-data": components["schemas"]["AskRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskRequest"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PetNotSeeded"];
+                };
+            };
+        };
+    };
+    teachPet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeachRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["TeachRequest"];
+                "multipart/form-data": components["schemas"]["TeachRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeachResponse"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeachUnavailable"];
+                };
+            };
+        };
+    };
     getPet: {
         parameters: {
             query?: never;

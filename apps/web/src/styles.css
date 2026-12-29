@@ -68,6 +68,81 @@ body {
   background: #21303f;
 }
 
+.interaction-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.interaction-form label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.interaction-form textarea {
+  width: 100%;
+  font: inherit;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #c8d2dc;
+  border-radius: 0.6rem;
+  resize: vertical;
+}
+
+.interaction-form button {
+  justify-self: start;
+  font: inherit;
+  font-weight: 600;
+  padding: 0.5rem 1.1rem;
+  border: 0;
+  border-radius: 999px;
+  color: #21303f;
+  background: #ffb759;
+  cursor: pointer;
+}
+
+.interaction-form button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.panel-hint {
+  color: #5b6b7a;
+  font-size: 0.9rem;
+}
+
+.pet-message {
+  margin-block-end: 0;
+}
+
+.outcome-chip {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: #ffe3b3;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.pet-stage[data-action="happy"] .pet-body,
+.pet-stage[data-action="learn"] .pet-body {
+  animation: pet-breathe 1.2s ease-in-out infinite;
+}
+
+.pet-stage[data-action="thinking"] .pet-eye {
+  transform: scaleY(0.55);
+}
+
+.pet-stage[data-action="error"] .pet-body {
+  filter: saturate(0.4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-body {
+    animation: none;
+  }
+}
+
 @keyframes pet-breathe {
   0%,
   100% {
@@ -118,4 +193,172 @@ body {
 .traits progress {
   width: 100%;
   accent-color: #ffb759;
+}
+
+/* --- Sprint 7: escena, transcript y composer --- */
+.shared-pet {
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  text-align: center;
+  margin: 0;
+}
+
+.shared-pet span {
+  color: #5b6b7a;
+  font-size: 0.9rem;
+}
+
+.pet-stage {
+  position: relative;
+  padding: 1.5rem 0 0.5rem;
+}
+
+.pet-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0 12% auto;
+  height: 15rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 227 179 / 0.75), transparent 68%);
+  pointer-events: none;
+}
+
+.pet-stage[data-action="listening"]::before {
+  animation: pet-halo 1.8s ease-in-out infinite;
+}
+
+@keyframes pet-halo {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+.pet-body {
+  position: relative;
+  z-index: 1;
+  transition: transform 0.3s ease, filter 0.3s ease;
+}
+
+.pet-eye {
+  animation: pet-blink 5s infinite;
+  transform-origin: center;
+}
+
+@keyframes pet-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.12);
+  }
+}
+
+.pet-stage[data-action="thinking"] .pet-eye {
+  animation: none;
+  transform: scaleY(0.55);
+}
+
+.pet-cheek {
+  position: absolute;
+  width: 1.6rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  background: rgb(255 138 128 / 0.55);
+  top: 58%;
+}
+
+.pet-cheek-left {
+  left: 16%;
+}
+
+.pet-cheek-right {
+  right: 16%;
+}
+
+.pet-mouth {
+  position: absolute;
+  left: 50%;
+  top: 62%;
+  width: 1.7rem;
+  height: 0.9rem;
+  transform: translateX(-50%);
+  border-bottom: 3px solid #21303f;
+  border-radius: 0 0 1.2rem 1.2rem;
+  transition: transform 0.25s ease;
+}
+
+.pet-stage[data-action="happy"] .pet-mouth,
+.pet-stage[data-action="learn"] .pet-mouth {
+  transform: translateX(-50%) scaleX(1.35);
+}
+
+.pet-stage[data-action="curious"] .pet-body {
+  transform: rotate(-2.5deg);
+}
+
+.transcript {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+  max-height: 19rem;
+  overflow-y: auto;
+}
+
+.transcript-empty {
+  color: #5b6b7a;
+  font-size: 0.9rem;
+}
+
+.msg {
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.9rem;
+  max-width: 88%;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.msg-user {
+  justify-self: start;
+  background: #eef3f8;
+  border-end-start-radius: 0.2rem;
+}
+
+.msg-pet {
+  justify-self: end;
+  background: #ffefdb;
+  border-end-end-radius: 0.2rem;
+}
+
+.mode-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mode-toggle button {
+  justify-self: auto;
+}
+
+.mode-toggle button.mode-active {
+  outline: 2px solid #21303f;
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-eye,
+  .pet-stage[data-action="listening"]::before {
+    animation: none;
+  }
 }
