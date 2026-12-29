@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.local
+coverage/
+# Bases de datos locales, volcados y copias de seguridad (AUD-04)
+*.dump
+*.sql
+*.sqlite3
+*.bak

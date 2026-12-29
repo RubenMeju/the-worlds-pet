@@ -1,0 +1,81 @@
+"""
+Vistas DRF finas (PROJECT_SPEC.md §6.1): traducen HTTP <-> servicios.
+Sin lógica de negocio compleja aquí.
+"""
+
+from django.conf import settings
+from django.db import connection
+from drf_spectacular.utils import extend_schema
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+
+from . import services
+from .models import Personality
+from .serializers import HealthSerializer, PetNotSeededSerializer, PetStateSerializer
+
+
+def _database_ok() -> bool:
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+        return True
+    except Exception:
+        return False
+
+
+@extend_schema(
+    operation_id="health",
+    tags=["system"],
+    responses={200: HealthSerializer, 503: HealthSerializer},
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def health_view(request):
+    database_ok = _database_ok()
+    body = HealthSerializer(
+        {
+            "status": "ok",
+            "database": "ok" if database_ok else "error",
+            "ai_provider": getattr(settings, "AI_PROVIDER", "mock"),
+        }
+    ).data
+    return Response(body, status=200 if database_ok else 503)
+
+
+@extend_schema(
+    operation_id="getPet",
+    tags=["pet"],
+    responses={200: PetStateSerializer, 503: PetNotSeededSerializer},
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def pet_view(request):
+    pet = services.get_pet()
+    if pet is None:
+        return Response({"error": "pet_not_seeded"}, status=503)
+
+    try:
+        personality = pet.personality
+    except Personality.DoesNotExist:
+        return Response({"error": "pet_not_seeded"}, status=503)
+
+    body = PetStateSerializer(
+        {
+            "name": pet.name,
+            "birth_date": pet.birth_date,
+            "current_mood": pet.current_mood,
+            "energy": pet.energy,
+            "personality": {
+                "curiosity": personality.curiosity,
+                "sociability": personality.sociability,
+                "humor": personality.humor,
+                "courage": personality.courage,
+                "affection": personality.affection,
+                "patience": personality.patience,
+                "version": personality.version,
+            },
+        }
+    ).data
+    return Response(body)

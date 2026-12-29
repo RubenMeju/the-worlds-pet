@@ -1,0 +1,18 @@
+# Producción: HTTPS automático y proxy al backend Django.
+# En local con docker-compose.prod.yml, DOMAIN=localhost funciona sin certificado público.
+{$DOMAIN:localhost} {
+	root * /srv
+
+	handle /health {
+		reverse_proxy api:3000
+	}
+
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}

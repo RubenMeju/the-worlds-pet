@@ -1,0 +1,28 @@
+[project]
+name = "worlds-pet-api"
+version = "0.1.0"
+description = "THE WORLD'S PET — backend Django (PROJECT_SPEC.md v0.5)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "dj-database-url>=3.2.0",
+    "django>=5.2,<5.3",
+    "django-cors-headers>=4.9.0",
+    "djangorestframework>=3.18.3",
+    "drf-spectacular>=0.30.0",
+    "gunicorn>=27.0.1",
+    "psycopg[binary]>=3.3.11",
+    "pydantic>=2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-django>=4.14.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+testpaths = ["tests"]

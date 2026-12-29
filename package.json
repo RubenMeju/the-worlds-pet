@@ -1,0 +1,22 @@
+{
+  "name": "la-mascota-del-mundo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": "24.x",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @worldspet/web run dev",
+    "dev:api": "uv --directory apps/api run python manage.py runserver 127.0.0.1:8001",
+    "build": "pnpm --filter @worldspet/web run build",
+    "typecheck": "pnpm --filter @worldspet/web run typecheck",
+    "test": "pnpm --filter @worldspet/web run test && uv --directory apps/api run pytest -q",
+    "db:migrate": "uv --directory apps/api run python manage.py migrate",
+    "db:seed": "uv --directory apps/api run python manage.py seed_pet",
+    "api:check": "uv --directory apps/api run python manage.py check",
+    "api:schema": "pnpm --filter @worldspet/web run generate:api"
+  }
+}

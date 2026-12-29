@@ -1,0 +1,27 @@
+# Desarrollo local: solo PostgreSQL en contenedor.
+# Django y Vite se ejecutan directamente en el host (hot-reload, solo loopback).
+# La configuración completa para producción está en docker-compose.prod.yml.
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: worlds-pet-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-worldspet}
+      # Sin contraseña por defecto (auditoría C2): debe venir del .env.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env (ver .env.example)}
+      POSTGRES_DB: ${POSTGRES_DB:-worlds_pet}
+    ports:
+      # Solo loopback: nunca expuesto a la LAN en desarrollo (auditoría C2).
+      # 5433 por defecto para no colisionar con otros PostgreSQL locales (configurable).
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - worlds_pet_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  worlds_pet_pgdata:

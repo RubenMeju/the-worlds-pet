@@ -1,0 +1,60 @@
+# Configuración preparada para producción en el VPS (Fase 7).
+# Uso futuro:  docker compose -f docker-compose.prod.yml up -d --build
+# Antes de levantar la API hay que aplicar las migraciones y la semilla:
+#   docker compose -f docker-compose.prod.yml run --rm api python manage.py migrate
+#   docker compose -f docker-compose.prod.yml run --rm api python manage.py seed_pet
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:? define POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:? define POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-worlds_pet}
+    volumes:
+      - worlds_pet_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:? define DJANGO_SECRET_KEY}
+      DEBUG: "false"
+      DJANGO_ALLOWED_HOSTS: ${DOMAIN}
+      DJANGO_CSRF_TRUSTED_ORIGINS: https://${DOMAIN}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-worlds_pet}
+      WEB_ORIGIN: https://${DOMAIN}
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-20000}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+      OPENCODE_BASE_URL: ${OPENCODE_BASE_URL:-https://opencode.ai/inference/go}
+      OPENCODE_MODEL_EXTRACTION: ${OPENCODE_MODEL_EXTRACTION:-}
+      OPENCODE_MODEL_CONVERSATION: ${OPENCODE_MODEL_CONVERSATION:-}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_API_URL: ""
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:? define DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - api
+
+volumes:
+  worlds_pet_pgdata:
