@@ -12,6 +12,11 @@ import {
 } from "./i18n/locales.js";
 import { PetViewport } from "./pet3d/PetViewport.js";
 import { EXPRESSION_FOR_ACTION, PIP_V4 } from "./pet3d/expressions.js";
+import { WishStar } from "./world/WishStar.js";
+import { StarFlight } from "./world/StarFlight.js";
+import { EnergyDial } from "./components/EnergyDial.js";
+import { SoundToggle } from "./components/SoundToggle.js";
+import { AppleIcon, CaresIcon, PlayIcon } from "./components/icons.js";
 
 describe("frontend (Fase 1 reconstruida)", () => {
   it("los diccionarios ES y EN tienen las mismas claves", () => {
@@ -38,6 +43,116 @@ describe("frontend (Fase 1 reconstruida)", () => {
     expect(locales.es.teachButton).toBeTruthy();
     expect(locales.en.askButton).toBeTruthy();
     expect(locales.es.outcomeAccepted).toBeTruthy();
+  });
+});
+
+describe("mundo por fase del día (Sprint 1)", () => {
+  it("PetViewport acepta fase y nota transitoria (estrella de deseo)", () => {
+    const html = renderToStaticMarkup(
+      <PetViewport
+        name="Meli"
+        mood="curiosa"
+        energy={90}
+        action="curious"
+        phase="dusk"
+        transientNote="¡Meli ha visto una estrella fugaz!"
+        placeholderNote="Vista provisional"
+      />,
+    );
+    expect(html).toContain("¡Meli ha visto una estrella fugaz!");
+  });
+
+  it("WishStar es un botón accesible con su estrella", () => {
+    const html = renderToStaticMarkup(
+      <WishStar label="Estrella fugaz de Meli" onClick={() => {}} />,
+    );
+    expect(html).toContain('class="wish-star"');
+    expect(html).toContain('aria-label="Estrella fugaz de Meli"');
+    expect(html).toContain("wish-star-icon");
+  });
+
+  it("los diccionarios incluyen saludos por fase y la estrella de deseo", () => {
+    expect(locales.es.greetingDawn).toBeTruthy();
+    expect(locales.en.greetingNight).toBeTruthy();
+    expect(locales.es.wishStarNote).toBeTruthy();
+    expect(locales.en.wishStarLabel).toBeTruthy();
+  });
+});
+
+describe("materiales de la UI (Sprint 2)", () => {
+  it("EnergyDial muestra el valor exacto para lectores de pantalla", () => {
+    const html = renderToStaticMarkup(<EnergyDial value={64} label="Energía: 64%" />);
+    expect(html).toContain('aria-label="Energía: 64%"');
+    expect(html).toContain("energy-dial");
+    expect(html).toContain("energy-dial-value");
+  });
+
+  it("los cuidados son iconos dibujados, sin emoji del sistema", () => {
+    const html = renderToStaticMarkup(
+      <>
+        <AppleIcon />
+        <CaresIcon />
+        <PlayIcon />
+      </>,
+    );
+    expect(html).toContain("<svg");
+    expect(html).not.toContain("🍎");
+    expect(html).not.toContain("🤚");
+    expect(html).not.toContain("🎾");
+  });
+
+  it("PetViewport enseña la energía con el dial (el % sigue accesible)", () => {
+    const html = renderToStaticMarkup(
+      <PetViewport
+        name="Meli"
+        mood="tranquila"
+        energy={100}
+        action="idle"
+        placeholderNote="Vista provisional"
+      />,
+    );
+    expect(html).toContain("energy-dial");
+    expect(html).toContain("100%");
+  });
+});
+
+describe("momentos de cine (Sprint 3)", () => {
+  it("StarFlight renderiza la estrellita que viaja hasta Meli", () => {
+    const html = renderToStaticMarkup(
+      <StarFlight from={{ x: 0, y: 0 }} to={{ x: 100, y: 100 }} />,
+    );
+    expect(html).toContain('class="star-flight"');
+    expect(html).toContain('aria-hidden="true"');
+  });
+});
+
+describe("sonido del mundo (Sprint 4)", () => {
+  it("SoundToggle es un botón con estado y etiqueta accesible", () => {
+    const on = renderToStaticMarkup(
+      <SoundToggle
+        enabled={true}
+        title="Silenciar el sonido del mundo"
+        stateLabel="Sonido del mundo activado"
+        onToggle={() => {}}
+      />,
+    );
+    expect(on).toContain('aria-pressed="true"');
+    expect(on).toContain("Sonido del mundo activado");
+
+    const off = renderToStaticMarkup(
+      <SoundToggle
+        enabled={false}
+        title="Activar el sonido del mundo"
+        stateLabel="Sonido del mundo silenciado"
+        onToggle={() => {}}
+      />,
+    );
+    expect(off).toContain('aria-pressed="false"');
+  });
+
+  it("los diccionarios incluyen los textos del sonido", () => {
+    expect(locales.es.soundMute).toBeTruthy();
+    expect(locales.en.soundUnmute).toBeTruthy();
   });
 });
 
@@ -73,6 +188,45 @@ describe("ChatTranscript (Sprint 7)", () => {
     );
     expect(html).toContain("Saluda a la mascota");
     expect(html).not.toContain("msg-user");
+  });
+
+  it("con el chat vacío y onSuggestion muestra botones de sugerencia", () => {
+    const html = renderToStaticMarkup(
+      <ChatTranscript
+        label="Conversación"
+        emptyText="Saluda a la mascota"
+        messages={[]}
+        suggestionsLabel="Ideas para empezar"
+        suggestions={[
+          { label: "¿Cuántos corazones tiene un pulpo?", text: "¿Cuántos corazones tiene un pulpo?" },
+          {
+            label: "Los pulpos tienen tres corazones",
+            text: "Hoy te voy a enseñar: los pulpos tienen tres corazones",
+          },
+        ]}
+        onSuggestion={() => {}}
+      />,
+    );
+    expect(html).toContain("transcript-suggestions");
+    expect(html).toContain("Ideas para empezar");
+    expect(html).toContain("¿Cuántos corazones tiene un pulpo?");
+    expect(html).toContain("Los pulpos tienen tres corazones");
+    expect(html.match(/<button/g)?.length).toBe(2);
+  });
+
+  it("con mensajes las sugerencias no aparecen aunque se pasen", () => {
+    const html = renderToStaticMarkup(
+      <ChatTranscript
+        label="Conversación"
+        emptyText="Saluda a la mascota"
+        messages={[{ id: 1, role: "user", text: "Hola" }]}
+        suggestions={[{ label: "Idea oculta", text: "Idea oculta" }]}
+        onSuggestion={() => {}}
+      />,
+    );
+    expect(html).toContain("Hola");
+    expect(html).not.toContain("transcript-suggestions");
+    expect(html).not.toContain("Idea oculta");
   });
 
   it("PetViewport es solo Meli: saludo, sin selector de criaturas ni evaluación", () => {
@@ -174,6 +328,18 @@ describe("ChatTranscript (Sprint 7)", () => {
   });
 });
 
+describe("composer autoexpandible", () => {
+  it("clampComposerHeight respeta la altura natural hasta el máximo", () => {
+    expect(clampComposerHeight(44)).toBe(44);
+    expect(clampComposerHeight(COMPOSER_MAX_HEIGHT_PX)).toBe(COMPOSER_MAX_HEIGHT_PX);
+    expect(clampComposerHeight(10_000)).toBe(COMPOSER_MAX_HEIGHT_PX);
+    expect(clampComposerHeight(0)).toBe(0);
+    expect(clampComposerHeight(-5)).toBe(0);
+    expect(clampComposerHeight(Number.NaN)).toBe(0);
+    expect(clampComposerHeight(500, 200)).toBe(200);
+  });
+});
+
 import {
   ApiTimeoutError,
   ApiUnavailableError,
@@ -181,12 +347,18 @@ import {
   deleteAccount,
   deleteMyMemory,
   listConversations,
+  listConstellation,
   listMyMemories,
   loginAccount,
   registerAccount,
   sendMessage,
 } from "./api/client.js";
-import { App, routeFromPath } from "./App.js";
+import {
+  App,
+  COMPOSER_MAX_HEIGHT_PX,
+  clampComposerHeight,
+  routeFromPath,
+} from "./App.js";
 import { AccountPage } from "./auth/AccountPage.js";
 import { SupportPage } from "./billing/SupportPage.js";
 import { DeleteAccountForm } from "./auth/DeleteAccountForm.js";
@@ -581,6 +753,23 @@ describe("conversaciones Sprint 5: cliente y transcript", () => {
     }) as unknown as typeof fetch;
     try {
       await expect(listConversations("http://127.0.0.1:8001")).resolves.toEqual([]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("listConstellation pide el cielo con idioma y límite (Sprint 5)", async () => {
+    globalThis.fetch = (async (url: string) => {
+      expect(String(url)).toContain("/api/constellation?limit=300&lang=es");
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ count: 1, limit: 300, lang: "es", stars: [] }),
+      };
+    }) as unknown as typeof fetch;
+    try {
+      const sky = await listConstellation("http://127.0.0.1:8001", "es");
+      expect(sky.count).toBe(1);
     } finally {
       globalThis.fetch = originalFetch;
     }

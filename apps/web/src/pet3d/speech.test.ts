@@ -3,8 +3,10 @@ import {
   estimateSpeechDurationMs,
   speechLevelAt,
   speechProgress,
+  speechVisemeAt,
   visibleText,
 } from "./speech.js";
+import { VISEME_MORPHS } from "./expressions.js";
 
 describe("reloj de habla estimado (S1)", () => {
   it("texto vacío termina al instante sin revelar nada ni mover la boca", () => {
@@ -79,5 +81,75 @@ describe("reloj de habla estimado (S1)", () => {
     }
     expect(speechLevelAt(0.0)).not.toBeCloseTo(speechLevelAt(0.12), 2);
     expect(speechLevelAt(0.12, true)).toBe(0);
+  });
+});
+
+
+describe("visemas reales (Fase 3)", () => {
+  it("mapea vocales y consonantes a visemas distintos y deterministas", () => {
+    const cases: Array<[string, string]> = [
+      ["a", "viseme_a"],
+      ["e", "viseme_e"],
+      ["i", "viseme_i"],
+      ["o", "viseme_o"],
+      ["u", "viseme_u"],
+      ["m", "viseme_m"],
+      ["f", "viseme_fv"],
+    ];
+    for (const [text, expected] of cases) {
+      const v = speechVisemeAt(text, 20);
+      expect(Object.keys(v.weights)).toEqual([expected]);
+      expect(v.weights[expected as keyof typeof v.weights]).toBeGreaterThan(0);
+      expect(v.level).toBeGreaterThan(0);
+      expect(speechVisemeAt(text, 20)).toEqual(v);
+    }
+  });
+
+  it("respeta acentos, eñe y diéresis", () => {
+    expect(speechVisemeAt("á", 20).weights).toEqual({ viseme_a: expect.any(Number) });
+    expect(speechVisemeAt("ü", 20).weights).toEqual({ viseme_u: expect.any(Number) });
+    expect(speechVisemeAt("ñ", 20).weights).toEqual({ viseme_e: expect.any(Number) });
+    expect(speechVisemeAt("Ó", 20).weights).toEqual({ viseme_o: expect.any(Number) });
+  });
+
+  it("en pausas, espacios, puntuación y al terminar no hay visema", () => {
+    expect(speechVisemeAt("", 0).weights).toEqual({});
+    expect(speechVisemeAt("a b", 60).weights).toEqual({});
+    expect(speechVisemeAt("a.", 70).weights).toEqual({});
+    const total = estimateSpeechDurationMs("hola");
+    expect(speechVisemeAt("hola", total).weights).toEqual({});
+    expect(speechVisemeAt("hola", total + 100).weights).toEqual({});
+  });
+
+  it("cambia de visema a lo largo de una frase y usa el vocabulario canónico", () => {
+    const text = "mamá";
+    const seen = new Set<string>();
+    const canonical = new Set<string>(VISEME_MORPHS);
+    for (let t = 0; t < estimateSpeechDurationMs(text); t += 20) {
+      const v = speechVisemeAt(text, t);
+      for (const [name, w] of Object.entries(v.weights)) {
+        expect(canonical.has(name)).toBe(true);
+        expect(w).toBeGreaterThanOrEqual(0);
+        expect(w).toBeLessThanOrEqual(1);
+        seen.add(name);
+      }
+    }
+    expect(seen.has("viseme_m")).toBe(true);
+    expect(seen.has("viseme_a")).toBe(true);
+  });
+
+  it("una frase de prueba recorre al menos 4 visemas distintos", () => {
+    const text = "Los pulpos tienen tres corazones";
+    const seen = new Set<string>();
+    for (let t = 0; t < estimateSpeechDurationMs(text); t += 10) {
+      for (const name of Object.keys(speechVisemeAt(text, t).weights)) seen.add(name);
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(4);
+  });
+
+  it("da una forma determinista a escrituras no latinas", () => {
+    const v = speechVisemeAt("章", 20);
+    expect(Object.keys(v.weights).length).toBe(1);
+    expect(VISEME_MORPHS).toContain(Object.keys(v.weights)[0] as never);
   });
 });

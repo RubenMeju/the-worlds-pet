@@ -12,14 +12,14 @@ import {
 import {
   BlinkTimer,
   blendPose,
-  composeMorphWeights,
   reactionEnvelope,
+  resolveFacialPose,
   resolveGesture,
   restrictToCapabilities,
   smoothWeights,
   speechMouthFrame,
 } from "./rig.js";
-import { speechLevelAt, speechMouthShape } from "./speech.js";
+import { speechLevelAt, speechVisemeAt } from "./speech.js";
 import {
   CLIPS,
   IdleScheduler,
@@ -31,7 +31,8 @@ import {
 import { GazeSystem, type GazeMode } from "./gaze.js";
 import { BasePoseLayer } from "./poseBase.js";
 import { HeadController, headBoneDeltas } from "./head.js";
-import { SpringTriple } from "./springs.js";
+import { SpringTriple, SpringValue } from "./springs.js";
+import { ActorMotionTracker, type SecondaryDrive } from "./secondary.js";
 import {
   LocomotionDirector,
   isGaitClip,
@@ -40,6 +41,8 @@ import {
 } from "./locomotion.js";
 import type { PostFxPipeline } from "./postfx.js";
 import type { PetAction } from "./PetViewport.js";
+import { PHASE_LIGHTS } from "./phaseLights.js";
+import type { WorldPhase } from "../world/useTimeOfDay.js";
 
 interface PetCanvas3DProps {
   creature: PetCreature;
@@ -48,6 +51,8 @@ interface PetCanvas3DProps {
   /** Estado vital real del backend (mood sin localizar) y energía 0..100. */
   moodKey?: string | null;
   energy?: number;
+  /** Fase del día (Sprint 1): tiñe el rig de luces como su cielo. */
+  phase?: WorldPhase;
   /** Texto que Meli está pronunciando (lip-sync v2 en modo texto). */
   speechText?: string | null;
   /** Velocidad de traslación en pantalla (la escribe PetRoamLayer). */
@@ -135,6 +140,7 @@ export function PetCanvas3D({
   personality,
   moodKey,
   energy,
+  phase,
   speechText,
   locomotionRef,
   onReady,
@@ -145,6 +151,7 @@ export function PetCanvas3D({
   const personalityRef = useRef(personality);
   const moodKeyRef = useRef(moodKey);
   const energyRef = useRef(energy);
+  const phaseRef = useRef<WorldPhase | undefined>(phase);
   const speechTextRef = useRef(speechText);
   const readyRef = useRef(onReady);
   const errorRef = useRef(onError);
@@ -161,6 +168,9 @@ export function PetCanvas3D({
   useEffect(() => {
     energyRef.current = energy;
   }, [energy]);
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
   useEffect(() => {
     speechTextRef.current = speechText;
   }, [speechText]);
@@ -192,6 +202,8 @@ export function PetCanvas3D({
 
     // Pesos de morph actuales (nombre -> valor), interpolados por frame.
     const weights: Record<string, number> = {};
+    // Capa de visemas (Fase 3): se suaviza más rápido que la cara base.
+    const visemeWeights: Record<string, number> = {};
     const morphMeshes: Array<{
       influences: number[];
       dictionary: Record<string, number>;
@@ -273,7 +285,8 @@ export function PetCanvas3D({
       // Rig de luces cinematográfico: ambiente frío bajo, key cálida frontal
       // (lado del orbe), fill azul suave y dos rim lights (cálida + fría)
       // para despegar el peluche del cielo nocturno.
-      scene.add(new THREE.HemisphereLight(0x8fa6ff, 0x2a1a4a, 0.62));
+      const hemi = new THREE.HemisphereLight(0x8fa6ff, 0x2a1a4a, 0.62);
+      scene.add(hemi);
       const key = new THREE.DirectionalLight(0xffe0bd, 2.15);
       key.position.set(1.7, 4.8, 3.5);
       key.castShadow = true;
@@ -294,6 +307,27 @@ export function PetCanvas3D({
       const rimCool = new THREE.DirectionalLight(0x86b8ff, 0.82);
       rimCool.position.set(-2.6, 2.6, -2.4);
       scene.add(rimCool);
+
+      // Guion de luces por fase del día (Sprint 1): cambia como mucho 4
+      // veces al día, así que basta aplicar al detectar el cambio en tick.
+      let appliedPhase: WorldPhase | null = null;
+      const syncPhaseLights = (): void => {
+        const next = phaseRef.current ?? "night";
+        if (next === appliedPhase) return;
+        appliedPhase = next;
+        const rig = PHASE_LIGHTS[next];
+        hemi.color.setHex(rig.hemisphereSky);
+        hemi.groundColor.setHex(rig.hemisphereGround);
+        hemi.intensity = rig.hemisphereIntensity;
+        key.color.setHex(rig.keyColor);
+        key.intensity = rig.keyIntensity;
+        fill.color.setHex(rig.fillColor);
+        fill.intensity = rig.fillIntensity;
+        rimWarm.color.setHex(rig.rimWarmColor);
+        rimWarm.intensity = rig.rimWarmIntensity;
+        rimCool.color.setHex(rig.rimCoolColor);
+        rimCool.intensity = rig.rimCoolIntensity;
+      };
 
       // Sombra de contacto + charco cálido del orbe en el suelo.
       const ground = new THREE.Mesh(
@@ -367,6 +401,12 @@ export function PetCanvas3D({
       const springAnt3 = new SpringTriple(165, 9);
       const springScarf2 = new SpringTriple(100, 9);
       const springScarf3 = new SpringTriple(125, 10);
+      // Retardo de giro (yaw) compartido por apéndices + tracker de movimiento
+      // real del actor (Fase 5).
+      const springTurn = new SpringValue(95, 10);
+      const motionTracker = new ActorMotionTracker();
+      let lastSecondaryDrive: SecondaryDrive | null = null;
+      let lastTurnLag = 0;
       const prevRootPos = new THREE.Vector3();
       const prevRootVel = new THREE.Vector3();
       let rootSampleInit = false;
@@ -588,6 +628,7 @@ export function PetCanvas3D({
         lastNow = now;
         const t = (now - startNow) / 1000;
         const currentAction = actionRef.current;
+        syncPhaseLights();
         const mood = moodKeyRef.current ?? null;
         const energyNow =
           typeof energyRef.current === "number" && Number.isFinite(energyRef.current)
@@ -919,18 +960,21 @@ export function PetCanvas3D({
           }
         }
 
-        // Boca: lip-sync v2 con el texto real (o reloj estimado si no hay texto)
-        if (currentAction === "speaking") {
+        // Boca: visemas reales (Fase 3) con el texto real; fallback al reloj
+        // estimado si no hay texto. En `eat` se mantiene el gesto de masticar.
+        let visemeTarget: Record<string, number> = {};
+        if (currentAction === "speaking" && !reducedMotion) {
           if (speechTextRef.current) {
-            const shape = speechMouthShape(speechTextRef.current, now - actionSince);
-            target = speechMouthFrame(target, shape, { reducedMotion });
+            visemeTarget = { ...speechVisemeAt(speechTextRef.current, now - actionSince).weights };
           } else {
             const level = speechLevelAt((now - actionSince) / 1000, reducedMotion);
-            target = speechMouthFrame(
-              target,
-              { level, openness: level * 0.45, roundness: level * 0.3 },
-              { reducedMotion },
-            );
+            if (level > 0) {
+              const round = level * 0.3;
+              visemeTarget = {
+                viseme_a: clamp01(level * (1 - round)),
+                viseme_o: clamp01(level * round),
+              };
+            }
           }
         } else if (currentAction === "eat") {
           const chew = 0.2 + 0.28 * (0.5 + 0.5 * Math.sin(t * 11));
@@ -942,9 +986,10 @@ export function PetCanvas3D({
         }
 
         smoothWeights(weights, target, dt);
+        smoothWeights(visemeWeights, visemeTarget, dt, 26);
         const blink = reducedMotion ? 0 : blinkTimer.pulse(t);
         const pose = restrictToCapabilities(
-          composeMorphWeights(weights, blink),
+          resolveFacialPose(weights, { visemes: visemeWeights, blink }),
           availableMorphs,
         );
         for (const { influences, dictionary } of morphMeshes) {
@@ -972,8 +1017,14 @@ export function PetCanvas3D({
           applyBoneAdd("neck", headDeltas.neck.rx, headDeltas.neck.ry, headDeltas.neck.rz);
           applyBoneAdd("head", headDeltas.head.rx, headDeltas.head.ry, headDeltas.head.rz);
 
-          // Física secundaria: aceleración de la raíz -> muelles con retardo
+          // Física secundaria (Fase 5): impulsos de la raíz del clip (saltos,
+          // bobs) + cinemática REAL del actor en pantalla (aceleración,
+          // velocidad/viento y giro) vía `motionTracker`.
           if (hasClips && rootBone) {
+            const drive: SecondaryDrive = reducedMotion
+              ? motionTracker.update(null, dt)
+              : motionTracker.update(locomotionRef?.current ?? null, dt);
+            lastSecondaryDrive = drive;
             const p = rootBone.position;
             if (!rootSampleInit || dt <= 0.0001) {
               prevRootPos.copy(p);
@@ -1007,23 +1058,39 @@ export function PetCanvas3D({
                 ax * gain * 0.65,
               );
             }
-            const sEarL = springEarL.step(dt);
-            const sEarR = springEarR.step(dt);
-            const sTail2 = springTail2.step(dt);
-            const sTail3 = springTail3.step(dt);
-            const sAnt2 = springAnt2.step(dt);
-            const sAnt3 = springAnt3.step(dt);
-            const sScarf2 = springScarf2.step(dt);
-            const sScarf3 = springScarf3.step(dt);
+            if (!reducedMotion) {
+              springEarL.impulse(drive.earL.impulse.x, drive.earL.impulse.y, drive.earL.impulse.z);
+              springEarR.impulse(drive.earR.impulse.x, drive.earR.impulse.y, drive.earR.impulse.z);
+              springTail2.impulse(drive.tail.impulse.x, drive.tail.impulse.y, drive.tail.impulse.z);
+              springTail3.impulse(drive.tail.impulse.x, drive.tail.impulse.y, drive.tail.impulse.z);
+              springAnt2.impulse(drive.antenna.impulse.x, drive.antenna.impulse.y, drive.antenna.impulse.z);
+              springAnt3.impulse(drive.antenna.impulse.x, drive.antenna.impulse.y, drive.antenna.impulse.z);
+              springScarf2.impulse(drive.scarf.impulse.x, drive.scarf.impulse.y, drive.scarf.impulse.z);
+              springScarf3.impulse(drive.scarf.impulse.x, drive.scarf.impulse.y, drive.scarf.impulse.z);
+              springTurn.impulse(drive.turn.impulse);
+            }
+            const sEarL = springEarL.step(dt, drive.earL.target);
+            const sEarR = springEarR.step(dt, drive.earR.target);
+            const sTail2 = springTail2.step(dt, drive.tail.target);
+            const sTail3 = springTail3.step(dt, drive.tail.target);
+            const sAnt2 = springAnt2.step(dt, drive.antenna.target);
+            const sAnt3 = springAnt3.step(dt, drive.antenna.target);
+            const sScarf2 = springScarf2.step(dt, drive.scarf.target);
+            const sScarf3 = springScarf3.step(dt, drive.scarf.target);
+            const sTurn = springTurn.step(dt, reducedMotion ? 0 : drive.turn.target);
+            lastTurnLag = sTurn;
             const lim = (v: number) => clampRange(v, -0.24, 0.24);
-            applyBoneAdd("ear_L_2", lim(sEarL.x) * 1.2, lim(sEarL.y) * 2.2, lim(sEarL.z) * 1.2);
-            applyBoneAdd("ear_R_2", lim(sEarR.x) * 1.2, -lim(sEarR.y) * 2.2, -lim(sEarR.z) * 1.2);
-            applyBoneAdd("tail_2", lim(sTail2.x) * 1.2, lim(sTail2.y) * 1.8, lim(sTail2.z) * 1.8);
-            applyBoneAdd("tail_3", lim(sTail3.x) * 1.2, lim(sTail3.y) * 2.2, lim(sTail3.z) * 2.2);
-            applyBoneAdd("antenna_2", lim(sAnt2.x) * 1.4, lim(sAnt2.y) * 1.9, lim(sAnt2.z) * 1.6);
-            applyBoneAdd("antenna_3", lim(sAnt3.x) * 1.6, lim(sAnt3.y) * 2.3, lim(sAnt3.z) * 2.0);
-            applyBoneAdd("scarf_2", lim(sScarf2.x) * 2.0, lim(sScarf2.y) * 1.5, lim(sScarf2.z) * 1.8);
-            applyBoneAdd("scarf_3", lim(sScarf3.x) * 2.4, lim(sScarf3.y) * 1.9, lim(sScarf3.z) * 2.2);
+            const yawLag = clampRange(sTurn, -0.32, 0.32);
+            applyBoneAdd("ear_L_2", lim(sEarL.x) * 1.2, lim(sEarL.y) * 2.2 + yawLag, lim(sEarL.z) * 1.2);
+            applyBoneAdd("ear_R_2", lim(sEarR.x) * 1.2, -lim(sEarR.y) * 2.2 + yawLag, -lim(sEarR.z) * 1.2);
+            applyBoneAdd("tail_2", lim(sTail2.x) * 1.2, lim(sTail2.y) * 1.8 + yawLag * 0.7, lim(sTail2.z) * 1.8);
+            applyBoneAdd("tail_3", lim(sTail3.x) * 1.2, lim(sTail3.y) * 2.2 + yawLag * 0.85, lim(sTail3.z) * 2.2);
+            applyBoneAdd("antenna_2", lim(sAnt2.x) * 1.4, lim(sAnt2.y) * 1.9 + yawLag * 0.75, lim(sAnt2.z) * 1.6);
+            applyBoneAdd("antenna_3", lim(sAnt3.x) * 1.6, lim(sAnt3.y) * 2.3 + yawLag * 0.9, lim(sAnt3.z) * 2.0);
+            applyBoneAdd("scarf_2", lim(sScarf2.x) * 2.0, lim(sScarf2.y) * 1.5 + yawLag * 0.55, lim(sScarf2.z) * 1.8);
+            applyBoneAdd("scarf_3", lim(sScarf3.x) * 2.4, lim(sScarf3.y) * 1.9 + yawLag * 0.7, lim(sScarf3.z) * 2.2);
+          } else {
+            lastSecondaryDrive = null;
           }
         }
 
@@ -1061,6 +1128,14 @@ export function PetCanvas3D({
           mount.dataset.rigLocoClip = loco.clip ?? "";
           mount.dataset.rigHeading = loco.yaw.toFixed(2);
           mount.dataset.rigLocoSpeed = (locomotionRef?.current.speed ?? 0).toFixed(0);
+          if (lastSecondaryDrive) {
+            const dbg = lastSecondaryDrive.debug;
+            mount.dataset.rigWindSpeed = dbg.speedModel.toFixed(2);
+            mount.dataset.rigAccel = dbg.accelForward.toFixed(2);
+            mount.dataset.rigAccelSide = dbg.accelLateral.toFixed(2);
+            mount.dataset.rigYawRate = dbg.yawRate.toFixed(2);
+            mount.dataset.rigTurnLag = lastTurnLag.toFixed(3);
+          }
         }
 
         if (postFx) postFx.render();

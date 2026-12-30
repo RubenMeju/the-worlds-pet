@@ -52,7 +52,7 @@ describe("LocomotionDirector", () => {
     pose = advance(director, signal({ standingUp: true, speed: 0 }), 0.4);
     expect(pose.clip).toBe("sit_to_stand");
 
-    pose = advance(director, signal({ standingUp: false, speed: 0 }), 0.4);
+    pose = advance(director, signal({ standingUp: false, speed: 0 }), 0.7);
     expect(pose.clip).toBe("stand_idle");
     expect(pose.phase).toBe("standing");
   });
@@ -60,7 +60,7 @@ describe("LocomotionDirector", () => {
   it("elige giro en el sitio, paso, trote y pausa de pie según la señal", () => {
     const ready = () => {
       const d = new LocomotionDirector();
-      advance(d, signal({ speed: 0, standingUp: false }), 0.7);
+      advance(d, signal({ speed: 0, standingUp: false }), 1.2);
       return d;
     };
 
@@ -95,7 +95,7 @@ describe("LocomotionDirector", () => {
     expect(pose.overrideBase).toBe(true);
     expect(pose.yaw).toBe(0);
 
-    pose = advance(director, { ...ZERO_LOCOMOTION, active: false }, 0.7);
+    pose = advance(director, { ...ZERO_LOCOMOTION, active: false }, 1.2);
     expect(pose.phase).toBe("sitting");
     expect(pose.clip).toBeNull();
     expect(pose.overrideBase).toBe(false);
@@ -135,7 +135,7 @@ describe("LocomotionDirector", () => {
     const director = new LocomotionDirector();
     let pose = director.update(signal({ standingUp: true }), false, 10);
     expect(pose.clip).toBe("sit_to_stand");
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 25; i++) {
       pose = director.update(signal({ standingUp: false, speed: 0 }), false, 10);
     }
     expect(pose.clip).toBe("stand_idle");

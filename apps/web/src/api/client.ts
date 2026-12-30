@@ -11,6 +11,7 @@
  */
 import type {
   CareResponse,
+  ConstellationResponse,
   ConversationCreateRequest,
   ConversationResponse,
   DetailResponse,
@@ -287,6 +288,21 @@ export async function listConversations(
     apiUrl,
     `/api/conversations?limit=${limit}&offset=${offset}`,
   )) as ConversationResponse[];
+}
+
+/** Cielo de la memoria colectiva (Sprint 5): conceptos accepted como
+ *  estrellas, con el término en el idioma del visitante. */
+export async function listConstellation(
+  apiUrl: string,
+  lang?: string,
+  limit = 300,
+): Promise<ConstellationResponse> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (lang) params.set("lang", lang);
+  return (await requestJson(
+    apiUrl,
+    `/api/constellation?${params.toString()}`,
+  )) as ConstellationResponse;
 }
 
 export async function createConversation(

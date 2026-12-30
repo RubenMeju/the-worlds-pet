@@ -1,3 +1,5 @@
+import type { VisemeId } from "./expressions.js";
+
 /**
  * Reloj de habla estimado desde el texto (S1, PROJECT_SPEC §11).
  *
@@ -198,4 +200,101 @@ export function speechLevelAt(tSeconds: number, reducedMotion = false): number {
   if (reducedMotion) return 0;
   const wave = 0.5 + 0.5 * Math.sin(2 * Math.PI * SPEECH_HZ * tSeconds);
   return clamp01(0.25 + 0.75 * wave);
+}
+
+
+// ---------------------------------------------------------------------------
+// Visemas (Fase 3): mapeo determinista texto → forma de boca
+// ---------------------------------------------------------------------------
+
+export interface SpeechViseme {
+  /** Pesos 0..1 por morph de visema (normalmente uno dominante). */
+  weights: Partial<Record<VisemeId, number>>;
+  /** Apertura/énfasis global 0..1 (para mandíbula y nivel de voz). */
+  level: number;
+}
+
+const CONSONANT_VISEME_AMOUNT = 0.38;
+
+function normalizeLetter(char: string): string {
+  return char.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function visemeForChar(char: string): { id: VisemeId; amount: number } | null {
+  const c = normalizeLetter(char);
+  if (!c) return null;
+  if (/\s/.test(c)) return null;
+  if (/[.,;:!?…—–\-"'()\[\]{}¿¡]/u.test(c)) return null;
+  switch (c) {
+    case "a":
+      return { id: "viseme_a", amount: 1.0 };
+    case "e":
+      return { id: "viseme_e", amount: 0.95 };
+    case "i":
+    case "y":
+      return { id: "viseme_i", amount: 0.85 };
+    case "o":
+      return { id: "viseme_o", amount: 1.0 };
+    case "u":
+    case "w":
+      return { id: "viseme_u", amount: 0.9 };
+    case "m":
+    case "b":
+    case "p":
+      return { id: "viseme_m", amount: 0.95 };
+    case "f":
+    case "v":
+      return { id: "viseme_fv", amount: 0.85 };
+    default:
+      break;
+  }
+  if (/[a-z]/.test(c)) {
+    // Consonantes abiertas (t, d, s, l, r, n, k…): forma neutra entreabierta.
+    return { id: "viseme_e", amount: CONSONANT_VISEME_AMOUNT };
+  }
+  const cp = c.codePointAt(0) ?? 0;
+  if (cp > 0x024f) {
+    // Escrituras no latinas: forma determinista por code point.
+    const cycle: VisemeId[] = [
+      "viseme_a",
+      "viseme_e",
+      "viseme_i",
+      "viseme_o",
+      "viseme_u",
+    ];
+    return {
+      id: cycle[cp % cycle.length],
+      amount: 0.55 + 0.15 * (((cp >> 4) % 3) / 2),
+    };
+  }
+  return null;
+}
+
+/**
+ * Visema activo en `elapsedMs` desde el inicio de la frase (visemas reales
+ * deterministas basados en la línea de tiempo silábica existente). En pausas
+ * y al terminar devuelve pesos vacíos (vuelve la boca base del gesto).
+ */
+export function speechVisemeAt(text: string, elapsedMs: number): SpeechViseme {
+  const empty: SpeechViseme = { weights: {}, level: 0 };
+  if (!text) return empty;
+  const timeline = buildTimeline(text);
+  const elapsed = Math.max(0, elapsedMs);
+  if (elapsed >= timeline.totalMs) return empty;
+  const current = timeline.steps.find(
+    (step) => elapsed >= step.startMs && elapsed < step.endMs,
+  );
+  if (!current || !current.speech) return empty;
+  const viseme = visemeForChar(current.char);
+  if (!viseme) return empty;
+  const globalEnv =
+    Math.min(1, Math.max(0, elapsed) / ATTACK_MS) *
+    Math.min(1, Math.max(0, timeline.totalMs - elapsed) / RELEASE_MS);
+  const local =
+    (elapsed - current.startMs) / Math.max(1, current.endMs - current.startMs);
+  // Forma de arco por carácter: abre y cierra suavemente sin desaparecer.
+  const arc = 0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, Math.max(0, local)));
+  const amount = Math.min(1, Math.max(0, viseme.amount * arc * globalEnv));
+  if (amount <= 0.001) return empty;
+  return { weights: { [viseme.id]: amount }, level: amount };
 }

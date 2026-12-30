@@ -19,6 +19,7 @@ import {
   blendPose,
   composeMorphWeights,
   reactionEnvelope,
+  resolveFacialPose,
   resolveGesture,
   restrictToCapabilities,
   smoothWeights,
@@ -395,5 +396,66 @@ describe("speechMouth (capa de habla S1)", () => {
     const opening = composed.o + composed.open_happy + composed.tiny;
     expect(opening).toBeCloseTo(1, 5);
     expect(composed.smile).toBe(0.4);
+  });
+});
+
+
+describe("resolveFacialPose (reglas de colisión Fase 3)", () => {
+  it("normaliza los cierres de párpado a suma ≤ 1 y apaga blink ocluido", () => {
+    const pose = resolveFacialPose({ sleepy: 0.95, half: 0.15 }, { blink: 1 });
+    expect((pose.sleepy ?? 0) + (pose.half ?? 0)).toBeCloseTo(1, 6);
+    expect(pose.blink).toBeCloseTo(0, 6);
+  });
+
+  it("cancela cejas opuestas y limita la subida conjunta", () => {
+    const c = resolveFacialPose({ brow_up: 0.6, brow_down: 0.2 });
+    expect(c.brow_up).toBeCloseTo(0.4, 6);
+    expect(c.brow_down).toBe(0);
+    const d = resolveFacialPose({ brow_up: 0.9, brow_inner_up: 0.8 });
+    expect((d.brow_up ?? 0) + (d.brow_inner_up ?? 0)).toBeCloseTo(1, 6);
+  });
+
+  it("cancela smile/frown y perk/droop, y acota el cuerpo", () => {
+    const a = resolveFacialPose({ smile: 0.7, frown: 0.2, perk: 0.8, droop: 0.3 });
+    expect(a.smile).toBeCloseTo(0.5, 6);
+    expect(a.frown).toBe(0);
+    expect(a.perk).toBeCloseTo(0.5, 6);
+    expect(a.droop).toBe(0);
+  });
+
+  it("da prioridad a los visemas, normaliza la apertura y deriva jaw_open", () => {
+    const pose = resolveFacialPose(
+      { smile: 0.3, wavy: 0.8, o: 0.4, open_happy: 0.5 },
+      { visemes: { viseme_a: 0.7 } },
+    );
+    const opening = (pose.o ?? 0) + (pose.open_happy ?? 0) + (pose.viseme_a ?? 0);
+    expect(opening).toBeLessThanOrEqual(1 + 1e-6);
+    expect(pose.viseme_a ?? 0).toBeGreaterThan(0.55);
+    expect(pose.viseme_a ?? 0).toBeLessThanOrEqual(0.7);
+    expect(pose.wavy ?? 0).toBeLessThan(0.8);
+    expect(pose.jaw_open ?? 0).toBeGreaterThan(0.1);
+    expect(pose.smile).toBeCloseTo(0.3, 5);
+  });
+
+  it("cancela miradas opuestas y limita la magnitud total a 1", () => {
+    const pose = resolveFacialPose({
+      gaze_left: 0.7,
+      gaze_right: 0.2,
+      gaze_up: 0.6,
+      gaze_down: 0.1,
+    });
+    expect(pose.gaze_right).toBe(0);
+    expect(pose.gaze_down).toBe(0);
+    const total = (pose.gaze_left ?? 0) + (pose.gaze_up ?? 0);
+    expect(total).toBeCloseTo(1, 6);
+    expect(pose.gaze_left / pose.gaze_up).toBeCloseTo(0.5 / 0.5, 1);
+  });
+
+  it("lid_raise cede ante el cierre y el parpadeo se atenúa con joy", () => {
+    const a = resolveFacialPose({ lid_raise: 1, half: 0.5 }, { blink: 1 });
+    expect(a.lid_raise).toBeCloseTo(0.6, 5);
+    expect(a.blink).toBeCloseTo(0.5, 5);
+    const b = resolveFacialPose({ joy: 0.9 }, { blink: 1 });
+    expect(b.blink).toBeCloseTo(0.1, 5);
   });
 });

@@ -1,8 +1,16 @@
-import { useCallback, useRef, useState } from "react";
-import { PetCanvas3D } from "./PetCanvas3D.js";
+import { Suspense, lazy, useCallback, useRef, useState } from "react";
 import { PetRoamLayer } from "./PetRoamLayer.js";
 import { PIP_V4, type PersonalityBands } from "./expressions.js";
 import { ZERO_LOCOMOTION, type LocomotionSignal } from "./locomotion.js";
+import type { WorldPhase } from "../world/useTimeOfDay.js";
+import { EnergyDial } from "../components/EnergyDial.js";
+
+// El canvas 3D arrastra three.js (~1MB): chunk perezoso para que la home
+// primera sea ligera. El póster CSS y el glow de carga cubren la espera y
+// el plano de establecimiento (Sprint 3) la disfraza de cine.
+const PetCanvas3D = lazy(() =>
+  import("./PetCanvas3D.js").then((module) => ({ default: module.PetCanvas3D })),
+);
 
 export type PetAction =
   | "idle"
@@ -30,12 +38,18 @@ export interface PetViewportProps {
   moodKey?: string | null;
   /** Texto que Meli está pronunciando (lip-sync en modo texto). */
   speechText?: string | null;
+  /** Fase del día (Sprint 1): tiñe el rig de luces del canvas. */
+  phase?: WorldPhase;
+  /** Nota transitoria bajo la escena (p. ej. la estrella de deseo). */
+  transientNote?: string | null;
   placeholderNote: string;
   /** Textos de la escena; opcionales para no romper usos previos. */
   pet3dLoading?: string;
   pet3dError?: string;
   greetingTitle?: string;
   greetingBody?: string;
+  /** Palabra «Energía» para el aria-label del dial (i18n). */
+  energyLabel?: string;
 }
 
 type ModelState = "loading" | "ready" | "error";
@@ -54,11 +68,14 @@ export function PetViewport({
   personality,
   moodKey,
   speechText,
+  phase,
+  transientNote,
   placeholderNote,
   pet3dLoading = "Cargando la mascota 3D…",
   pet3dError = "No se pudo cargar la mascota 3D; se muestra la versión provisional.",
   greetingTitle = "¡Hola!",
   greetingBody,
+  energyLabel = "Energía",
 }: PetViewportProps) {
   const [modelState, setModelState] = useState<ModelState>("loading");
   const showError = modelState === "error";
@@ -86,17 +103,26 @@ export function PetViewport({
       </div>
       {modelState !== "error" && (
         <div className={modelState === "ready" ? "pet-canvas-wrap is-ready" : "pet-canvas-wrap"}>
-          <PetCanvas3D
-            creature={PIP_V4}
-            action={action}
-            personality={personality}
-            moodKey={moodKey}
-            energy={energy}
-            speechText={speechText}
-            locomotionRef={locomotionRef}
-            onReady={handleReady}
-            onError={handleError}
-          />
+          <Suspense
+            fallback={
+              <div className="pet-loading" aria-hidden="true">
+                <span className="pet-loading-glow" />
+              </div>
+            }
+          >
+            <PetCanvas3D
+              creature={PIP_V4}
+              action={action}
+              personality={personality}
+              moodKey={moodKey}
+              energy={energy}
+              speechText={speechText}
+              phase={phase}
+              locomotionRef={locomotionRef}
+              onReady={handleReady}
+              onError={handleError}
+            />
+          </Suspense>
         </div>
       )}
       {modelState === "loading" && (
@@ -114,9 +140,8 @@ export function PetViewport({
         {greetingBody && <p className="pet-greeting-body">{greetingBody}</p>}
         <p className="pet-id">
           <strong className="pet-name">{name}</strong>
-          <span className="pet-state">
-            {mood} · {energy}%
-          </span>
+          <span className="pet-state">{mood}</span>
+          <EnergyDial value={energy} label={`${energyLabel}: ${energy}%`} />
         </p>
       </div>
 
@@ -169,6 +194,11 @@ export function PetViewport({
             </p>
           )}
           {showError && <p className="pet-note">{placeholderNote}</p>}
+          {transientNote && (
+            <p className="pet-note" role="status">
+              {transientNote}
+            </p>
+          )}
         </div>
       </div>
     </section>

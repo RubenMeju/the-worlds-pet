@@ -18,6 +18,9 @@ export interface LocomotionSignal {
   heading: number;
   /** Velocidad de traslación en pantalla (px/s). */
   speed: number;
+  /** Velocidad real en pantalla (px/s; X derecha, Y abajo) para secundaria. */
+  vx?: number;
+  vy?: number;
   /** Girando en el sitio (sin traslación). */
   turning: boolean;
   turnDir: -1 | 0 | 1;
@@ -34,6 +37,8 @@ export const ZERO_LOCOMOTION: LocomotionSignal = {
   standingUp: false,
   heading: 0,
   speed: 0,
+  vx: 0,
+  vy: 0,
   turning: false,
   turnDir: 0,
   actorWidth: 480,

@@ -103,7 +103,7 @@ export interface RoamControllerOptions {
 }
 
 export const ROAM_EXPLORE_IDLE_MS = 12_000;
-export const ROAM_STANDUP_MS = 620;
+export const ROAM_STANDUP_MS = 1100;
 export const ROAM_MARGIN = 12;
 export const ROAM_OBSTACLE_PADDING = 16;
 export const ROAM_DT_MAX = 0.05;

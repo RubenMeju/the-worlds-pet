@@ -64,11 +64,14 @@ export class SpringTriple {
     this.z.impulse(z);
   }
 
-  step(dt: number): { x: number; y: number; z: number } {
+  step(
+    dt: number,
+    target: { x?: number; y?: number; z?: number } = {},
+  ): { x: number; y: number; z: number } {
     return {
-      x: this.x.step(dt, 0),
-      y: this.y.step(dt, 0),
-      z: this.z.step(dt, 0),
+      x: this.x.step(dt, target.x ?? 0),
+      y: this.y.step(dt, target.y ?? 0),
+      z: this.z.step(dt, target.z ?? 0),
     };
   }
 }

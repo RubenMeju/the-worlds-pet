@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   ApiTimeoutError,
@@ -40,7 +40,20 @@ import { SupportPage } from "./billing/SupportPage.js";
 import { AuthNotice } from "./components/AuthNotice.js";
 import { Logo } from "./components/Logo.js";
 import { NightSky } from "./components/NightSky.js";
+import { AppleIcon, CaresIcon, PlayIcon } from "./components/icons.js";
 import { ChatTranscript, type ChatMessage } from "./components/ChatTranscript.js";
+import { WishStar } from "./world/WishStar.js";
+import { StarFlight, type FlightPoint } from "./world/StarFlight.js";
+import { usePointerParallax } from "./world/parallax.js";
+import { greetingKeyForPhase, useTimeOfDay } from "./world/useTimeOfDay.js";
+import { useIntro } from "./world/useIntro.js";
+import { ConstellationLayer } from "./world/ConstellationLayer.js";
+import { SoundToggle } from "./components/SoundToggle.js";
+import {
+  readSoundEnabled,
+  worldAudio,
+  writeSoundEnabled,
+} from "./audio/worldAudio.js";
 import {
   detectBrowserLanguages,
   directionForLanguage,
@@ -92,6 +105,11 @@ const MOOD_KEYS: Record<string, MoodKey> = {
   sad: "moodSad",
 };
 
+// useLayoutEffect avisa en render estático (los tests usan
+// renderToStaticMarkup): alias isomórfico para lo que debe pintar antes
+// del primer frame, como la fase del día en <html>.
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
 function asContentLanguage(value: string | null | undefined): ContentLanguage | null {
   return value && (SUPPORTED_CONTENT_LANGUAGES as readonly string[]).includes(value)
     ? (value as ContentLanguage)
@@ -119,6 +137,30 @@ export function routeFromPath(pathname: string): RouteName {
   if (pathname === "/password-reset") return "reset-request";
   if (pathname === "/reset-password") return "reset-confirm";
   return "home";
+}
+
+// Pantallas de acceso de una sola tarjeta: su layout (centrado vertical bajo
+// el header) lo marca la clase `app-auth` en el <main>.
+function isAuthRoute(route: RouteName): boolean {
+  return (
+    route === "login" ||
+    route === "register" ||
+    route === "verify" ||
+    route === "reset-request" ||
+    route === "reset-confirm"
+  );
+}
+
+/** Alto máximo del composer autoexpandible (9rem en CSS: 144px a 16px raíz). */
+export const COMPOSER_MAX_HEIGHT_PX = 144;
+
+/** Altura en px para el textarea: la natural, recortada al máximo. */
+export function clampComposerHeight(
+  scrollHeight: number,
+  max: number = COMPOSER_MAX_HEIGHT_PX,
+): number {
+  if (!Number.isFinite(scrollHeight) || scrollHeight <= 0) return 0;
+  return Math.min(scrollHeight, max);
 }
 
 export function App() {
@@ -162,6 +204,7 @@ export function App() {
   const [failed, setFailed] = useState(false);
   const [action, setAction] = useState<PetAction>("idle");
   const [composerText, setComposerText] = useState("");
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const nextId = useRef(1);
@@ -193,6 +236,90 @@ export function App() {
     directorRef.current = new PetDirector({ sleepAfterMs: 45_000, minDwellMs: 250 });
   }
 
+  // Guion de luz del mundo (Sprint 1): la fase del día vive en
+  // <html data-phase> y la consumen el cielo (CSS), el rig de luces del
+  // canvas y los comportamientos por fase. De noche Meli se duerme antes
+  // si la dejas sola (nunca bloquea la interacción).
+  const phase = useTimeOfDay();
+  usePointerParallax();
+  useIsoLayoutEffect(() => {
+    document.documentElement.dataset.phase = phase;
+  }, [phase]);
+  useEffect(() => {
+    directorRef.current = new PetDirector({
+      sleepAfterMs: phase === "night" ? 22_000 : 45_000,
+      minDwellMs: 250,
+    });
+  }, [phase]);
+
+  // Estrella de deseo (Sprint 1): clic → curiosidad de Meli + nota breve.
+  const [wishNote, setWishNote] = useState<string | null>(null);
+  const wishNoteTimer = useRef<number | null>(null);
+
+  // Plano de establecimiento (Sprint 3): la stage vive en <html data-intro>
+  // y la coreografía completa es CSS (velo → cielo → Meli → paneles).
+  const intro = useIntro();
+  useIsoLayoutEffect(() => {
+    const root = document.documentElement;
+    if (intro.stage === "done") delete root.dataset.intro;
+    else root.dataset.intro = intro.stage;
+  }, [intro.stage]);
+
+  // Vuelo del mensaje (Sprint 3): estrellita del compositor a Meli.
+  const sendButtonRef = useRef<HTMLButtonElement>(null);
+  const [starFlight, setStarFlight] = useState<{
+    key: string;
+    from: FlightPoint;
+    to: FlightPoint;
+  } | null>(null);
+
+  // Sonido del mundo (Sprint 4): off por defecto; el primer clic (gesto)
+  // habilita el AudioContext. Los grillos siguen la fase del día.
+  const [soundOn, setSoundOn] = useState<boolean>(readSoundEnabled);
+  useEffect(() => {
+    worldAudio.setPhase(phase);
+  }, [phase]);
+  useEffect(() => {
+    if (soundOn) worldAudio.enable();
+    else worldAudio.disable();
+  }, [soundOn]);
+
+  function handleSoundToggle() {
+    const next = !soundOn;
+    setSoundOn(next);
+    writeSoundEnabled(next);
+  }
+
+  function launchStarFlight() {
+    if (typeof window === "undefined") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const send = sendButtonRef.current?.getBoundingClientRect();
+    const pet =
+      document.querySelector<HTMLElement>(".pet-roam-actor")?.getBoundingClientRect() ??
+      document.querySelector<HTMLElement>(".pet-home-anchor")?.getBoundingClientRect();
+    if (!send || !pet) return;
+    setStarFlight({
+      key: `flight-${Date.now()}`,
+      from: { x: send.left + send.width / 2, y: send.top + send.height / 2 },
+      to: { x: pet.left + pet.width / 2, y: pet.top + pet.height * 0.45 },
+    });
+  }
+
+  function handleWishStar() {
+    dispatchDirector({ type: "interact" });
+    dispatchDirector({ type: "reaction", action: "curious" });
+    setWishNote(strings.wishStarNote);
+    if (wishNoteTimer.current != null) window.clearTimeout(wishNoteTimer.current);
+    wishNoteTimer.current = window.setTimeout(() => setWishNote(null), 2800);
+  }
+
+  useEffect(
+    () => () => {
+      if (wishNoteTimer.current != null) window.clearTimeout(wishNoteTimer.current);
+    },
+    [],
+  );
+
   function dispatchDirector(event: DirectorEvent) {
     const director = directorRef.current;
     if (!director) return;
@@ -221,6 +348,33 @@ export function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Composer autoexpandible: la altura sigue al contenido hasta el máximo,
+  // a partir del cual el textarea hace su propio scroll vertical.
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const natural = el.scrollHeight;
+    el.style.height = `${clampComposerHeight(natural)}px`;
+    el.style.overflowY = natural > COMPOSER_MAX_HEIGHT_PX ? "auto" : "hidden";
+  }, [composerText]);
+
+  function applySuggestion(text: string) {
+    setComposerText(text);
+    const el = composerRef.current;
+    if (!el) return;
+    el.focus();
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        try {
+          el.setSelectionRange(text.length, text.length);
+        } catch {
+          // Textarea desmontado o sin selección soportada: basta el foco.
+        }
+      });
+    }
+  }
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -628,6 +782,9 @@ export function App() {
       setConversationTitleFromResult(result.conversation);
       setPendingAttempt(null);
       setSendFailed(false);
+      if (result.assistant_message.outcome === "accepted") {
+        worldAudio.playCue("learn");
+      }
       startSpeaking(
         result.assistant_message.id,
         messageDisplayText(result.assistant_message),
@@ -636,6 +793,7 @@ export function App() {
     } catch (error) {
       setSendFailed(true);
       dispatchDirector({ type: "error" });
+      worldAudio.playCue("error");
       void error;
     } finally {
       setBusy(false);
@@ -657,8 +815,10 @@ export function App() {
       const response = await carePet(API_URL, action, contentLanguage);
       setPet(response.pet);
       dispatchDirector({ type: "care", action });
+      worldAudio.playCue("care");
     } catch {
       dispatchDirector({ type: "error" });
+      worldAudio.playCue("error");
     } finally {
       setCareBusy(false);
     }
@@ -689,6 +849,8 @@ export function App() {
         ? current
         : [...current, { id: `temp-${attempt.key}`, role: "user", text }],
     );
+    launchStarFlight();
+    worldAudio.playCue("send");
     void performSend(attempt);
   }
 
@@ -708,8 +870,27 @@ export function App() {
       : messages;
 
   return (
-    <main className={route === "home" ? "app app-home" : "app"}>
+    <main
+      className={
+        route === "home" ? "app app-home" : isAuthRoute(route) ? "app app-auth" : "app"
+      }
+    >
       <NightSky />
+      {route === "home" && (
+        <WishStar label={strings.wishStarLabel} onClick={handleWishStar} />
+      )}
+      {route === "home" && (
+        <ConstellationLayer apiUrl={API_URL} lang={locale} label={strings.constellationLabel} />
+      )}
+      {starFlight && (
+        <StarFlight
+          key={starFlight.key}
+          from={starFlight.from}
+          to={starFlight.to}
+          onDone={() => setStarFlight(null)}
+        />
+      )}
+      <div className="intro-veil" aria-hidden="true" />
       <header className="app-header">
         <div className="brand">
           <Logo />
@@ -738,6 +919,12 @@ export function App() {
                 ))}
               </select>
             </label>
+            <SoundToggle
+              enabled={soundOn}
+              title={soundOn ? strings.soundMute : strings.soundUnmute}
+              stateLabel={soundOn ? strings.soundOnLabel : strings.soundOffLabel}
+              onToggle={handleSoundToggle}
+            />
             {MONETIZATION_VIEW_ENABLED && (
               <button
                 type="button"
@@ -893,131 +1080,67 @@ export function App() {
               action={action}
               personality={personalityBands(pet.personality)}
               speechText={speaking?.text ?? null}
+              phase={phase}
+              transientNote={wishNote}
               placeholderNote={strings.placeholderNote}
               pet3dLoading={strings.pet3dLoading}
               pet3dError={strings.pet3dError}
-              greetingTitle={strings.petGreetingTitle}
+              greetingTitle={strings[greetingKeyForPhase(phase)]}
               greetingBody={strings.petGreetingBody.replace("{name}", pet.name)}
+              energyLabel={strings.energy}
             />
 
-            <section className="panel care-panel" aria-label={strings.careLabel}>
-              <div className="mode-toggle" role="group" aria-label={strings.careLabel}>
-                <button
-                  type="button"
-                  disabled={!me || careBusy}
-                  onClick={() => void handleCare("feed")}
-                >
-                  <span aria-hidden="true">🍎</span> {strings.careFeed}
-                </button>
-                <button
-                  type="button"
-                  disabled={!me || careBusy}
-                  onClick={() => void handleCare("pet")}
-                >
-                  <span aria-hidden="true">🤚</span> {strings.carePet}
-                </button>
-                <button
-                  type="button"
-                  disabled={!me || careBusy}
-                  onClick={() => void handleCare("play")}
-                >
-                  <span aria-hidden="true">🎾</span> {strings.carePlay}
-                </button>
-              </div>
-              <p className="panel-hint">
-                {me ? strings.careHint : strings.careLoginRequired}
-              </p>
-            </section>
+            {me && (
+              <section className="panel care-panel" aria-label={strings.careLabel}>
+                <div className="mode-toggle" role="group" aria-label={strings.careLabel}>
+                  <button
+                    type="button"
+                    disabled={careBusy}
+                    onClick={() => void handleCare("feed")}
+                  >
+                    <AppleIcon /> <span>{strings.careFeed}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={careBusy}
+                    onClick={() => void handleCare("pet")}
+                  >
+                    <CaresIcon /> <span>{strings.carePet}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={careBusy}
+                    onClick={() => void handleCare("play")}
+                  >
+                    <PlayIcon /> <span>{strings.carePlay}</span>
+                  </button>
+                </div>
+                <p className="panel-hint">{strings.careHint}</p>
+              </section>
+            )}
           </div>
 
           <div className="chat-column">
-            {me && (
-              <section
-                className="panel conversations-panel"
-                aria-label={strings.conversations}
-              >
-                <div className="conv-toolbar">
-                  {conversations.length === 0 ? (
-                    <p className="conv-empty">{strings.noConversations}</p>
-                  ) : (
-                    <select
-                      className="conv-select"
-                      aria-label={strings.conversations}
-                      value={activeConversationId ?? ""}
-                      onChange={(event) => void selectConversation(event.target.value)}
-                    >
-                      {conversations.map((conv) => (
-                        <option key={conv.id} value={conv.id}>
-                          {conv.title || strings.untitledConversation}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <button
-                    type="button"
-                    className="conv-new"
-                    aria-label={strings.newConversation}
-                    title={strings.newConversation}
-                    onClick={() => void handleNewConversation()}
-                  >
-                    <span aria-hidden="true">＋</span>{" "}
-                    <span className="conv-new-label">{strings.newConversation}</span>
-                  </button>
-                  <details className="conv-menu">
-                    <summary
-                      aria-label={strings.conversations}
-                      title={strings.conversations}
-                    >
-                      <span aria-hidden="true">⋯</span>
-                    </summary>
-                    <div className="conv-menu-body">
-                      <button
-                        type="button"
-                        disabled={!activeConversationId}
-                        onClick={() => void handleRenameConversation()}
-                      >
-                        {strings.editTitle}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!activeConversationId}
-                        onClick={() => void handleArchiveConversation()}
-                      >
-                        {strings.archiveConversation}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!activeConversationId}
-                        onClick={() => void handleDeleteConversation()}
-                      >
-                        {strings.deleteConversation}
-                      </button>
-                      {hasOlderMessages && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            activeConversationId &&
-                            void loadMessages(activeConversationId, messages.length).catch(
-                              () => {},
-                            )
-                          }
-                        >
-                          {strings.loadOlderMessages}
-                        </button>
-                      )}
-                    </div>
-                  </details>
-                </div>
-                <p className="panel-hint conv-private-hint">
-                  {strings.privateHistoryNotice}
-                </p>
-              </section>
-            )}
-
             <ChatTranscript
               messages={displayMessages}
               emptyText={strings.transcriptEmpty}
               label={strings.conversation}
+              suggestions={
+                me
+                  ? [
+                      {
+                        label: strings.suggestionAsk,
+                        text: strings.askPlaceholder,
+                      },
+                      {
+                        label: strings.suggestionTeach,
+                        text: strings.teachPlaceholder,
+                      },
+                    ]
+                  : undefined
+              }
+              suggestionsLabel={strings.suggestionsLabel}
+              onSuggestion={me ? applySuggestion : undefined}
             />
 
             <section className="panel composer-panel" aria-label={strings.conversation}>
@@ -1041,6 +1164,86 @@ export function App() {
                       ))}
                     </select>
                   </label>
+                  {me && (
+                    <div className="conv-controls">
+                      <button
+                        type="button"
+                        className="conv-new"
+                        aria-label={strings.newConversation}
+                        title={strings.newConversation}
+                        onClick={() => void handleNewConversation()}
+                      >
+                        <span aria-hidden="true">＋</span>{" "}
+                        <span className="conv-new-label">{strings.newConversation}</span>
+                      </button>
+                      <details className="conv-menu">
+                        <summary
+                          aria-label={strings.conversations}
+                          title={strings.conversations}
+                        >
+                          <span aria-hidden="true">⋯</span>
+                        </summary>
+                        <div className="conv-menu-body">
+                          {conversations.length === 0 ? (
+                            <p className="conv-empty">{strings.noConversations}</p>
+                          ) : (
+                            <select
+                              className="conv-select"
+                              aria-label={strings.conversations}
+                              value={activeConversationId ?? ""}
+                              onChange={(event) => {
+                                event.target
+                                  .closest("details")
+                                  ?.removeAttribute("open");
+                                void selectConversation(event.target.value);
+                              }}
+                            >
+                              {conversations.map((conv) => (
+                                <option key={conv.id} value={conv.id}>
+                                  {conv.title || strings.untitledConversation}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          <button
+                            type="button"
+                            disabled={!activeConversationId}
+                            onClick={() => void handleRenameConversation()}
+                          >
+                            {strings.editTitle}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!activeConversationId}
+                            onClick={() => void handleArchiveConversation()}
+                          >
+                            {strings.archiveConversation}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!activeConversationId}
+                            onClick={() => void handleDeleteConversation()}
+                          >
+                            {strings.deleteConversation}
+                          </button>
+                          {hasOlderMessages && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                activeConversationId &&
+                                void loadMessages(
+                                  activeConversationId,
+                                  messages.length,
+                                ).catch(() => {})
+                              }
+                            >
+                              {strings.loadOlderMessages}
+                            </button>
+                          )}
+                        </div>
+                      </details>
+                    </div>
+                  )}
                 </div>
                 {!me && (
                   <AuthNotice
@@ -1056,6 +1259,7 @@ export function App() {
                     ✦
                   </span>
                   <textarea
+                    ref={composerRef}
                     dir={directionForLanguage(contentLanguage)}
                     disabled={!me}
                     title={!me ? strings.loginRequired : undefined}
@@ -1070,6 +1274,7 @@ export function App() {
                   <button
                     type="submit"
                     className="composer-submit"
+                    ref={sendButtonRef}
                     aria-label={busy ? strings.sending : strings.sendButton}
                     title={busy ? strings.sending : strings.sendButton}
                     disabled={busy || !composerText.trim() || !me}

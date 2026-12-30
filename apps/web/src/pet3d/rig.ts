@@ -13,6 +13,7 @@
 
 import {
   GESTURES,
+  VISEME_MORPHS,
   type BodyGesture,
   type PersonalityBands,
   type TraitBand,
@@ -248,6 +249,171 @@ export function composeMorphWeights(base: MorphWeights, blink: number): Record<s
  * Reduce una pose a los morphs que la criatura declara (capacidad del GLB).
  * Los pesos que el modelo no tiene no llegan a `morphTargetInfluences`.
  */
+// ---------------------------------------------------------------------------
+// Resolvedor facial con reglas de colisión (Fase 3)
+// ---------------------------------------------------------------------------
+
+const LID_CLOSERS = ["half", "sleepy", "sad"] as const;
+const BASE_MOUTH_OPEN = ["o", "open_happy", "tiny", "yawn"] as const;
+const VISEME_KEYS: readonly string[] = VISEME_MORPHS;
+const GAZE_KEYS = ["gaze_left", "gaze_right", "gaze_up", "gaze_down"] as const;
+
+export interface FacialPoseOptions {
+  /** Pesos de visemas (capa de habla). Sustituyen parcialmente la boca base. */
+  visemes?: MorphWeights;
+  /** Pulso de parpadeo 0..1 superpuesto. */
+  blink?: number;
+}
+
+/**
+ * Compone una pose facial final aplicando reglas explícitas de convivencia
+ * entre morphs (sin cambiar los pesos base de `GESTURES`):
+ * - párpados: los cierres (`half/sleepy/sad`) se normalizan a suma ≤ 1;
+ * - cejas: `brow_up` y `brow_down` se cancelan; la suma de subidas ≤ 1;
+ * - boca: `smile`/`frown` se cancelan; aperturas + visemas se normalizan ≤ 1;
+ *   los visemas tienen prioridad y desvanecen las aperturas base y `wavy`;
+ * - `jaw_open` se deriva de la apertura (yawn/open_happy/visemas);
+ * - cuerpo: `perk`/`droop` se cancelan y normalizan;
+ * - mirada: se cancelan direcciones opuestas y la magnitud total ≤ 1;
+ * - parpadeo: se atenúa con el cierre existente y `joy`.
+ */
+export function resolveFacialPose(
+  base: MorphWeights,
+  options: FacialPoseOptions = {},
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [name, value] of Object.entries(base)) {
+    if (typeof value === "number" && Number.isFinite(value)) out[name] = clamp01(value);
+  }
+
+  // Cejas: polaridad up/down y tope de subida.
+  const up = out.brow_up ?? 0;
+  const down = out.brow_down ?? 0;
+  const browCancel = Math.min(up, down);
+  if (browCancel > 0) {
+    out.brow_up = up - browCancel;
+    out.brow_down = down - browCancel;
+  }
+  const browLift = (out.brow_up ?? 0) + (out.brow_inner_up ?? 0);
+  if (browLift > 1) {
+    const k = 1 / browLift;
+    if (out.brow_up) out.brow_up *= k;
+    if (out.brow_inner_up) out.brow_inner_up *= k;
+  }
+
+  // Boca base: sonrisa vs ceño.
+  const smile = out.smile ?? 0;
+  const frown = out.frown ?? 0;
+  const mouthCancel = Math.min(smile, frown);
+  if (mouthCancel > 0) {
+    out.smile = smile - mouthCancel;
+    out.frown = frown - mouthCancel;
+  }
+
+  // Cuerpo: perk vs droop.
+  const perk = out.perk ?? 0;
+  const droop = out.droop ?? 0;
+  const bodyCancel = Math.min(perk, droop);
+  if (bodyCancel > 0) {
+    out.perk = perk - bodyCancel;
+    out.droop = droop - bodyCancel;
+  }
+  const bodySum = (out.perk ?? 0) + (out.droop ?? 0);
+  if (bodySum > 1) {
+    if (out.perk) out.perk /= bodySum;
+    if (out.droop) out.droop /= bodySum;
+  }
+
+  // Visemas: capa de habla con prioridad sobre la apertura base.
+  const visemeSource = options.visemes ?? base;
+  let visemeTotal = 0;
+  for (const name of VISEME_KEYS) {
+    const value = clamp01(visemeSource[name] ?? 0);
+    out[name] = value;
+    visemeTotal += value;
+  }
+  if (visemeTotal > 1) {
+    const k = 1 / visemeTotal;
+    for (const name of VISEME_KEYS) if (out[name]) out[name] *= k;
+    visemeTotal = 1;
+  }
+  if (visemeTotal > 0) {
+    const fade = 1 - 0.85 * visemeTotal;
+    for (const name of [...BASE_MOUTH_OPEN, "wavy"]) {
+      if (out[name]) out[name] *= fade;
+    }
+  }
+
+  // Presupuesto de apertura de boca (morphs de apertura + visemas).
+  let openSum = visemeTotal;
+  for (const name of BASE_MOUTH_OPEN) openSum += out[name] ?? 0;
+  if (openSum > 1) {
+    const k = 1 / openSum;
+    for (const name of BASE_MOUTH_OPEN) if (out[name]) out[name] *= k;
+    for (const name of VISEME_KEYS) if (out[name]) out[name] *= k;
+    visemeTotal *= k;
+  }
+
+  // Mandíbula derivada de la apertura (sin inventar claves fuera del rig).
+  const explicitJaw = out.jaw_open ?? 0;
+  const autoJaw = clamp01(
+    0.5 * (out.yawn ?? 0) +
+      0.28 * (out.open_happy ?? 0) +
+      0.12 * (out.o ?? 0) +
+      0.12 * visemeTotal +
+      0.2 * (out.viseme_a ?? 0) +
+      0.08 * (out.viseme_o ?? 0) +
+      0.04 * (out.viseme_e ?? 0) +
+      0.03 * (out.viseme_fv ?? 0) +
+      0.02 * (out.viseme_u ?? 0),
+  );
+  out.jaw_open = clamp01(Math.max(explicitJaw, autoJaw));
+
+  // Párpados: suma de cierres ≤ 1; lid_raise cede si hay cierre.
+  const closeSum =
+    (out.half ?? 0) + (out.sleepy ?? 0) + (out.sad ?? 0);
+  if (closeSum > 1) {
+    const k = 1 / closeSum;
+    if (out.half) out.half *= k;
+    if (out.sleepy) out.sleepy *= k;
+    if (out.sad) out.sad *= k;
+  }
+  const closure = Math.min(1, closeSum);
+  if (out.lid_raise) out.lid_raise = clamp01(out.lid_raise * (1 - 0.8 * closure));
+
+  // Parpadeo superpuesto con oclusión.
+  const occluded = Math.max(closure, out.joy ?? 0, out.half ?? 0, out.sleepy ?? 0);
+  const pulse = clamp01(options.blink ?? 0);
+  const baseBlink = clamp01(out.blink ?? 0);
+  out.blink = Math.max(baseBlink, pulse * (1 - occluded));
+
+  // Mirada: cancelar opuestos y limitar magnitud total a 1.
+  const left = out.gaze_left ?? 0;
+  const right = out.gaze_right ?? 0;
+  const hCancel = Math.min(left, right);
+  if (hCancel > 0) {
+    out.gaze_left = left - hCancel;
+    out.gaze_right = right - hCancel;
+  }
+  const gUp = out.gaze_up ?? 0;
+  const gDown = out.gaze_down ?? 0;
+  const vCancel = Math.min(gUp, gDown);
+  if (vCancel > 0) {
+    out.gaze_up = gUp - vCancel;
+    out.gaze_down = gDown - vCancel;
+  }
+  let gazeSum = 0;
+  for (const name of GAZE_KEYS) gazeSum += out[name] ?? 0;
+  if (gazeSum > 1) {
+    const k = 1 / gazeSum;
+    for (const name of GAZE_KEYS) if (out[name]) out[name] *= k;
+  }
+
+  // Acotado final.
+  for (const name of Object.keys(out)) out[name] = clamp01(out[name]);
+  return out;
+}
+
 export function restrictToCapabilities(pose: MorphWeights, available: ReadonlySet<string>): Record<string, number> {
   const out: Record<string, number> = {};
   for (const [name, value] of Object.entries(pose)) {

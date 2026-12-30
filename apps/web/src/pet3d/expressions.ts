@@ -52,7 +52,29 @@ export const RIG_MORPHS = [
   // cuerpo
   "perk",
   "droop",
+  // boca: visemas reales y mandíbula (Fase 3)
+  "viseme_a",
+  "viseme_e",
+  "viseme_i",
+  "viseme_o",
+  "viseme_u",
+  "viseme_m",
+  "viseme_fv",
+  "jaw_open",
 ] as const;
+
+/** Visemas del rig facial (Fase 3). */
+export const VISEME_MORPHS = [
+  "viseme_a",
+  "viseme_e",
+  "viseme_i",
+  "viseme_o",
+  "viseme_u",
+  "viseme_m",
+  "viseme_fv",
+] as const;
+
+export type VisemeId = (typeof VISEME_MORPHS)[number];
 
 /**
  * Morphs del rig facial y corporal de Pip V4 (`pip-baby-v4-rig.glb`, generado
@@ -82,6 +104,14 @@ export const PIP_V4_RIG_MORPHS: readonly string[] = [
   "gaze_right",
   "gaze_up",
   "gaze_down",
+  "viseme_a",
+  "viseme_e",
+  "viseme_i",
+  "viseme_o",
+  "viseme_u",
+  "viseme_m",
+  "viseme_fv",
+  "jaw_open",
 ];
 
 /**
@@ -92,7 +122,7 @@ export const PIP_V4_RIG_MORPHS: readonly string[] = [
 export const PIP_V4: PetCreature = {
   id: "pip-v4",
   label: "Meli",
-  url: "/pet/pip-baby-v4-rig.glb?v=4",
+  url: "/pet/pip-baby-v4-rig.glb?v=8",
   avatar: "/pet/avatars/pip-v4.png?v=2",
   morphs: PIP_V4_RIG_MORPHS,
 };

@@ -55,6 +55,69 @@ function localizedError(strings: LocaleStrings, error: unknown, fallback = strin
 
 type PageProps = { apiUrl: string; strings: LocaleStrings; onNavigate: (path: string) => void };
 
+function BackToPet({ strings, onNavigate }: Pick<PageProps, "strings" | "onNavigate">) {
+  return (
+    <button type="button" className="auth-back" onClick={() => onNavigate("/")}>
+      ← {strings.backHome}
+    </button>
+  );
+}
+
+/**
+ * Campo de contraseña con mostrar/ocultar. El botón alterna el tipo del
+ * input sin enviar el formulario (`type="button"`) y expone su estado con
+ * `aria-pressed`; el texto visible es la propia acción (Mostrar/Ocultar).
+ */
+function PasswordField({
+  id,
+  label,
+  strings,
+  autoComplete,
+  value,
+  onChange,
+  describedBy,
+  invalid,
+}: {
+  id: string;
+  label: string;
+  strings: LocaleStrings;
+  autoComplete: string;
+  value: string;
+  onChange: (value: string) => void;
+  describedBy?: string;
+  invalid?: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="auth-field">
+      <label className="auth-field-label" htmlFor={id}>
+        {label}
+      </label>
+      <div className="password-wrap">
+        <input
+          id={id}
+          className="password-input"
+          type={visible ? "text" : "password"}
+          autoComplete={autoComplete}
+          required
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
+        />
+        <button
+          type="button"
+          className="password-toggle"
+          aria-pressed={visible}
+          onClick={() => setVisible((current) => !current)}
+        >
+          {visible ? strings.hidePassword : strings.showPassword}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function RegisterForm({ apiUrl, strings, uiLanguage, onNavigate }: PageProps & { uiLanguage: UiLocale }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -79,7 +142,8 @@ export function RegisterForm({ apiUrl, strings, uiLanguage, onNavigate }: PagePr
 
   if (sent) {
     return (
-      <section className="panel" aria-label={strings.checkEmailTitle}>
+      <section className="panel auth-page" aria-label={strings.checkEmailTitle}>
+        <BackToPet strings={strings} onNavigate={onNavigate} />
         <h2>{strings.checkEmailTitle}</h2>
         <p>{strings.checkEmailBody}</p>
         <button type="button" onClick={() => onNavigate("/login")}>{strings.login}</button>
@@ -87,23 +151,41 @@ export function RegisterForm({ apiUrl, strings, uiLanguage, onNavigate }: PagePr
     );
   }
   return (
-    <section className="panel" aria-label={strings.register}>
+    <section className="panel auth-page" aria-label={strings.register}>
+      <BackToPet strings={strings} onNavigate={onNavigate} />
       <h2>{strings.register}</h2>
       <form className="interaction-form" onSubmit={submit}>
         <label>
           {strings.emailLabel}
-          <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input
+            type="email"
+            autoComplete="email"
+            inputMode="email"
+            spellCheck={false}
+            autoFocus
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            aria-describedby={error ? "register-error" : undefined}
+            aria-invalid={error ? true : undefined}
+          />
         </label>
-        <label>
-          {strings.passwordLabel}
-          <input type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        <p className="panel-hint">{strings.passwordPolicyHint}</p>
-        {error && <p className="status-error" role="alert">{error}</p>}
+        <PasswordField
+          id="register-password"
+          label={strings.passwordLabel}
+          strings={strings}
+          autoComplete="new-password"
+          value={password}
+          onChange={setPassword}
+          describedBy={error ? "register-password-hint register-error" : "register-password-hint"}
+          invalid={!!error}
+        />
+        <p className="panel-hint" id="register-password-hint">{strings.passwordPolicyHint}</p>
+        {error && <p className="status-error" id="register-error" role="alert">{error}</p>}
         <button type="submit" disabled={busy || !email.trim() || !password}>{strings.registerButton}</button>
       </form>
-      <p>
-        <button type="button" onClick={() => onNavigate("/login")}>{strings.haveAccount}</button>
+      <p className="auth-alt">
+        <button type="button" className="auth-link" onClick={() => onNavigate("/login")}>{strings.haveAccount}</button>
       </p>
     </section>
   );
@@ -131,25 +213,43 @@ export function LoginForm({ apiUrl, strings, onNavigate, onLoggedIn }: PageProps
   }
 
   return (
-    <section className="panel" aria-label={strings.login}>
+    <section className="panel auth-page" aria-label={strings.login}>
+      <BackToPet strings={strings} onNavigate={onNavigate} />
       <h2>{strings.login}</h2>
       <form className="interaction-form" onSubmit={submit}>
         <label>
           {strings.emailLabel}
-          <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input
+            type="email"
+            autoComplete="email"
+            inputMode="email"
+            spellCheck={false}
+            autoFocus
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            aria-describedby={error ? "login-error" : undefined}
+            aria-invalid={error ? true : undefined}
+          />
         </label>
-        <label>
-          {strings.passwordLabel}
-          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        {error && <p className="status-error" role="alert">{error}</p>}
+        <PasswordField
+          id="login-password"
+          label={strings.passwordLabel}
+          strings={strings}
+          autoComplete="current-password"
+          value={password}
+          onChange={setPassword}
+          describedBy={error ? "login-error" : undefined}
+          invalid={!!error}
+        />
+        {error && <p className="status-error" id="login-error" role="alert">{error}</p>}
         <button type="submit" disabled={busy || !email.trim() || !password}>{strings.loginButton}</button>
       </form>
-      <p>
-        <button type="button" onClick={() => onNavigate("/password-reset")}>{strings.forgotPassword}</button>
+      <p className="auth-alt">
+        <button type="button" className="auth-link" onClick={() => onNavigate("/password-reset")}>{strings.forgotPassword}</button>
       </p>
-      <p>
-        <button type="button" onClick={() => onNavigate("/register")}>{strings.noAccount}</button>
+      <p className="auth-alt">
+        <button type="button" className="auth-link" onClick={() => onNavigate("/register")}>{strings.noAccount}</button>
       </p>
     </section>
   );
@@ -175,7 +275,8 @@ export function VerifyEmailPage({ apiUrl, strings, token, onNavigate }: PageProp
   }
 
   return (
-    <section className="panel" aria-label={strings.verifyEmailTitle}>
+    <section className="panel auth-page" aria-label={strings.verifyEmailTitle}>
+      <BackToPet strings={strings} onNavigate={onNavigate} />
       <h2>{strings.verifyEmailTitle}</h2>
       {done ? (
         <>
@@ -222,7 +323,8 @@ export function ResetRequestForm({ apiUrl, strings, onNavigate }: PageProps) {
   }
 
   return (
-    <section className="panel" aria-label={strings.resetRequestTitle}>
+    <section className="panel auth-page" aria-label={strings.resetRequestTitle}>
+      <BackToPet strings={strings} onNavigate={onNavigate} />
       <h2>{strings.resetRequestTitle}</h2>
       <p>{strings.resetRequestBody}</p>
       {sent ? (
@@ -231,14 +333,25 @@ export function ResetRequestForm({ apiUrl, strings, onNavigate }: PageProps) {
         <form className="interaction-form" onSubmit={submit}>
           <label>
             {strings.emailLabel}
-            <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input
+              type="email"
+              autoComplete="email"
+              inputMode="email"
+              spellCheck={false}
+              autoFocus
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              aria-describedby={error ? "reset-request-error" : undefined}
+              aria-invalid={error ? true : undefined}
+            />
           </label>
-          {error && <p className="status-error" role="alert">{error}</p>}
+          {error && <p className="status-error" id="reset-request-error" role="alert">{error}</p>}
           <button type="submit" disabled={busy || !email.trim()}>{strings.resetRequestButton}</button>
         </form>
       )}
-      <p>
-        <button type="button" onClick={() => onNavigate("/login")}>{strings.backHome}</button>
+      <p className="auth-alt">
+        <button type="button" className="auth-link" onClick={() => onNavigate("/login")}>{strings.login}</button>
       </p>
     </section>
   );
@@ -271,7 +384,8 @@ export function ResetConfirmPage({ apiUrl, strings, token, onNavigate }: PagePro
   }
 
   return (
-    <section className="panel" aria-label={strings.resetPasswordTitle}>
+    <section className="panel auth-page" aria-label={strings.resetPasswordTitle}>
+      <BackToPet strings={strings} onNavigate={onNavigate} />
       <h2>{strings.resetPasswordTitle}</h2>
       {done ? (
         <>
@@ -285,16 +399,25 @@ export function ResetConfirmPage({ apiUrl, strings, token, onNavigate }: PagePro
               {strings.tokenMissing}
             </p>
           )}
-          <p className="panel-hint">{strings.passwordPolicyHint}</p>
-          <label>
-            {strings.newPasswordLabel}
-            <input type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-          </label>
-          <label>
-            {strings.confirmPasswordLabel}
-            <input type="password" autoComplete="new-password" required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
-          </label>
-          {error && <p className="status-error" role="alert">{error}</p>}
+          <p className="panel-hint" id="reset-password-hint">{strings.passwordPolicyHint}</p>
+          <PasswordField
+            id="reset-new-password"
+            label={strings.newPasswordLabel}
+            strings={strings}
+            autoComplete="new-password"
+            value={password}
+            onChange={setPassword}
+            describedBy="reset-password-hint"
+          />
+          <PasswordField
+            id="reset-confirm-password"
+            label={strings.confirmPasswordLabel}
+            strings={strings}
+            autoComplete="new-password"
+            value={confirmation}
+            onChange={setConfirmation}
+          />
+          {error && <p className="status-error" id="reset-password-error" role="alert">{error}</p>}
           <button type="submit" disabled={!token || busy || !password || !confirmation}>
             {strings.resetPasswordButton}
           </button>
@@ -337,18 +460,30 @@ export function ChangePasswordForm({ apiUrl, strings }: { apiUrl: string; string
 
   return (
     <form className="interaction-form" onSubmit={submit} aria-label={strings.changePasswordTitle}>
-      <label>
-        {strings.currentPasswordLabel}
-        <input type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
-      </label>
-      <label>
-        {strings.newPasswordLabel}
-        <input type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} />
-      </label>
-      <label>
-        {strings.confirmPasswordLabel}
-        <input type="password" autoComplete="new-password" required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
-      </label>
+      <PasswordField
+        id="change-current-password"
+        label={strings.currentPasswordLabel}
+        strings={strings}
+        autoComplete="current-password"
+        value={current}
+        onChange={setCurrent}
+      />
+      <PasswordField
+        id="change-new-password"
+        label={strings.newPasswordLabel}
+        strings={strings}
+        autoComplete="new-password"
+        value={next}
+        onChange={setNext}
+      />
+      <PasswordField
+        id="change-confirm-password"
+        label={strings.confirmPasswordLabel}
+        strings={strings}
+        autoComplete="new-password"
+        value={confirmation}
+        onChange={setConfirmation}
+      />
       {error && <p className="status-error" role="alert">{error}</p>}
       {done && <p>{strings.changePasswordSuccess}</p>}
       <button type="submit" disabled={busy || !current || !next || !confirmation}>{strings.changePasswordButton}</button>

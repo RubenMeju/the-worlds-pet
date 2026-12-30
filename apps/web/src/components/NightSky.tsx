@@ -45,7 +45,9 @@ export function NightSky() {
         ))}
       </svg>
 
-      <div className="world-shoot" />
+      <div className="world-shoot-wrap">
+        <div className="world-shoot" />
+      </div>
 
       {/* Tierra: océano, continentes estilizados, nubes y atmósfera */}
       <div className="world-earth-wrap">
@@ -208,12 +210,12 @@ export function NightSky() {
       >
         <defs>
           <linearGradient id="cloud-a" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#c7b7ff" stopOpacity="0.55" />
-            <stop offset="100%" stopColor="#6b5ac4" stopOpacity="0.25" />
+            <stop offset="0%" stopColor="#c7b7ff" stopOpacity="0.55" className="w-cloud-a-0" />
+            <stop offset="100%" stopColor="#6b5ac4" stopOpacity="0.25" className="w-cloud-a-1" />
           </linearGradient>
           <linearGradient id="cloud-b" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#ffd5b0" stopOpacity="0.45" />
-            <stop offset="100%" stopColor="#8b5fb0" stopOpacity="0.2" />
+            <stop offset="0%" stopColor="#ffd5b0" stopOpacity="0.45" className="w-cloud-b-0" />
+            <stop offset="100%" stopColor="#8b5fb0" stopOpacity="0.2" className="w-cloud-b-1" />
           </linearGradient>
         </defs>
         <g>
@@ -238,16 +240,16 @@ export function NightSky() {
       >
         <defs>
           <linearGradient id="hill-far" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#3a2a73" />
-            <stop offset="100%" stopColor="#160f38" />
+            <stop offset="0%" stopColor="#3a2a73" className="w-hill-far-0" />
+            <stop offset="100%" stopColor="#160f38" className="w-hill-far-1" />
           </linearGradient>
           <linearGradient id="hill-mid" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#251a55" />
-            <stop offset="100%" stopColor="#0c0827" />
+            <stop offset="0%" stopColor="#251a55" className="w-hill-mid-0" />
+            <stop offset="100%" stopColor="#0c0827" className="w-hill-mid-1" />
           </linearGradient>
           <linearGradient id="hill-near" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#171041" />
-            <stop offset="100%" stopColor="#07051c" />
+            <stop offset="0%" stopColor="#171041" className="w-hill-near-0" />
+            <stop offset="100%" stopColor="#07051c" className="w-hill-near-1" />
           </linearGradient>
         </defs>
         <path

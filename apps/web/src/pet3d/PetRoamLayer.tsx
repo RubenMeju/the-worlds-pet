@@ -37,7 +37,7 @@ const OBSTACLE_SELECTOR = [
   ".info-panel",
 ].join(",");
 
-const SOFT_OBSTACLE_SELECTOR = ".transcript-panel, .conversations-panel";
+const SOFT_OBSTACLE_SELECTOR = ".transcript-panel";
 
 const MEASURE_INTERVAL_MS = 900;
 const POINTER_MOVE_THROTTLE_MS = 250;
@@ -162,6 +162,8 @@ export function PetRoamLayer({
         sig.standingUp = frame.standingUp;
         sig.heading = frame.heading;
         sig.speed = frame.speed;
+        sig.vx = frame.vx;
+        sig.vy = frame.vy;
         sig.turning = frame.turning;
         sig.turnDir = frame.turnDir;
         sig.actorWidth = actorWidth;
