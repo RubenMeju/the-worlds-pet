@@ -2,16 +2,14 @@ import { describe, expect, it } from "vitest";
 import { PetAction } from "./PetViewport.js";
 import {
   ACTION_FOR_OUTCOME,
-  CLAUDE_01_MORPHS,
-  CLAUDE_CREATURES,
-  CLAUDE_RIG_MORPHS,
   EXPRESSION_FOR_ACTION,
   GESTURES,
+  PIP_V4,
   PIP_V4_RIG_MORPHS,
   REACTIONS,
   REACTION_FOR_ACTION,
+  RIG_MORPHS,
   actionForOutcome,
-  creatureById,
   personalityBands,
   traitBand,
 } from "./expressions.js";
@@ -24,6 +22,7 @@ import {
   resolveGesture,
   restrictToCapabilities,
   smoothWeights,
+  speechMouth,
 } from "./rig.js";
 
 describe("BlinkTimer", () => {
@@ -178,10 +177,11 @@ describe("contrato de gestos y morphs", () => {
     expect(GESTURES.curious.body.tilt).toBeLessThan(0);
     expect(GESTURES.learn.body.hop).toBeGreaterThan(0);
     expect(GESTURES.idle.body.hop).toBeUndefined();
+    expect(GESTURES.speaking.face.smile).toBeGreaterThan(0);
   });
 
   it("todos los morphes usados por gestos y reacciones están en el catálogo canónico", () => {
-    const canonical = new Set<string>(CLAUDE_RIG_MORPHS);
+    const canonical = new Set<string>(RIG_MORPHS);
     for (const gesture of Object.values(GESTURES)) {
       for (const name of Object.keys(gesture.face)) expect(canonical.has(name)).toBe(true);
     }
@@ -190,14 +190,13 @@ describe("contrato de gestos y morphs", () => {
     }
   });
 
-  it("las criaturas declaran solo morphs canónicos y coherentes con su rig", () => {
-    const canonical = new Set<string>(CLAUDE_RIG_MORPHS);
-    for (const creature of CLAUDE_CREATURES) {
-      for (const name of creature.morphs) expect(canonical.has(name)).toBe(true);
-    }
-    expect(creatureById("pip-v4").morphs).toEqual(PIP_V4_RIG_MORPHS);
-    expect(creatureById("pip-v4").morphs).toContain("blink");
-    expect(creatureById("pip-v4").morphs).toContain("brow_up");
+  it("Pip V4 es la única criatura y declara morphs canónicos de su rig", () => {
+    const canonical = new Set<string>(RIG_MORPHS);
+    for (const name of PIP_V4.morphs) expect(canonical.has(name)).toBe(true);
+    expect(PIP_V4.id).toBe("pip-v4");
+    expect(PIP_V4.morphs).toEqual(PIP_V4_RIG_MORPHS);
+    expect(PIP_V4.morphs).toContain("blink");
+    expect(PIP_V4.morphs).toContain("brow_up");
     for (const name of [
       "smile",
       "open_happy",
@@ -212,13 +211,7 @@ describe("contrato de gestos y morphs", () => {
     ]) {
       expect(PIP_V4_RIG_MORPHS).toContain(name);
     }
-    expect(creatureById("pip-v4").url).toContain("pip-baby-v4-rig.glb");
-    expect(creatureById("pip-v3").morphs).toEqual([]);
-    expect(creatureById("pip-v2").morphs).toEqual([]);
-    for (const id of ["nimbo", "pip", "lumi", "mo"]) {
-      expect(creatureById(id).morphs).toEqual(CLAUDE_01_MORPHS);
-      expect(creatureById(id).morphs).toContain("blink");
-    }
+    expect(PIP_V4.url).toContain("pip-baby-v4-rig.glb");
   });
 
   it("aprender dispara la reacción sorpresa de forma determinista", () => {
@@ -279,6 +272,9 @@ describe("estado confused y mapeo determinista de outcomes", () => {
     expect(actionForOutcome("accepted")).toBe("learn");
     expect(actionForOutcome("known")).toBe("happy");
     expect(actionForOutcome("duplicate")).toBe("happy");
+    expect(actionForOutcome("greeting")).toBe("happy");
+    expect(actionForOutcome("emotion")).toBe("happy");
+    expect(actionForOutcome("social")).toBe("happy");
     expect(actionForOutcome("pending_review")).toBe("curious");
     expect(actionForOutcome("rejected")).toBe("idle");
     for (const outcome of ["disputed", "ambiguous", "unknown"]) {
@@ -349,5 +345,55 @@ describe("personalidad y resolveGesture", () => {
     expect(soft.face.smile).toBeCloseTo((GESTURES.idle.face.smile ?? 0) * 0.6, 5);
     const loud = resolveGesture("idle", { intensity: 9 });
     expect(loud.face.smile).toBeCloseTo((GESTURES.idle.face.smile ?? 0) * 1.25, 5);
+  });
+});
+
+describe("speechMouth (capa de habla S1)", () => {
+  it("a nivel 0 (o <= 0) devuelve una copia idéntica sin mutar la base", () => {
+    const base = { smile: 0.4, o: 0.2, blink: 0.1 };
+    const out = speechMouth(base, 0);
+    expect(out).toEqual(base);
+    expect(out).not.toBe(base);
+    expect(speechMouth(base, -2)).toEqual(base);
+  });
+
+  it("abre la boca con el nivel y acota a [0, 1]", () => {
+    const low = speechMouth({}, 0.2);
+    const high = speechMouth({}, 0.9);
+    expect(high.o).toBeGreaterThan(low.o);
+    expect(speechMouth({}, 5).o).toBeLessThanOrEqual(1);
+    expect(speechMouth({}, 0.5).tiny).toBeGreaterThan(0);
+  });
+
+  it("se mezcla sobre la boca del gesto base: la sonrisa y open_happy sobreviven", () => {
+    const happy = { open_happy: 0.85, smile: 0.4, joy: 0.8, perk: 0.4 };
+    const out = speechMouth(happy, 0.8);
+    expect(out.smile).toBe(0.4);
+    expect(out.open_happy).toBe(0.85);
+    expect(out.joy).toBe(0.8);
+    expect(out.perk).toBe(0.4);
+    expect(out.o).toBeCloseTo(0.72 * 0.8, 5);
+  });
+
+  it("no toca párpados, cejas ni mirada", () => {
+    const base = { half: 0.5, brow_up: 0.8, gaze_left: 0.3, wavy: 0.6 };
+    const out = speechMouth(base, 0.7);
+    expect(out.half).toBe(0.5);
+    expect(out.brow_up).toBe(0.8);
+    expect(out.gaze_left).toBe(0.3);
+    expect(out.wavy).toBeLessThan(base.wavy);
+  });
+
+  it("con reducedMotion devuelve la pose base sin aleteo", () => {
+    const base = { smile: 0.3, o: 0.1 };
+    expect(speechMouth(base, 0.9, { reducedMotion: true })).toEqual(base);
+  });
+
+  it("la apertura resultante se normaliza en composeMorphWeights si supera 1", () => {
+    const pose = speechMouth({ open_happy: 0.85, smile: 0.4 }, 1);
+    const composed = composeMorphWeights(pose, 0);
+    const opening = composed.o + composed.open_happy + composed.tiny;
+    expect(opening).toBeCloseTo(1, 5);
+    expect(composed.smile).toBe(0.4);
   });
 });

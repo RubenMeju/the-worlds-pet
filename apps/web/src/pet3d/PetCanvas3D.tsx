@@ -4,8 +4,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   REACTIONS,
   REACTION_FOR_ACTION,
-  type ClaudeCreature,
   type PersonalityBands,
+  type PetCreature,
   type ReactionSpec,
 } from "./expressions.js";
 import {
@@ -17,12 +17,14 @@ import {
   resolveGesture,
   restrictToCapabilities,
   smoothWeights,
+  speechMouth,
 } from "./rig.js";
+import { speechLevelAt } from "./speech.js";
 import type { PostFxPipeline } from "./postfx.js";
 import type { PetAction } from "./PetViewport.js";
 
 interface PetCanvas3DProps {
-  creature: ClaudeCreature;
+  creature: PetCreature;
   action: PetAction;
   personality?: PersonalityBands;
   onReady?: () => void;
@@ -41,7 +43,7 @@ function postFxRequested(): boolean {
   );
 }
 
-/** Halo radial suave para el orbe de Pip (textura procedural en canvas). */
+/** Halo radial suave para el orbe de Meli (textura procedural en canvas). */
 function makeOrbGlowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
@@ -136,7 +138,7 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
     const fitCamera = (camera: THREE.PerspectiveCamera, aspect: number) => {
       const vFov = THREE.MathUtils.degToRad(camera.fov);
       const hTan = Math.tan(vFov / 2) * aspect;
-      // Pip ocupa ~88 % del alto (protagonista), con aire para la antena y
+      // Meli ocupa ~88 % del alto (protagonista), con aire para la antena y
       // la plataforma; cámara a media altura mirando ligeramente hacia arriba.
       const distForHeight = TARGET_HEIGHT / 2 / Math.tan(vFov / 2) / 0.88;
       const distForWidth = 1.45 / 2 / hTan / 0.88;
@@ -172,7 +174,7 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFShadowMap;
-      // Neutral conserva la saturación pastel de Pip (ACES la lavaba a gris
+      // Neutral conserva la saturación pastel de Meli (ACES la lavaba a gris
       // en las zonas iluminadas: cabeza, bufanda y orejas).
       renderer.toneMapping = THREE.NeutralToneMapping;
       renderer.toneMappingExposure = 1.12;
@@ -237,7 +239,7 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
       const inner = new THREE.Group();
       inner.add(model);
 
-      // Orbe de Pip: faro cálido con halo multicapa, luz local y chispas
+      // Orbe de Meli: faro cálido con halo multicapa, luz local y chispas
       // orbitales que reaccionan al estado (escuchar/pensar/aprender).
       const orbMesh = model.getObjectByName("PipV4_Orb");
       if (orbMesh instanceof THREE.Mesh) {
@@ -392,20 +394,39 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
           const energy =
             currentAction === "learn"
               ? 1.7
-              : currentAction === "happy"
-                ? 1.35
-                : currentAction === "thinking"
-                  ? 1.3
-                  : currentAction === "listening"
-                    ? 1.2
-                    : currentAction === "error"
-                      ? 0.62
-                      : 1;
+              : currentAction === "play"
+                ? 1.45
+                : currentAction === "happy" || currentAction === "affection"
+                  ? 1.35
+                  : currentAction === "thinking"
+                    ? 1.3
+                    : currentAction === "listening"
+                      ? 1.2
+                      : currentAction === "eat"
+                        ? 1.1
+                        : currentAction === "sleep"
+                          ? 0.55
+                          : currentAction === "error"
+                            ? 0.62
+                            : 1;
           const speed =
-            currentAction === "thinking" ? 4.4 : currentAction === "learn" ? 5.4 : 2.1;
+            currentAction === "thinking"
+              ? 4.4
+              : currentAction === "learn"
+                ? 5.4
+                : currentAction === "play"
+                  ? 4.6
+                  : currentAction === "sleep"
+                    ? 0.8
+                    : 2.1;
           const pulse = reducedMotion ? 0.55 : 0.5 + 0.5 * Math.sin(t * speed);
           const sinceAction = (now - actionSince) / 1000;
-          const burst = currentAction === "learn" ? Math.exp(-sinceAction * 1.3) : 0;
+          const burst =
+            currentAction === "learn" ||
+            currentAction === "play" ||
+            currentAction === "affection"
+              ? Math.exp(-sinceAction * 1.3)
+              : 0;
           orbRig.glowOuter.scale.setScalar(0.9 * energy * (0.9 + pulse * 0.25) + burst * 0.6);
           orbRig.glowOuter.material.opacity = Math.min(
             0.88,
@@ -463,6 +484,19 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
               : 0
           : 0;
         if (drift > 0) target = ambientGaze(target, t, drift);
+
+        // S1: capa de habla en modo texto/sin TTS. La boca se abre/cierra con
+        // un reloj estimado (mismo ritmo que el revelado del transcript); se
+        // mezcla sobre la boca del gesto base y no toca ojos/cejas/mirada.
+        if (currentAction === "speaking") {
+          target = speechMouth(target, speechLevelAt(t, reducedMotion), {
+            reducedMotion,
+          });
+        } else if (currentAction === "eat") {
+          // Ciclos de masticación suaves sobre la boca base.
+          const chew = 0.35 + 0.35 * (0.5 + 0.5 * Math.sin(t * 7));
+          target = speechMouth(target, chew, { reducedMotion });
+        }
         smoothWeights(weights, target, dt);
 
         const blink = reducedMotion ? 0 : blinkTimer.pulse(t);
@@ -479,25 +513,46 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
         // La inclinación es pose (expresión), no movimiento: se aplica también
         // con prefers-reduced-motion. Solo la oscilación/salto se desactiva.
         // En idle/listening se suma un balanceo de raíz muy leve para que la
-        // mascota nunca parezca una estatua.
-        const sway =
-          !reducedMotion && (currentAction === "idle" || currentAction === "listening")
-            ? Math.sin(t * 0.7) * 0.01
-            : 0;
+        // mascota nunca parezca una estatua. En play/affection/eat hay
+        // movimiento procedural propio del cuidado; en sleep solo respira.
+        let sway = 0;
+        let yawGoal = 0;
+        if (!reducedMotion) {
+          if (currentAction === "idle" || currentAction === "listening") {
+            sway = Math.sin(t * 0.7) * 0.01;
+          } else if (currentAction === "play") {
+            sway = Math.sin(t * 3.4) * 0.025;
+            yawGoal = Math.sin(t * 2.2) * 0.18;
+          } else if (currentAction === "eat") {
+            sway = Math.sin(t * 7) * 0.018;
+          } else if (currentAction === "affection") {
+            sway = Math.sin(t * 2.6) * 0.015;
+          }
+        }
         const tiltGoal = (gesture.body.tilt ?? 0) + sway;
         pivot.rotation.z += (tiltGoal - pivot.rotation.z) * k;
+        pivot.rotation.y += (yawGoal - pivot.rotation.y) * k;
         const base = TARGET_HEIGHT / Math.max(size.y, 0.001);
         let scaleY = base;
         let scaleXZ = base;
         let hop = 0;
         if (!reducedMotion) {
-          const breathe = Math.sin(t * 1.6);
+          const breatheRate = currentAction === "sleep" ? 0.65 : 1.6;
+          const breathe = Math.sin(t * breatheRate);
           scaleXZ = base * (1 - breathe * 0.009);
-          scaleY = base * (1 + breathe * 0.015);
+          scaleY = base * (1 + breathe * (currentAction === "sleep" ? 0.012 : 0.015));
           const hopAmount = gesture.body.hop ?? 0;
           if (hopAmount > 0) {
             const elapsed = (now - actionSince) / 1000;
-            hop = Math.exp(-elapsed * 0.9) * Math.abs(Math.sin(t * 5.5)) * hopAmount;
+            hop =
+              Math.exp(-elapsed * (currentAction === "eat" || currentAction === "affection" ? 2.2 : 0.9)) *
+              Math.abs(Math.sin(t * 5.5)) *
+              hopAmount;
+          }
+          if (currentAction === "play") {
+            hop = Math.max(hop, Math.abs(Math.sin(t * 4.2)) * 0.025);
+          } else if (currentAction === "affection") {
+            hop = Math.max(hop, Math.abs(Math.sin(t * 3)) * 0.012);
           }
           if (reaction && reactionAmount > 0 && (reaction.body.hop ?? 0) > 0) {
             const rElapsed = (now - reactionStart) / 1000;

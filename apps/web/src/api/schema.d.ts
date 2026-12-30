@@ -43,6 +43,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/delete-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Baja de cuenta (S2a): borra lo privado y anonimiza la procedencia.
+         *
+         *     - Confirma la contraseña actual.
+         *     - Borra conversaciones/mensajes/operaciones, memorias privadas, tokens y
+         *       la propia cuenta (cascadas); revoca todas las sesiones.
+         *     - `Contribution.submitted_by` es SET_NULL: las aportaciones globales
+         *       conservan el conocimiento aceptado sin autoría.
+         */
+        post: operations["deleteAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -171,6 +196,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/care/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Acción de cuidado sin IA (feed/pet/play): energía, mood y afectividad. */
+        post: operations["carePet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concepts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Listado público paginado de conceptos aprendidos (accepted). */
+        get: operations["listConcepts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations": {
         parameters: {
             query?: never;
@@ -266,6 +325,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/memories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Lo que Meli recuerda en privado de la cuenta autenticada (solo vigente). */
+        get: operations["listMyMemories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/memories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Borra un recuerdo privado propio (todas sus versiones, por entidad+tipo). */
+        delete: operations["deleteMyMemory"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pet": {
         parameters: {
             query?: never;
@@ -274,6 +367,23 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getPet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pet/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Diario público: hitos y descubrimientos recientes desde `Memory`. */
+        get: operations["getPetHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -302,6 +412,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description * `feed` - feed
+         *     * `pet` - pet
+         *     * `play` - play
+         * @enum {string}
+         */
+        ActionEnum: "feed" | "pet" | "play";
         AskRequest: {
             question: string;
             language?: string;
@@ -316,9 +433,38 @@ export interface components {
             ambiguous_term?: string | null;
             candidate_count?: number;
         };
+        CareRequest: {
+            language?: string;
+        };
+        CareResponse: {
+            action: components["schemas"]["ActionEnum"];
+            pet: components["schemas"]["PetState"];
+        };
         ChangePassword: {
             current_password: string;
             new_password: string;
+        };
+        ConceptList: {
+            count: number;
+            limit: number;
+            offset: number;
+            results: components["schemas"]["ConceptOut"][];
+        };
+        ConceptOut: {
+            /** Format: uuid */
+            id: string;
+            canonical_key: string;
+            category?: string | null;
+            description?: string | null;
+            description_language?: string | null;
+            validation_status: string;
+            /** Format: double */
+            confidence: number;
+            readonly aliases: {
+                [key: string]: string;
+            }[];
+            /** Format: date-time */
+            created_at: string;
         };
         Conversation: {
             /** Format: uuid */
@@ -342,6 +488,9 @@ export interface components {
          * @enum {string}
          */
         DatabaseEnum: "ok" | "error";
+        DeleteAccount: {
+            password: string;
+        };
         Detail: {
             detail: string;
         };
@@ -354,6 +503,13 @@ export interface components {
             database: components["schemas"]["DatabaseEnum"];
             ai_provider: string;
         };
+        /**
+         * @description * `discreet` - discreet
+         *     * `balanced` - balanced
+         *     * `chatty` - chatty
+         * @enum {string}
+         */
+        InitiativeLevelEnum: "discreet" | "balanced" | "chatty";
         /**
          * @description * `ask` - ask
          *     * `teach` - teach
@@ -374,6 +530,7 @@ export interface components {
             readonly is_email_verified: boolean;
             ui_language?: string | null;
             preferred_content_language?: string | null;
+            initiative_level?: string;
             /** Format: date-time */
             date_joined: string;
         };
@@ -388,6 +545,7 @@ export interface components {
             outcome?: string | null;
             concept_term?: string | null;
             learned_from_language?: string | null;
+            follow_up_question?: string | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -408,6 +566,7 @@ export interface components {
         PatchedMeUpdate: {
             ui_language?: (components["schemas"]["UiLanguageEnum"] | components["schemas"]["NullEnum"]) | null;
             preferred_content_language?: string | null;
+            initiative_level?: components["schemas"]["InitiativeLevelEnum"];
         };
         Personality: {
             curiosity: number;
@@ -417,6 +576,18 @@ export interface components {
             affection: number;
             patience: number;
             version: number;
+        };
+        PetHistoryEntry: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            description: string;
+            language: string;
+            importance: number;
+            /** Format: date-time */
+            event_date: string;
+            /** Format: date-time */
+            created_at: string;
         };
         PetNotSeeded: {
             error: string;
@@ -442,7 +613,7 @@ export interface components {
             new_password: string;
         };
         SendMessageRequest: {
-            kind: components["schemas"]["KindEnum"];
+            kind?: components["schemas"]["KindEnum"];
             content: string;
             language: string;
             idempotency_key: string;
@@ -452,15 +623,17 @@ export interface components {
             user_message: components["schemas"]["MessageOut"] | null;
             assistant_message: components["schemas"]["MessageOut"];
             replayed?: boolean;
+            intent?: string;
         };
         /**
          * @description * `known` - known
          *     * `disputed` - disputed
          *     * `unknown` - unknown
          *     * `ambiguous` - ambiguous
+         *     * `rejected` - rejected
          * @enum {string}
          */
-        StatusEnum: "known" | "disputed" | "unknown" | "ambiguous";
+        StatusEnum: "known" | "disputed" | "unknown" | "ambiguous" | "rejected";
         TeachRequest: {
             text: string;
             language?: string;
@@ -486,6 +659,21 @@ export interface components {
          * @enum {string}
          */
         UiLanguageEnum: "es" | "en";
+        /** @description Recuerdo privado vigente del propio usuario (S2a, §7.6). */
+        UserMemory: {
+            /** Format: uuid */
+            id: string;
+            entity_key: string;
+            fact_type: string;
+            value_text: string;
+            value_language?: string | null;
+            /** Format: double */
+            confidence: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -551,12 +739,43 @@ export interface operations {
             };
         };
         responses: {
+            /** @description No response body */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
+                content?: never;
+            };
+        };
+    };
+    deleteAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteAccount"];
+                "application/x-www-form-urlencoded": components["schemas"]["DeleteAccount"];
+                "multipart/form-data": components["schemas"]["DeleteAccount"];
+            };
+        };
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Detail"];
                 };
             };
         };
@@ -603,13 +822,12 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description No response body */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": unknown;
-                };
+                content?: never;
             };
         };
     };
@@ -794,6 +1012,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    carePet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CareRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["CareRequest"];
+                "multipart/form-data": components["schemas"]["CareRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PetNotSeeded"];
+                };
+            };
+        };
+    };
+    listConcepts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConceptList"];
                 };
             };
         };
@@ -1012,6 +1294,45 @@ export interface operations {
             };
         };
     };
+    listMyMemories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserMemory"][];
+                };
+            };
+        };
+    };
+    deleteMyMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getPet: {
         parameters: {
             query?: never;
@@ -1035,6 +1356,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PetNotSeeded"];
+                };
+            };
+        };
+    };
+    getPetHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PetHistoryEntry"][];
                 };
             };
         };

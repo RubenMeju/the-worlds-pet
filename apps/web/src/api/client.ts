@@ -10,8 +10,7 @@
  * cliente aborta por timeout, y `Error` genérico para el resto.
  */
 import type {
-  AskRequest,
-  AskResponse,
+  CareResponse,
   ConversationCreateRequest,
   ConversationResponse,
   DetailResponse,
@@ -26,9 +25,8 @@ import type {
   ResetConfirmRequest,
   SendMessageRequest,
   SendMessageResponse,
-  TeachRequest,
-  TeachResponse,
   TokenRequest,
+  UserMemoryResponse,
 } from "./types.js";
 
 // 35 s: por encima del timeout de IA del backend, para no abortar respuestas
@@ -123,6 +121,14 @@ export async function fetchPet(apiUrl: string): Promise<PetState> {
   return (await requestJson(apiUrl, "/api/pet")) as PetState;
 }
 
+export async function carePet(
+  apiUrl: string,
+  action: "feed" | "pet" | "play",
+  language: string = "es",
+): Promise<CareResponse> {
+  return authPost<CareResponse>(apiUrl, `/api/care/${action}`, { language });
+}
+
 /** Token CSRF de la cookie (no httpOnly) para el double-submit. */
 export function getCsrfToken(): string | null {
   if (typeof document === "undefined") return null;
@@ -158,13 +164,19 @@ async function authPost<T>(
   apiUrl: string,
   path: string,
   body: unknown,
+  timeoutMs: number = TIMEOUT_MS,
 ): Promise<T> {
   const token = await ensureCsrfToken(apiUrl);
-  return (await requestJson(apiUrl, path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRFToken": token },
-    body: JSON.stringify(body),
-  })) as T;
+  return (await requestJson(
+    apiUrl,
+    path,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": token },
+      body: JSON.stringify(body),
+    },
+    timeoutMs,
+  )) as T;
 }
 
 export async function updateMe(
@@ -208,6 +220,22 @@ export async function changePassword(
   await authPost(apiUrl, "/api/auth/change-password", {
     current_password: currentPassword,
     new_password: newPassword,
+  });
+}
+
+export async function deleteAccount(apiUrl: string, password: string): Promise<void> {
+  await authPost(apiUrl, "/api/auth/delete-account", { password });
+}
+
+export async function listMyMemories(apiUrl: string): Promise<UserMemoryResponse[]> {
+  return (await requestJson(apiUrl, "/api/me/memories")) as UserMemoryResponse[];
+}
+
+export async function deleteMyMemory(apiUrl: string, memoryId: string): Promise<void> {
+  const token = await ensureCsrfToken(apiUrl);
+  await requestJson(apiUrl, `/api/me/memories/${memoryId}`, {
+    method: "DELETE",
+    headers: { "X-CSRFToken": token },
   });
 }
 
@@ -284,11 +312,13 @@ export async function sendMessage(
   apiUrl: string,
   conversationId: string,
   body: SendMessageRequest,
+  timeoutMs: number = TIMEOUT_MS,
 ): Promise<SendMessageResponse> {
   return authPost<SendMessageResponse>(
     apiUrl,
     `/api/conversations/${conversationId}/messages`,
     body,
+    timeoutMs,
   );
 }
 
@@ -326,59 +356,3 @@ export async function deleteConversation(
     headers: { "X-CSRFToken": token },
   });
 }
-
-export async function askPet(
-  apiUrl: string,
-  body: AskRequest,
-  timeoutMs: number = TIMEOUT_MS,
-): Promise<AskResponse> {
-  const payload = await requestJson(
-    apiUrl,
-    "/api/ask",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    },
-    timeoutMs,
-  );
-  const status = (payload as Record<string, unknown>)["status"];
-  if (
-    status !== "known" &&
-    status !== "disputed" &&
-    status !== "unknown" &&
-    status !== "ambiguous"
-  ) {
-    throw new Error("Respuesta de /api/ask sin estado válido");
-  }
-  return payload as unknown as AskResponse;
-}
-
-export async function teachPet(
-  apiUrl: string,
-  body: TeachRequest,
-  timeoutMs: number = TIMEOUT_MS,
-): Promise<TeachResponse> {
-  const payload = await requestJson(
-    apiUrl,
-    "/api/interactions/teach",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    },
-    timeoutMs,
-  );
-  const outcome = (payload as Record<string, unknown>)["outcome"];
-  if (
-    outcome !== "accepted" &&
-    outcome !== "duplicate" &&
-    outcome !== "disputed" &&
-    outcome !== "pending_review" &&
-    outcome !== "rejected"
-  ) {
-    throw new Error("Respuesta de /teach sin resultado válido");
-  }
-  return payload as unknown as TeachResponse;
-}
-

@@ -11,12 +11,7 @@ import {
   translate,
 } from "./i18n/locales.js";
 import { PetViewport } from "./pet3d/PetViewport.js";
-import {
-  CLAUDE_CREATURES,
-  DEFAULT_CLAUDE_CREATURE_ID,
-  EXPRESSION_FOR_ACTION,
-  creatureById,
-} from "./pet3d/expressions.js";
+import { EXPRESSION_FOR_ACTION, PIP_V4 } from "./pet3d/expressions.js";
 
 describe("frontend (Fase 1 reconstruida)", () => {
   it("los diccionarios ES y EN tienen las mismas claves", () => {
@@ -80,55 +75,54 @@ describe("ChatTranscript (Sprint 7)", () => {
     expect(html).not.toContain("msg-user");
   });
 
-  it("PetViewport incluye el selector temporal de gesto forzado", () => {
+  it("PetViewport es solo Meli: saludo, sin selector de criaturas ni evaluación", () => {
     const html = renderToStaticMarkup(
       <PetViewport
-        name="Mascota"
-        mood="tranquila"
-        energy={100}
-        action="idle"
-        placeholderNote="nota"
-        testGestureLabel="Probar gesto"
-        gestureAutoLabel="Automático"
-        gestureLabels={{ confused: "Confuso" }}
-      />,
-    );
-    expect(html).toContain("Probar gesto");
-    expect(html).toContain("Automático");
-    expect(html).toContain('value="confused"');
-    expect(html).toContain("Confuso");
-  });
-
-  it("PetViewport muestra saludo, selector de mascota con avatares y toggle 3D/2D", () => {
-    const html = renderToStaticMarkup(
-      <PetViewport
-        name="Mascota"
+        name="Meli"
         mood="tranquila"
         energy={100}
         action="idle"
         placeholderNote="nota"
         greetingTitle="¡Hola!"
-        greetingBody="Soy Mascota y juntos vamos a descubrir un mundo increíble."
-        choosePetLabel="Elige tu mascota"
-        view3dLabel="Vista 3D"
-        view2dLabel="Vista 2D"
+        greetingBody="Soy Meli y juntos vamos a descubrir un mundo increíble."
       />,
     );
     expect(html).toContain("¡Hola!");
-    expect(html).toContain("descubrir un mundo increíble");
-    expect(html).toContain("Elige tu mascota");
-    for (const file of ["pip-v4.png", "nimbo.png", "lumi.png", "mo.png"]) {
-      expect(html).toContain(`/pet/avatars/${file}`);
-    }
-    expect(html).toContain("Vista 3D");
-    expect(html).toContain("Vista 2D");
-    expect(html).toContain("creature-picker");
+    expect(html).toContain("Soy Meli");
+    expect(html).not.toContain("creature-picker");
+    expect(html).not.toContain("eval-details");
+    expect(html).not.toContain("Elige tu mascota");
+    expect(html).not.toContain("nimbo.png");
+    expect(html).not.toContain("Probar gesto");
+    expect(html).not.toContain("view-toggle");
+  });
+
+  it("PetViewport en carga muestra una sola mascota y prepara el fundido al 3D", () => {
+    const html = renderToStaticMarkup(
+      <PetViewport
+        name="Meli"
+        mood="tranquila"
+        energy={100}
+        action="idle"
+        placeholderNote="Vista 2D de respaldo"
+        pet3dLoading="Cargando la mascota 3D…"
+      />,
+    );
+    expect(html).toContain("pet-frame");
+    expect(html.match(/pet-body/g)?.length).toBe(1);
+    expect(html).toContain("pet-canvas-wrap");
+    expect(html).not.toContain("is-ready");
+    expect(html).not.toContain("is-leaving");
+    expect(html).not.toContain("pet-loading-art");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("Cargando la mascota 3D…");
+    expect(html).not.toContain("Vista 2D de respaldo");
   });
 
   it("PetViewport acepta el estado confused (duda, distinto de error técnico)", () => {
     const html = renderToStaticMarkup(
       <PetViewport
-        name="Mascota"
+        name="Meli"
         mood="tranquila"
         energy={100}
         action="confused"
@@ -139,35 +133,43 @@ describe("ChatTranscript (Sprint 7)", () => {
     expect(html).not.toContain('data-action="error"');
   });
 
-  it("PetViewport acepta el estado listening (interacción real de enfoque)", () => {
-    const html = renderToStaticMarkup(
+  it("PetViewport acepta listening y speaking (boca que habla en modo texto)", () => {
+    const listening = renderToStaticMarkup(
       <PetViewport
-        name="Mascota"
+        name="Meli"
         mood="tranquila"
         energy={100}
         action="listening"
         placeholderNote="nota"
       />,
     );
-    expect(html).toContain('data-action="listening"');
-    expect(html).toContain("pet-mouth");
+    expect(listening).toContain('data-action="listening"');
+    expect(listening).toContain("pet-mouth");
+
+    const speaking = renderToStaticMarkup(
+      <PetViewport
+        name="Meli"
+        mood="tranquila"
+        energy={100}
+        action="speaking"
+        placeholderNote="nota"
+      />,
+    );
+    expect(speaking).toContain('data-action="speaking"');
+    expect(speaking).toContain("pet-mouth");
   });
 
-  it("prueba 3D temporal: Pip V4 por defecto, selector conservado y expresiones por acción", () => {
-    expect(DEFAULT_CLAUDE_CREATURE_ID).toBe("pip-v4");
-    expect(creatureById(DEFAULT_CLAUDE_CREATURE_ID).url).toContain("pip-baby-v4-rig.glb");
-    expect(CLAUDE_CREATURES.map((c) => c.id)).toEqual([
-      "pip-v4",
-      "pip-v3",
-      "pip-v2",
-      "nimbo",
-      "pip",
-      "lumi",
-      "mo",
-    ]);
+  it("Meli (activo Pip V4) es la única criatura y las expresiones por acción se conservan", () => {
+    expect(PIP_V4.id).toBe("pip-v4");
+    expect(PIP_V4.label).toBe("Meli");
+    expect(PIP_V4.url).toContain("pip-baby-v4-rig.glb");
+    expect(PIP_V4.avatar).toContain("pip-v4.png");
+    expect(PIP_V4.morphs).toContain("o");
+    expect(PIP_V4.morphs).toContain("smile");
     expect(EXPRESSION_FOR_ACTION.learn.open_happy).toBe(1);
     expect(EXPRESSION_FOR_ACTION.error.frown).toBeGreaterThan(0);
     expect(EXPRESSION_FOR_ACTION.curious.o).toBeGreaterThan(0);
+    expect(EXPRESSION_FOR_ACTION.speaking.smile).toBeGreaterThan(0);
     expect(EXPRESSION_FOR_ACTION.idle.perk).toBeUndefined();
   });
 });
@@ -176,14 +178,17 @@ import {
   ApiTimeoutError,
   ApiUnavailableError,
   TIMEOUT_MS,
-  askPet,
+  deleteAccount,
+  deleteMyMemory,
   listConversations,
+  listMyMemories,
   loginAccount,
   registerAccount,
   sendMessage,
-  teachPet,
 } from "./api/client.js";
-import { App } from "./App.js";
+import { App, routeFromPath } from "./App.js";
+import { AccountPage } from "./auth/AccountPage.js";
+import { DeleteAccountForm } from "./auth/DeleteAccountForm.js";
 import {
   LoginForm,
   RegisterForm,
@@ -201,19 +206,28 @@ describe("cliente API: errores diferenciados (diagnóstico Sprint 7)", () => {
   });
 
   it("un 503 ai_unavailable se expone con el mensaje del servidor, no como fallo de conexión", async () => {
-    globalThis.fetch = (async () =>
-      ({
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).endsWith("/api/auth/csrf")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ csrf_token: "tok-503" }),
+        } as unknown as Response;
+      }
+      return {
         ok: false,
         status: 503,
         json: async () => ({
           error: "ai_unavailable",
           pet_text: "Ahora mismo no puedo pensar con claridad. Inténtalo de nuevo en un rato.",
         }),
-      }) as unknown as Response) as typeof fetch;
+      } as unknown as Response;
+    }) as typeof fetch;
     try {
-      const error = await teachPet("http://127.0.0.1:8001", {
-        text: "Los coches tienen 4 ruedas",
+      const error = await sendMessage("http://127.0.0.1:8001", "conv-1", {
+        content: "Los coches tienen 4 ruedas",
         language: "es",
+        idempotency_key: "k-503",
       }).catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(ApiUnavailableError);
       expect((error as ApiUnavailableError).serverMessage).toContain(
@@ -225,15 +239,28 @@ describe("cliente API: errores diferenciados (diagnóstico Sprint 7)", () => {
   });
 
   it("un aborto por timeout se distingue como ApiTimeoutError", async () => {
-    globalThis.fetch = ((_url: string, init?: RequestInit) =>
-      new Promise((_resolve, reject) => {
+    globalThis.fetch = ((url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/api/auth/csrf")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ csrf_token: "tok-timeout" }),
+        } as unknown as Response);
+      }
+      return new Promise((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () =>
           reject(new DOMException("aborted", "AbortError")),
         );
-      })) as unknown as typeof fetch;
+      });
+    }) as unknown as typeof fetch;
     try {
       await expect(
-        askPet("http://127.0.0.1:8001", { question: "¿Hola?", language: "es" }, 20),
+        sendMessage(
+          "http://127.0.0.1:8001",
+          "conv-1",
+          { content: "¿Hola?", language: "es", idempotency_key: "k-timeout" },
+          20,
+        ),
       ).rejects.toBeInstanceOf(ApiTimeoutError);
     } finally {
       globalThis.fetch = originalFetch;
@@ -528,7 +555,6 @@ describe("conversaciones Sprint 5: cliente y transcript", () => {
     }) as unknown as typeof fetch;
     try {
       const result = await sendMessage("http://127.0.0.1:8001", "conv-1", {
-        kind: "ask",
         content: "¿Hola?",
         language: "es",
         idempotency_key: "clave-1",
@@ -540,6 +566,8 @@ describe("conversaciones Sprint 5: cliente y transcript", () => {
       expect(init.credentials).toBe("include");
       expect(init.headers?.["X-CSRFToken"]).toBe("tok-5");
       expect(String(init.body)).toContain('"idempotency_key":"clave-1"');
+      // S2b: el composer único no envía `kind`; el backend clasifica la intención.
+      expect(String(init.body)).not.toContain('"kind"');
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -571,5 +599,139 @@ describe("conversaciones Sprint 5: cliente y transcript", () => {
     expect(html).toContain("Los coches tienen cuatro ruedas");
     expect(html).toContain('dir="auto"');
     expect(html).toContain("A car has four wheels.");
+  });
+});
+
+describe("S2a: memoria privada y baja de cuenta (cliente/UI)", () => {
+  const originalFetch = globalThis.fetch;
+
+  it("listMyMemories lee lo propio y deleteMyMemory borra con CSRF", async () => {
+    const seen: Array<{ url: string; init?: RequestInit }> = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      seen.push({ url: String(url), init });
+      if (String(url).endsWith("/api/auth/csrf")) {
+        return { ok: true, status: 200, json: async () => ({ csrf_token: "tok-mem" }) };
+      }
+      if (init?.method === "DELETE") {
+        return { ok: true, status: 204, json: async () => ({}) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            id: "m1",
+            entity_key: "pet",
+            fact_type: "user.pet.name",
+            value_text: "Toby",
+            value_language: "es",
+            confidence: 0.8,
+            created_at: "2026-12-30T00:00:00Z",
+            updated_at: "2026-12-30T00:00:00Z",
+          },
+        ],
+      };
+    }) as unknown as typeof fetch;
+    try {
+      const list = await listMyMemories("http://127.0.0.1:8001");
+      expect(list[0].value_text).toBe("Toby");
+      await deleteMyMemory("http://127.0.0.1:8001", "m1");
+      const del = seen.find((entry) => entry.init?.method === "DELETE");
+      expect(del?.url).toContain("/api/me/memories/m1");
+      expect((del?.init?.headers as Record<string, string>)["X-CSRFToken"]).toBe(
+        "tok-mem",
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("deleteAccount envía la contraseña con CSRF a la ruta de baja", async () => {
+    const seen: Array<{ url: string; init?: RequestInit }> = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      seen.push({ url: String(url), init });
+      if (String(url).endsWith("/api/auth/csrf")) {
+        return { ok: true, status: 200, json: async () => ({ csrf_token: "tok-del" }) };
+      }
+      return { ok: true, status: 204, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    try {
+      await deleteAccount("http://127.0.0.1:8001", "ClaveSegura123!");
+      const post = seen.find((entry) => entry.url.endsWith("/api/auth/delete-account"));
+      expect(post).toBeDefined();
+      expect(post?.init?.method).toBe("POST");
+      expect(String(post?.init?.body)).toContain("ClaveSegura123!");
+      expect((post?.init?.headers as Record<string, string>)["X-CSRFToken"]).toBe(
+        "tok-del",
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("DeleteAccountForm pide contraseña y avisa antes de borrar", () => {
+    const html = renderToStaticMarkup(
+      <DeleteAccountForm
+        apiUrl="http://127.0.0.1:8001"
+        strings={locales.es}
+        onDeleted={() => {}}
+      />,
+    );
+    expect(html).toContain(locales.es.deleteAccountWarning);
+    expect(html).toContain('type="password"');
+    expect(html).toContain(locales.es.deleteAccountButton);
+    expect(html).toContain("disabled");
+  });
+});
+
+describe("página de cuenta (/account)", () => {
+  const profile = {
+    email: "meli@example.com",
+    email_verified_at: "2026-12-29T00:00:00Z",
+    is_email_verified: true,
+    ui_language: "es",
+    preferred_content_language: "es",
+    initiative_level: "balanced",
+    date_joined: "2026-12-29T00:00:00Z",
+  };
+  const baseProps = {
+    apiUrl: "http://127.0.0.1:8001",
+    strings: locales.es,
+    onNavigate: () => {},
+    onProfileUpdated: () => {},
+    onLogout: () => {},
+    onDeleted: () => {},
+  };
+
+  it("resuelve /account como ruta propia", () => {
+    expect(routeFromPath("/account")).toBe("account");
+    expect(routeFromPath("/")).toBe("home");
+  });
+
+  it("con sesión muestra la gestión de cuenta y privacidad", () => {
+    const html = renderToStaticMarkup(<AccountPage {...baseProps} me={profile} />);
+    expect(html).toContain("meli@example.com");
+    expect(html).toContain(locales.es.changePasswordTitle);
+    expect(html).toContain(locales.es.deleteAccountWarning);
+    expect(html).toContain(locales.es.privateMemoriesTitle);
+    expect(html).toContain(locales.es.initiativeLabel);
+    expect(html).toContain(locales.es.logout);
+  });
+
+  it("sin sesión pide iniciar sesión y no muestra los formularios privados", () => {
+    const html = renderToStaticMarkup(<AccountPage {...baseProps} me={null} />);
+    expect(html).toContain(locales.es.accountLoginRequired);
+    expect(html).toContain(locales.es.login);
+    expect(html).not.toContain(locales.es.deleteAccountWarning);
+    expect(html).not.toContain(locales.es.changePasswordTitle);
+    expect(html).not.toContain(locales.es.privateMemoriesTitle);
+  });
+
+  it("mientras se resuelve la sesión avisa de que la está comprobando", () => {
+    const html = renderToStaticMarkup(
+      <AccountPage {...baseProps} me={null} sessionResolving />,
+    );
+    expect(html).toContain(locales.es.accountCheckingSession);
+    expect(html).not.toContain(locales.es.accountLoginRequired);
   });
 });

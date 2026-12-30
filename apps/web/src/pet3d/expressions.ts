@@ -1,30 +1,17 @@
 import type { PetAction } from "./PetViewport.js";
 
 /**
- * Criaturas de Claude (ronda 01) disponibles en esta prueba de integración.
- *
- * TEMPORAL: este registro y su selector son una herramienta de evaluación
- * visual, no una funcionalidad para usuarios finales. Pip es la criatura
- * inicial de la prueba (recomendación del README de Claude), sin que eso
- * sea una elección de mascota definitiva.
- *
- * Proporciones (README de Claude): en las cuatro, la cabeza sin el adorno
- * superior es el 50-51 % de la altura total (con adorno: Nimbo 58 %, Pip
- * 63 %, Lumi 59 %, Mo 51 %). Ningún modelo fue diseñado como etapa de un
- * sistema de crecimiento: son cuatro conceptos alternativos con
- * proporciones infantiles/chibi parecidas. Mo es el de menor proporción
- * total cabeza/altura; no se les asigna ninguna edad ni etapa.
+ * Pip V4 es la única criatura del producto (PROJECT_SPEC §11, v0.6): sin
+ * selector de mascotas ni criaturas alternativas en runtime. Las fuentes de
+ * arte de pruebas anteriores viven en `art/`, fuera de `public/`.
  */
-export interface ClaudeCreature {
+export interface PetCreature {
   id: string;
   label: string;
   url: string;
-  /** Miniatura para el selector principal (solo las criaturas destacadas). */
   avatar?: string;
   /**
-   * Morphs faciales canónicos que el GLB declara (ver `CLAUDE_RIG_MORPHS`).
-   * Lista vacía = el modelo no trae morph targets y solo puede animarse con
-   * el movimiento procedural de la raíz (respiración, salto, inclinación).
+   * Morphs faciales canónicos que el GLB declara (ver `RIG_MORPHS`).
    * El canvas intersecta esta declaración con los `targetNames` reales del
    * GLB: si un modelo no anuncia un morph, nunca se le aplica.
    */
@@ -33,11 +20,10 @@ export interface ClaudeCreature {
 
 /**
  * Vocabulario canónico de morphs (contrato en docs/architecture/pet-gestures.md).
- * Los nombres existentes son los de las cuatro criaturas de Claude; los nuevos
- * (`lid_raise`, `brow_*`) solo los declararán los modelos que los implementen
- * (p. ej. el futuro rig de Pip V4). No inventar nombres fuera de esta lista.
+ * No inventar nombres fuera de esta lista: los gestos y reacciones solo usan
+ * estos, y se filtran por las capacidades reales del rig.
  */
-export const CLAUDE_RIG_MORPHS = [
+export const RIG_MORPHS = [
   // párpado superior
   "blink",
   "half",
@@ -57,7 +43,7 @@ export const CLAUDE_RIG_MORPHS = [
   "brow_up",
   "brow_inner_up",
   "brow_down",
-  // mirada (dirección de los ojos; solo rigs que la implementen)
+  // mirada (dirección de los ojos)
   "gaze_left",
   "gaze_right",
   "gaze_up",
@@ -67,27 +53,11 @@ export const CLAUDE_RIG_MORPHS = [
   "droop",
 ] as const;
 
-/** Morphs que traen las cuatro criaturas de Claude ronda 01 (13 targets). */
-export const CLAUDE_01_MORPHS: readonly string[] = [
-  "blink",
-  "half",
-  "sleepy",
-  "sad",
-  "smile",
-  "joy",
-  "o",
-  "open_happy",
-  "frown",
-  "wavy",
-  "tiny",
-  "perk",
-  "droop",
-];
-
 /**
- * Morphs del rig facial de Pip V4 (`pip_baby_v4_rig.glb`, generado por
+ * Morphs del rig facial de Pip V4 (`pip-baby-v4-rig.glb`, generado por
  * `art/mascot-design/pip-baby-v4/add_pip_baby_v4_rig.py`): párpados, cejas,
- * boca y mirada. `perk`/`droop` de cuerpo aún no existen (se omiten solos).
+ * boca y mirada (18 morphs). `perk`/`droop` de cuerpo aún no existen (se
+ * omiten solos por capacidades).
  */
 export const PIP_V4_RIG_MORPHS: readonly string[] = [
   "blink",
@@ -110,59 +80,17 @@ export const PIP_V4_RIG_MORPHS: readonly string[] = [
   "gaze_down",
 ];
 
-export const CLAUDE_CREATURES: readonly ClaudeCreature[] = [
-  // Pip V4 (art/mascot-design/pip-baby-v4): reconstrucción artística completa
-  // de ejemplo.png (cabeza orgánica con mofletes, ojos con párpado carnoso,
-  // hocico con nariz y boca abierta, orejas cóncavas, antena con orbe emisivo
-  // y bufanda de punto con textura). `pip-baby-v4-rig.glb` conserva la malla
-  // de `pip-baby-v4.glb` y añade el rig facial de párpados, cejas, boca y
-  // mirada (18 morphs canónicos).
-  {
-    id: "pip-v4",
-    label: "Pip V4",
-    // ?v=2: cache-busting tras añadir boca/mirada (mismo nombre de archivo).
-    url: "/pet/pip-baby-v4-rig.glb?v=2",
-    avatar: "/pet/avatars/pip-v4.png?v=2",
-    morphs: PIP_V4_RIG_MORPHS,
-  },
-  // Pip V3 (art/mascot-design/versiones-anteriores/pip-baby-v3): primera pasada medida sobre
-  // ejemplo.png (proporciones y paleta extraídas por análisis de imagen).
-  { id: "pip-v3", label: "Pip V3", url: "/pet/pip-baby-v3.glb", morphs: [] },
-  { id: "pip-v2", label: "Pip V2", url: "/pet/pip-baby-v2.glb", morphs: [] },
-  {
-    id: "nimbo",
-    label: "Nimbo",
-    url: "/pet/claude/01_LITTLE_CLOUD.glb",
-    avatar: "/pet/avatars/nimbo.png?v=2",
-    morphs: CLAUDE_01_MORPHS,
-  },
-  {
-    id: "pip",
-    label: "Pip",
-    url: "/pet/claude/02_LITTLE_WONDER.glb",
-    morphs: CLAUDE_01_MORPHS,
-  },
-  {
-    id: "lumi",
-    label: "Lumi",
-    url: "/pet/claude/03_SOFT_SPIRIT.glb",
-    avatar: "/pet/avatars/lumi.png?v=2",
-    morphs: CLAUDE_01_MORPHS,
-  },
-  {
-    id: "mo",
-    label: "Mo",
-    url: "/pet/claude/04_TINY_BEING.glb",
-    avatar: "/pet/avatars/mo.png?v=2",
-    morphs: CLAUDE_01_MORPHS,
-  },
-];
-
-export const DEFAULT_CLAUDE_CREATURE_ID = "pip-v4";
-
-export function creatureById(id: string): ClaudeCreature {
-  return CLAUDE_CREATURES.find((c) => c.id === id) ?? CLAUDE_CREATURES[0];
-}
+/**
+ * Única criatura del producto. `?v=2`: cache-busting tras añadir boca/mirada.
+ * El póster `/pet/pip-poster.png` es el fallback 2D y la carga previa.
+ */
+export const PIP_V4: PetCreature = {
+  id: "pip-v4",
+  label: "Meli",
+  url: "/pet/pip-baby-v4-rig.glb?v=2",
+  avatar: "/pet/avatars/pip-v4.png?v=2",
+  morphs: PIP_V4_RIG_MORPHS,
+};
 
 /** Movimiento procedural de la raíz que acompaña a un gesto facial. */
 export interface BodyGesture {
@@ -175,8 +103,8 @@ export interface BodyGesture {
 /**
  * Gesto sostenido de un estado: pose facial + movimiento de raíz.
  * Es solo dato: el motor (`rig.ts`) lo mezcla y el canvas lo pinta. Añadir
- * un gesto no requiere tocar el canvas; una criatura sin los morphs que pide
- * simplemente aplica la parte que sí declara (degradación por capacidades).
+ * un gesto no requiere tocar el canvas; el rig aplica la parte que declara
+ * (degradación por capacidades).
  */
 export interface GestureSpec {
   face: Readonly<Record<string, number>>;
@@ -184,11 +112,12 @@ export interface GestureSpec {
 }
 
 /**
- * Biblioteca de gestos por estado. Los pesos faciales son los mismos que
- * antes vivían en `EXPRESSION_FOR_ACTION` (que se conserva derivado para
- * compatibilidad): boca `smile/open_happy/o/frown/wavy/tiny`, párpado
- * superior `sleepy/half/sad`, párpado inferior `smile/joy`, cuerpo `perk/droop`.
+ * Biblioteca de gestos por estado. Los pesos faciales de boca usan
+ * `smile/open_happy/o/frown/wavy/tiny`, párpado superior
+ * `sleepy/half/sad`, párpado inferior `smile/joy`, cuerpo `perk/droop`.
  * `blink` no vive aquí: lo superpone el temporizador del canvas.
+ * `speaking` es el gesto base mientras Meli "habla" por texto o voz: la
+ * apertura de boca la añade la capa de habla (`speechMouth` en `rig.ts`).
  */
 export const GESTURES: Record<PetAction, GestureSpec> = {
   idle: { face: { smile: 0.25 }, body: {} },
@@ -197,6 +126,7 @@ export const GESTURES: Record<PetAction, GestureSpec> = {
     face: { half: 0.55, wavy: 0.7, droop: 0.25, gaze_up: 0.5, gaze_left: 0.3 },
     body: {},
   },
+  speaking: { face: { smile: 0.3 }, body: {} },
   happy: {
     face: { open_happy: 0.85, smile: 0.4, joy: 0.8, perk: 0.4 },
     body: { hop: 0.045 },
@@ -224,6 +154,22 @@ export const GESTURES: Record<PetAction, GestureSpec> = {
     },
     body: { tilt: 0.035 },
   },
+  eat: {
+    face: { o: 0.55, smile: 0.45, joy: 0.25 },
+    body: { hop: 0.01 },
+  },
+  play: {
+    face: { open_happy: 0.85, smile: 0.5, joy: 0.75 },
+    body: { hop: 0.055 },
+  },
+  affection: {
+    face: { joy: 0.9, smile: 0.6, open_happy: 0.45, brow_up: 0.25 },
+    body: { hop: 0.03 },
+  },
+  sleep: {
+    face: { sleepy: 0.95, half: 0.15, smile: 0.05, gaze_down: 0.35 },
+    body: {},
+  },
   error: {
     face: { frown: 0.8, sad: 0.7, droop: 0.7, tiny: 0.3, gaze_down: 0.25 },
     body: {},
@@ -241,7 +187,7 @@ export const EXPRESSION_FOR_ACTION: Record<PetAction, Readonly<Record<string, nu
   ) as Record<PetAction, Readonly<Record<string, number>>>;
 
 /** Reacciones transitorias: se superponen al gesto del estado y se apagan. */
-export type ReactionId = "surprise";
+export type ReactionId = "surprise" | "delight";
 
 export interface ReactionSpec extends GestureSpec {
   /** Duración total de la reacción en milisegundos. */
@@ -250,14 +196,18 @@ export interface ReactionSpec extends GestureSpec {
 
 /**
  * Catálogo de reacciones. `surprise` usa morphs de cejas/párpado que solo
- * existirán cuando el rig de Pip V4 los declare; en las Claude ronda 01 solo
- * se aplica `o` (el resto se ignora por capacidades).
+ * existen en el rig de Pip V4; si faltara alguno se ignora por capacidades.
  */
 export const REACTIONS: Record<ReactionId, ReactionSpec> = {
   surprise: {
     face: { brow_up: 1, lid_raise: 0.7, o: 0.9 },
     body: { hop: 0.035 },
     durationMs: 450,
+  },
+  delight: {
+    face: { open_happy: 0.7, joy: 0.6, brow_up: 0.35 },
+    body: { hop: 0.02 },
+    durationMs: 520,
   },
 };
 
@@ -268,6 +218,9 @@ export const REACTIONS: Record<ReactionId, ReactionSpec> = {
  */
 export const REACTION_FOR_ACTION: Partial<Record<PetAction, ReactionId>> = {
   learn: "surprise",
+  eat: "delight",
+  play: "delight",
+  affection: "delight",
 };
 
 /**
@@ -280,6 +233,9 @@ export const ACTION_FOR_OUTCOME: Readonly<Record<string, PetAction>> = {
   accepted: "learn",
   duplicate: "happy",
   known: "happy",
+  greeting: "happy",
+  emotion: "happy",
+  social: "happy",
   pending_review: "curious",
   rejected: "idle",
   disputed: "confused",

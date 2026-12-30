@@ -8,6 +8,9 @@ import type { components } from "./schema.js";
 export type HealthResponse = components["schemas"]["Health"];
 export type Personality = components["schemas"]["Personality"];
 export type PetState = components["schemas"]["PetState"];
+export type CareResponse = components["schemas"]["CareResponse"];
+export type PetHistoryEntry = components["schemas"]["PetHistoryEntry"];
+export type ConceptListResponse = components["schemas"]["ConceptList"];
 export type AskRequest = components["schemas"]["AskRequest"];
 export type AskResponse = components["schemas"]["AskResponse"];
 export type TeachRequest = components["schemas"]["TeachRequest"];
@@ -26,3 +29,5 @@ export type ConversationTitleRequest = components["schemas"]["PatchedConversatio
 export type MessageResponse = components["schemas"]["MessageOut"];
 export type SendMessageRequest = components["schemas"]["SendMessageRequest"];
 export type SendMessageResponse = components["schemas"]["SendMessageResponse"];
+export type UserMemoryResponse = components["schemas"]["UserMemory"];
+export type DeleteAccountRequest = components["schemas"]["DeleteAccount"];

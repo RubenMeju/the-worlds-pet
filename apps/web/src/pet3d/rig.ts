@@ -115,6 +115,41 @@ const EYE_OCCLUDERS = ["half", "sleepy", "joy"] as const;
 /** Morphs de apertura de boca que se normalizan en conjunto. */
 const MOUTH_OPENING = ["o", "open_happy", "tiny"] as const;
 
+export interface SpeechMouthOptions {
+  /** Con movimiento reducido no se añade aleteo: devuelve la pose base. */
+  reducedMotion?: boolean;
+  /** Amplitud global 0..1 (por defecto 1). */
+  amplitude?: number;
+}
+
+/**
+ * Capa de habla (S1): mezcla la apertura de boca sobre la pose base SIN
+ * sustituir la boca del gesto (la sonrisa de `happy` y `open_happy` sobreviven;
+ * `frown`/`smile` se conservan). Usa los morphs de apertura que Pip V4 ya
+ * declara (`o`, `tiny`, `wavy`) y no toca párpados, cejas ni mirada.
+ * `composeMorphWeights` sigue normalizando la suma de apertura después.
+ */
+export function speechMouth(
+  base: MorphWeights,
+  level: number,
+  options: SpeechMouthOptions = {},
+): Record<string, number> {
+  const out: Record<string, number> = { ...base };
+  if (options.reducedMotion) return out;
+  const amplitude = clampRange(options.amplitude ?? 1, 0, 1);
+  const amount = clamp01(level) * amplitude;
+  if (amount <= 0) return out;
+
+  const baseO = clamp01(out.o ?? 0);
+  const baseTiny = clamp01(out.tiny ?? 0);
+  out.o = clamp01(baseO * (1 - 0.35 * amount) + 0.72 * amount);
+  out.tiny = clamp01(baseTiny * (1 - 0.5 * amount) + 0.18 * amount * (1 - amount));
+  if (out.wavy !== undefined) {
+    out.wavy = clamp01(out.wavy * (1 - 0.6 * amount));
+  }
+  return out;
+}
+
 /**
  * Interpola `current` hacia `target` con factor `1 - e^(-rate·dt)` y pone a
  * cero los pesos que ya no están en el objetivo. Muta `current`.

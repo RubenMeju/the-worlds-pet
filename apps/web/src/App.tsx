@@ -4,6 +4,7 @@ import {
   ApiTimeoutError,
   ApiUnavailableError,
   archiveConversation,
+  carePet,
   createConversation,
   deleteConversation,
   fetchHealth,
@@ -12,7 +13,6 @@ import {
   listConversations,
   listMessages,
   logoutAccount,
-  resendVerification,
   sendMessage,
   updateConversationTitle,
   updateMe,
@@ -27,7 +27,6 @@ import type {
   TeachResponse,
 } from "./api/types.js";
 import {
-  ChangePasswordForm,
   LoginForm,
   RegisterForm,
   ResetConfirmPage,
@@ -36,6 +35,7 @@ import {
   resolveRouteToken,
   takeTokenFromUrl,
 } from "./auth/AuthPages.js";
+import { AccountPage } from "./auth/AccountPage.js";
 import { AuthNotice } from "./components/AuthNotice.js";
 import { Logo } from "./components/Logo.js";
 import { NightSky } from "./components/NightSky.js";
@@ -56,7 +56,9 @@ import {
   type UiLocale,
 } from "./i18n/locales.js";
 import { PetViewport, type PetAction } from "./pet3d/PetViewport.js";
+import { PetDirector, type DirectorEvent } from "./pet3d/director.js";
 import { actionForOutcome, personalityBands } from "./pet3d/expressions.js";
+import { speechProgress, visibleText } from "./pet3d/speech.js";
 
 // Vacío por defecto = mismo origen (proxy de Vite en dev, reverse proxy en
 // prod). Solo se rellena si el frontend se despliega separado de la API.
@@ -87,6 +89,27 @@ function asContentLanguage(value: string | null | undefined): ContentLanguage | 
     : null;
 }
 
+// Ruta por pathname (sin router nuevo): home | account | login | register |
+// verify | reset-request | reset-confirm.
+export type RouteName =
+  | "home"
+  | "account"
+  | "login"
+  | "register"
+  | "verify"
+  | "reset-request"
+  | "reset-confirm";
+
+export function routeFromPath(pathname: string): RouteName {
+  if (pathname === "/account") return "account";
+  if (pathname === "/login") return "login";
+  if (pathname === "/register") return "register";
+  if (pathname === "/verify-email") return "verify";
+  if (pathname === "/password-reset") return "reset-request";
+  if (pathname === "/reset-password") return "reset-confirm";
+  return "home";
+}
+
 export function App() {
   // Idioma de interfaz: perfil (si hay sesión) > manual guardado > navegador
   // > inglés. El estado inicial es la rama anónima; el perfil se aplica al
@@ -109,23 +132,12 @@ export function App() {
   const [sessionResolving, setSessionResolving] = useState(true);
   const isAuthenticated = me !== null;
 
-  // Ruta por pathname (sin router nuevo): home | login | register | verify |
-  // reset-request | reset-confirm. El token de URL se lee una vez al montar
-  // y se limpia de la barra de direcciones (vive solo en memoria).
-  type RouteName = "home" | "login" | "register" | "verify" | "reset-request" | "reset-confirm";
-  function routeFromPath(pathname: string): RouteName {
-    if (pathname === "/login") return "login";
-    if (pathname === "/register") return "register";
-    if (pathname === "/verify-email") return "verify";
-    if (pathname === "/password-reset") return "reset-request";
-    if (pathname === "/reset-password") return "reset-confirm";
-    return "home";
-  }
+  // Ruta por pathname. El token de URL se lee una vez al montar y se limpia
+  // de la barra de direcciones (vive solo en memoria).
   const [route, setRoute] = useState<RouteName>(() =>
     typeof window === "undefined" ? "home" : routeFromPath(window.location.pathname),
   );
   const [routeToken, setRouteToken] = useState<string | null>(null);
-  const [resendNotice, setResendNotice] = useState(false);
 
   function navigate(path: string) {
     if (typeof window !== "undefined") window.history.pushState({}, "", path);
@@ -138,11 +150,19 @@ export function App() {
   const [pet, setPet] = useState<PetState | null>(null);
   const [failed, setFailed] = useState(false);
   const [action, setAction] = useState<PetAction>("idle");
-  const [mode, setMode] = useState<"ask" | "teach">("ask");
   const [composerText, setComposerText] = useState("");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const nextId = useRef(1);
+  // S1: habla estimada de la respuesta recién recibida (modo texto).
+  // Mientras `speaking` está activo, la boca de Meli se mueve, el texto del
+  // mensaje se revela progresivamente y al terminar pasa al gesto del outcome.
+  const [speaking, setSpeaking] = useState<{
+    id: string | number;
+    text: string;
+    outcome: string | null;
+  } | null>(null);
+  const [revealed, setRevealed] = useState<number | null>(null);
   // Historial privado (Sprint 5): la autoridad es el servidor; localStorage
   // solo recuerda qué conversación estaba activa (nunca mensajes).
   const [conversations, setConversations] = useState<ConversationResponse[]>([]);
@@ -151,12 +171,45 @@ export function App() {
   type SendAttempt = {
     key: string;
     conversationId: string | null;
-    kind: "ask" | "teach";
     content: string;
     language: ContentLanguage;
   };
   const [pendingAttempt, setPendingAttempt] = useState<SendAttempt | null>(null);
   const [sendFailed, setSendFailed] = useState(false);
+  const [careBusy, setCareBusy] = useState(false);
+  const directorRef = useRef<PetDirector | null>(null);
+  if (!directorRef.current) {
+    directorRef.current = new PetDirector({ sleepAfterMs: 45_000, minDwellMs: 250 });
+  }
+
+  function dispatchDirector(event: DirectorEvent) {
+    const director = directorRef.current;
+    if (!director) return;
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    setAction(director.dispatch(event, now));
+  }
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const director = directorRef.current;
+      if (!director) return;
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      const next = director.tick(now);
+      setAction((current) => (current === next ? current : next));
+    }, 250);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const wake = () => dispatchDirector({ type: "interact" });
+    window.addEventListener("pointerdown", wake, { passive: true });
+    window.addEventListener("keydown", wake);
+    return () => {
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("keydown", wake);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -227,22 +280,17 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  async function handleLogout() {
-    try {
-      await logoutAccount(API_URL);
-    } catch {
-      // Aunque falle la llamada, la UI vuelve a anónima en este navegador.
-    }
+  function clearAccountState() {
     setMe(null);
     setConversations([]);
     setActiveConversationId(null);
     setMessages([]);
+    stopSpeaking();
     setPendingAttempt(null);
     setSendFailed(false);
     if (typeof window !== "undefined") {
       window.localStorage.removeItem("worldpet.active-conversation");
     }
-    setResendNotice(false);
     contentTouchedRef.current = false;
     const storedContent = asContentLanguage(readContentLanguage());
     const resolved = resolveUiLocale({
@@ -252,6 +300,15 @@ export function App() {
     setLocale(resolved);
     setContentLanguage(storedContent ?? resolved);
     navigate("/");
+  }
+
+  async function handleLogout() {
+    try {
+      await logoutAccount(API_URL);
+    } catch {
+      // Aunque falle la llamada, la UI vuelve a anónima en este navegador.
+    }
+    clearAccountState();
   }
 
   function handleUiLanguageChange(next: UiLocale) {
@@ -301,6 +358,56 @@ export function App() {
     setMessages((current) => [...current, { id, role, text, chip }]);
   }
 
+  function stopSpeaking() {
+    setSpeaking(null);
+    setRevealed(null);
+    dispatchDirector({ type: "cancel" });
+  }
+
+  function startSpeaking(
+    messageId: string | number,
+    text: string,
+    outcome: string | null,
+  ) {
+    const total = Array.from(text).length;
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion || total === 0) {
+      // Movimiento reducido: sin boca animada ni revelado lento; gesto directo.
+      stopSpeaking();
+      dispatchDirector({ type: "response" });
+      dispatchDirector({ type: "speech_done", action: actionForOutcome(outcome) });
+      return;
+    }
+    setRevealed(0);
+    setSpeaking({ id: messageId, text, outcome });
+    dispatchDirector({ type: "response" });
+  }
+
+  useEffect(() => {
+    if (!speaking) return;
+    let raf = 0;
+    const startedAt = performance.now();
+    const tick = (now: number) => {
+      const progress = speechProgress(speaking.text, now - startedAt);
+      setRevealed(progress.revealed);
+      if (progress.done) {
+        setSpeaking(null);
+        setRevealed(null);
+        dispatchDirector({
+          type: "speech_done",
+          action: actionForOutcome(speaking.outcome),
+        });
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [speaking]);
+
   const outcomeLabel = (outcome: TeachResponse["outcome"]) =>
     outcome === "accepted"
       ? strings.outcomeAccepted
@@ -319,7 +426,9 @@ export function App() {
         ? strings.outcomeDisputed
         : status === "ambiguous"
           ? strings.statusAmbiguous
-          : strings.statusUnknown;
+          : status === "rejected"
+            ? strings.statusRejected
+            : strings.statusUnknown;
 
   function chipForOutcome(outcome: string | null | undefined): string | undefined {
     if (!outcome) return undefined;
@@ -327,14 +436,22 @@ export function App() {
     if (outcome === "unknown") return strings.statusUnknown;
     if (outcome === "ambiguous") return strings.statusAmbiguous;
     if (outcome === "unavailable") return strings.errorShort;
+    if (outcome === "greeting" || outcome === "emotion" || outcome === "social") {
+      return undefined;
+    }
     return outcomeLabel(outcome as TeachResponse["outcome"]);
+  }
+
+  function messageDisplayText(message: MessageResponse): string {
+    const followUp = message.follow_up_question?.trim();
+    return followUp ? `${message.content}\n\n${followUp}` : message.content;
   }
 
   function toChatMessage(message: MessageResponse): ChatMessage {
     return {
       id: message.id,
       role: message.role === "user" ? "user" : "pet",
-      text: message.content,
+      text: messageDisplayText(message),
       chip: chipForOutcome(message.outcome),
     };
   }
@@ -365,6 +482,7 @@ export function App() {
     }
     setMessages([]);
     setHasOlderMessages(false);
+    stopSpeaking();
     setPendingAttempt(null);
     setSendFailed(false);
     if (chosen) await loadMessages(chosen, 0);
@@ -380,6 +498,7 @@ export function App() {
 
   async function selectConversation(id: string) {
     setActiveConversationId(id);
+    stopSpeaking();
     setPendingAttempt(null);
     setSendFailed(false);
     if (typeof window !== "undefined") {
@@ -399,6 +518,7 @@ export function App() {
       setActiveConversationId(created.id);
       setMessages([]);
       setHasOlderMessages(false);
+      stopSpeaking();
       setPendingAttempt(null);
       setSendFailed(false);
       if (typeof window !== "undefined") {
@@ -420,6 +540,7 @@ export function App() {
     const remaining = conversations.filter((c) => c.id !== activeConversationId);
     setConversations(remaining);
     setMessages([]);
+    stopSpeaking();
     setPendingAttempt(null);
     setSendFailed(false);
     const next = remaining[0]?.id ?? null;
@@ -440,6 +561,7 @@ export function App() {
     const remaining = conversations.filter((c) => c.id !== activeConversationId);
     setConversations(remaining);
     setMessages([]);
+    stopSpeaking();
     setActiveConversationId(remaining[0]?.id ?? null);
   }
 
@@ -459,9 +581,10 @@ export function App() {
   }
 
   async function performSend(attempt: SendAttempt) {
+    stopSpeaking();
     setBusy(true);
     setSendFailed(false);
-    setAction("thinking");
+    dispatchDirector({ type: "send" });
     try {
       let conversationId = attempt.conversationId;
       if (!conversationId) {
@@ -476,7 +599,6 @@ export function App() {
         }
       }
       const result = await sendMessage(API_URL, conversationId, {
-        kind: attempt.kind,
         content: attempt.content,
         language: attempt.language,
         idempotency_key: attempt.key,
@@ -489,10 +611,14 @@ export function App() {
       setConversationTitleFromResult(result.conversation);
       setPendingAttempt(null);
       setSendFailed(false);
-      setAction(actionForOutcome(result.assistant_message.outcome));
+      startSpeaking(
+        result.assistant_message.id,
+        messageDisplayText(result.assistant_message),
+        result.assistant_message.outcome ?? null,
+      );
     } catch (error) {
       setSendFailed(true);
-      setAction("error");
+      dispatchDirector({ type: "error" });
       void error;
     } finally {
       setBusy(false);
@@ -507,14 +633,26 @@ export function App() {
     );
   }
 
+  async function handleCare(action: "feed" | "pet" | "play") {
+    if (!me || careBusy) return;
+    setCareBusy(true);
+    try {
+      const response = await carePet(API_URL, action, contentLanguage);
+      setPet(response.pet);
+      dispatchDirector({ type: "care", action });
+    } catch {
+      dispatchDirector({ type: "error" });
+    } finally {
+      setCareBusy(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const text = composerText.trim();
     if (!text || busy || !me) return;
-    if (mode === "teach" && !me.is_email_verified) return;
     const attempt: SendAttempt =
       pendingAttempt &&
-      pendingAttempt.kind === mode &&
       pendingAttempt.content === text &&
       pendingAttempt.language === contentLanguage
         ? pendingAttempt
@@ -524,7 +662,6 @@ export function App() {
                 ? crypto.randomUUID()
                 : `k-${Date.now()}-${Math.random()}`,
             conversationId: activeConversationId,
-            kind: mode,
             content: text,
             language: contentLanguage,
           };
@@ -541,6 +678,17 @@ export function App() {
   const moodLabel = pet
     ? strings[MOOD_KEYS[pet.current_mood] ?? "moodNeutral"]
     : "";
+
+  // S1: el mensaje que Meli está "pronunciando" se revela progresivamente
+  // sincronizado con el reloj de habla; el resto se muestra completo.
+  const displayMessages =
+    speaking && revealed !== null
+      ? messages.map((message) =>
+          message.id === speaking.id
+            ? { ...message, text: visibleText(message.text, revealed) }
+            : message,
+        )
+      : messages;
 
   return (
     <main className="app">
@@ -573,12 +721,9 @@ export function App() {
             </select>
           </label>
           {me ? (
-            <>
-              <span>{me.email}</span>
-              <button type="button" onClick={() => void handleLogout()}>
-                {strings.logout}
-              </button>
-            </>
+            <button type="button" onClick={() => navigate("/account")}>
+              {strings.account}
+            </button>
           ) : (
             <>
               <button type="button" onClick={() => navigate("/login")}>
@@ -631,24 +776,19 @@ export function App() {
           token={routeToken}
           onNavigate={navigate}
         />
+      ) : route === "account" ? (
+        <AccountPage
+          apiUrl={API_URL}
+          strings={strings}
+          me={me}
+          sessionResolving={sessionResolving}
+          onNavigate={navigate}
+          onProfileUpdated={setMe}
+          onLogout={() => void handleLogout()}
+          onDeleted={clearAccountState}
+        />
       ) : pet && (
         <>
-          {me && !me.is_email_verified && (
-            <section className="panel" aria-label={strings.account}>
-              <p>{strings.emailNotVerified}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  void resendVerification(API_URL, me.email)
-                    .then(() => setResendNotice(true))
-                    .catch(() => {});
-                }}
-              >
-                {strings.resendVerification}
-              </button>
-              {resendNotice && <p>{strings.resendSent}</p>}
-            </section>
-          )}
           <PetViewport
             name={pet.name}
             mood={moodLabel}
@@ -658,28 +798,38 @@ export function App() {
             placeholderNote={strings.placeholderNote}
             pet3dLoading={strings.pet3dLoading}
             pet3dError={strings.pet3dError}
-            petCreatureLabel={strings.petCreatureLabel}
-            petView2d={strings.petView2d}
-            petView3d={strings.petView3d}
             greetingTitle={strings.petGreetingTitle}
             greetingBody={strings.petGreetingBody.replace("{name}", pet.name)}
-            choosePetLabel={strings.choosePet}
-            view3dLabel={strings.view3d}
-            view2dLabel={strings.view2d}
-            evalLabel={strings.evalLabel}
-            testGestureLabel={strings.testGestureLabel}
-            gestureAutoLabel={strings.gestureAuto}
-            gestureLabels={{
-              idle: strings.gestureIdle,
-              listening: strings.gestureListening,
-              thinking: strings.gestureThinking,
-              happy: strings.gestureHappy,
-              learn: strings.gestureLearn,
-              curious: strings.gestureCurious,
-              confused: strings.gestureConfused,
-              error: strings.gestureError,
-            }}
           />
+
+          <section className="panel care-panel" aria-label={strings.careLabel}>
+            <div className="mode-toggle" role="group" aria-label={strings.careLabel}>
+              <button
+                type="button"
+                disabled={!me || careBusy}
+                onClick={() => void handleCare("feed")}
+              >
+                {strings.careFeed}
+              </button>
+              <button
+                type="button"
+                disabled={!me || careBusy}
+                onClick={() => void handleCare("pet")}
+              >
+                {strings.carePet}
+              </button>
+              <button
+                type="button"
+                disabled={!me || careBusy}
+                onClick={() => void handleCare("play")}
+              >
+                {strings.carePlay}
+              </button>
+            </div>
+            <p className="panel-hint">
+              {me ? strings.careHint : strings.careLoginRequired}
+            </p>
+          </section>
 
           {me && (
             <section className="panel" aria-label={strings.conversations}>
@@ -744,7 +894,7 @@ export function App() {
           )}
 
           <ChatTranscript
-            messages={messages}
+            messages={displayMessages}
             emptyText={strings.transcriptEmpty}
             label={strings.conversation}
           />
@@ -752,32 +902,6 @@ export function App() {
           <section className="panel" aria-label={strings.conversation}>
             <form onSubmit={handleSubmit} className="interaction-form">
               <div className="mode-toggle" role="group" aria-label={strings.conversation}>
-                <button
-                  type="button"
-                  aria-pressed={mode === "ask"}
-                  className={mode === "ask" ? "mode-active" : ""}
-                  disabled={!me}
-                  title={!me ? strings.loginRequired : undefined}
-                  onClick={() => setMode("ask")}
-                >
-                  {strings.modeAsk}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={mode === "teach"}
-                  className={mode === "teach" ? "mode-active" : ""}
-                  disabled={!me || !me.is_email_verified}
-                  title={
-                    !me
-                      ? strings.loginRequired
-                      : !me.is_email_verified
-                        ? strings.teachRequiresVerified
-                        : undefined
-                  }
-                  onClick={() => setMode("teach")}
-                >
-                  {strings.modeTeach}
-                </button>
                 <label>
                   {strings.contentLanguage}
                   <select
@@ -797,9 +921,7 @@ export function App() {
                   </select>
                 </label>
               </div>
-              <p className="panel-hint">
-                {mode === "teach" ? strings.teachHint : strings.askTitle}
-              </p>
+              <p className="panel-hint">{strings.composerHint}</p>
               <p className="panel-hint">{strings.contentLanguageHint}</p>
               {!me && (
                 <AuthNotice
@@ -807,21 +929,6 @@ export function App() {
                   actions={[
                     { label: strings.login, onClick: () => navigate("/login") },
                     { label: strings.register, onClick: () => navigate("/register") },
-                  ]}
-                />
-              )}
-              {me && mode === "teach" && !me.is_email_verified && (
-                <AuthNotice
-                  message={strings.teachRequiresVerified}
-                  actions={[
-                    {
-                      label: strings.resendVerification,
-                      onClick: () => {
-                        void resendVerification(API_URL, me.email)
-                          .then(() => setResendNotice(true))
-                          .catch(() => {});
-                      },
-                    },
                   ]}
                 />
               )}
@@ -835,49 +942,22 @@ export function App() {
                   title={!me ? strings.loginRequired : undefined}
                   value={composerText}
                   onChange={(event) => setComposerText(event.target.value)}
-                  onFocus={() => {
-                    if (!busy) setAction("listening");
-                  }}
-                  onBlur={() =>
-                    setAction((current) => (current === "listening" ? "idle" : current))
-                  }
-                  placeholder={
-                    mode === "teach" ? strings.teachPlaceholder : strings.askPlaceholder
-                  }
-                  maxLength={mode === "teach" ? 1000 : 500}
+                  onFocus={() => dispatchDirector({ type: "focus" })}
+                  onBlur={() => dispatchDirector({ type: "blur" })}
+                  placeholder={strings.composerPlaceholder}
+                  maxLength={1000}
                   rows={1}
                 />
                 <button
                   type="submit"
                   className="composer-submit"
-                  aria-label={
-                    busy
-                      ? strings.sending
-                      : mode === "teach"
-                        ? strings.teachButton
-                        : strings.askButton
-                  }
-                  title={
-                    busy
-                      ? strings.sending
-                      : mode === "teach"
-                        ? strings.teachButton
-                        : strings.askButton
-                  }
-                  disabled={
-                    busy ||
-                    !composerText.trim() ||
-                    !me ||
-                    (mode === "teach" && !me.is_email_verified)
-                  }
+                  aria-label={busy ? strings.sending : strings.sendButton}
+                  title={busy ? strings.sending : strings.sendButton}
+                  disabled={busy || !composerText.trim() || !me}
                 >
                   <span aria-hidden="true">➤</span>
                   <span className="sr-only">
-                    {busy
-                      ? strings.sending
-                      : mode === "teach"
-                        ? strings.teachButton
-                        : strings.askButton}
+                    {busy ? strings.sending : strings.sendButton}
                   </span>
                 </button>
               </div>
@@ -905,18 +985,6 @@ export function App() {
               ))}
             </ul>
           </details>
-
-          {me && (
-            <section className="panel" aria-label={strings.account}>
-              <h2>{strings.account}</h2>
-              <p>
-                {me.email} ·{" "}
-                {me.is_email_verified ? strings.profileVerified : strings.profileNotVerified}
-              </p>
-              <h3>{strings.changePasswordTitle}</h3>
-              <ChangePasswordForm apiUrl={API_URL} strings={strings} />
-            </section>
-          )}
 
           <footer className="app-footer">
             <details className="how-it-works">

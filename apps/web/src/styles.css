@@ -417,6 +417,13 @@ body {
 .pet-stage[data-action="confused"] .fx-halo { background: radial-gradient(circle at 50% 44%, rgb(160 150 255 / 0.3), rgb(126 224 255 / 0.1) 44%, transparent 70%); }
 .pet-stage[data-action="error"] .fx-rain { opacity: 0.5; animation: rain 0.9s linear infinite; }
 .pet-stage[data-action="error"] .fx-halo { opacity: 0.35; filter: grayscale(0.7) blur(6px); }
+.pet-stage[data-action="sleep"] .fx-halo { opacity: 0.28; animation: none; background: radial-gradient(circle at 50% 44%, rgb(140 150 255 / 0.24), rgb(70 80 160 / 0.1) 46%, transparent 70%); }
+.pet-stage[data-action="sleep"] .pet-body { filter: brightness(0.8) saturate(0.65); transform: scale(0.96) rotate(-2deg); animation: none; }
+.pet-stage[data-action="play"] .fx-halo { animation: halo-pulse 0.9s ease-in-out infinite; background: radial-gradient(circle at 50% 44%, rgb(255 225 160 / 0.5), rgb(255 150 190 / 0.16) 46%, transparent 70%); }
+.pet-stage[data-action="play"] .pet-body { animation-duration: 0.8s; }
+.pet-stage[data-action="eat"] .fx-halo { animation: halo-pulse 1.4s ease-in-out infinite; background: radial-gradient(circle at 50% 44%, rgb(255 220 150 / 0.42), rgb(255 180 100 / 0.14) 46%, transparent 70%); }
+.pet-stage[data-action="affection"] .fx-halo { animation: halo-pulse 1.8s ease-in-out infinite; background: radial-gradient(circle at 50% 44%, rgb(255 205 220 / 0.45), rgb(220 150 255 / 0.14) 46%, transparent 70%); }
+.pet-stage[data-action="affection"] .pet-body { animation-duration: 1.2s; }
 
 @keyframes halo-pulse {
   0%, 100% { transform: scale(1); opacity: 0.75; }
@@ -506,6 +513,7 @@ body {
   position: relative;
   display: grid;
   place-items: center;
+  align-content: center;
   min-height: 34rem;
   isolation: isolate;
 }
@@ -543,23 +551,56 @@ body {
   pointer-events: none;
 }
 
-.pet-canvas-wrap {
+/* Caja única de escena: póster, canvas 3D y brillo de carga se apilan en la
+   misma celda con el mismo tamaño, de modo que el relevo es un fundido. */
+.pet-frame {
   position: relative;
   z-index: 1;
   width: min(37rem, 100%);
-  height: auto;
   aspect-ratio: 37 / 32;
-  animation: pet-arrive 1.1s var(--ease-out) both 0.2s;
+}
+
+.pet-frame > .pet-body,
+.pet-frame > .pet-canvas-wrap,
+.pet-frame > .pet-loading {
+  position: absolute;
+  inset: 0;
+}
+
+.pet-canvas-wrap {
+  position: relative;
+  z-index: 1;
+  opacity: 0;
+  transform: translateY(0.4rem) scale(0.97);
+  transition: opacity 0.65s ease, transform 0.65s var(--ease-out);
+  will-change: opacity, transform;
+}
+.pet-canvas-wrap.is-ready {
+  opacity: 1;
+  transform: translateY(0) scale(1);
 }
 
 .pet-canvas-mount,
 .pet-canvas-mount canvas { width: 100%; height: 100%; }
 .pet-canvas-mount canvas { display: block; }
 
-.pet-note {
+/* Notas de estado: ocupan siempre el mismo hueco bajo la escena para que
+   aparecer o desaparecer no mueva a la mascota. */
+.pet-notes {
   position: relative;
-  z-index: 2;
-  margin: 0.4rem 0 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 2.1rem;
+  margin-top: 0.35rem;
+  pointer-events: none;
+}
+
+.pet-note {
+  margin: 0;
   padding: 0.4rem 0.85rem;
   border-radius: 999px;
   background: rgb(8 12 38 / 0.6);
@@ -569,19 +610,16 @@ body {
 }
 .pet-error-note { color: #ffb4ab; }
 
-/* Carga con espectáculo: Pip aparece iluminado tras un velo de luz. */
+/* Brillo de carga: única capa viva además del póster; el póster es la
+   mascota (una sola vez) y esta luz queda detrás. */
 .pet-loading {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
+  position: relative;
+  z-index: 0;
   display: grid;
   place-items: center;
-  align-content: center;
-  gap: 0.5rem;
-  animation: fade-out-soft 0.9s ease both 0.4s;
+  pointer-events: none;
 }
 .pet-loading-glow {
-  position: absolute;
   width: min(26rem, 76%);
   aspect-ratio: 1;
   border-radius: 50%;
@@ -589,27 +627,23 @@ body {
   filter: blur(14px);
   animation: halo-pulse 2.2s ease-in-out infinite;
 }
-.pet-loading-art {
-  position: relative;
-  width: min(21rem, 66%);
-  height: auto;
-  filter: drop-shadow(0 1.2rem 2rem rgb(0 0 0 / 0.45));
-  animation: poster-float 3.4s ease-in-out infinite;
-}
 
-/* Fallback 2D / vista provisional: póster transparente de Pip. */
+/* Póster único de Pip (carga y respaldo 2D). Mismo encuadre proyectado que
+   el modelo 3D (95 % de alto, centro ~4 % por debajo del centro de la caja)
+   para que el fundido no revele un salto de tamaño ni de posición. */
 .pet-body {
   position: relative;
   z-index: 1;
-  width: min(20rem, 78%);
-  aspect-ratio: 1;
-  background: url("/pet/pip-poster.png") center / contain no-repeat;
+  background: url("/pet/pip-poster.png") 50% 130% / auto 95% no-repeat;
   filter: drop-shadow(0 1.2rem 2rem rgb(0 0 0 / 0.45));
-  transition: transform 0.35s var(--ease-out), filter 0.35s ease;
+  opacity: 1;
+  pointer-events: none;
+  transition: opacity 0.65s ease, transform 0.35s var(--ease-out), filter 0.35s ease;
   animation: poster-float 4s ease-in-out infinite;
+  will-change: opacity;
 }
+.pet-body.is-leaving { opacity: 0; }
 .pet-body > * { display: none; }
-.pet-body.is-hidden { display: none; }
 
 .pet-stage[data-action="happy"] .pet-body,
 .pet-stage[data-action="learn"] .pet-body { animation-duration: 1.1s; }
@@ -620,14 +654,6 @@ body {
 @keyframes poster-float {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-0.6rem); }
-}
-@keyframes fade-out-soft {
-  from { opacity: 1; }
-  to { opacity: 0.98; }
-}
-@keyframes pet-arrive {
-  from { opacity: 0; transform: translateY(1.2rem) scale(0.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 /* ============================================================
@@ -773,13 +799,15 @@ body {
    PANELES GLASS
    ============================================================ */
 .panel {
-  background: var(--glass);
-  border: 1px solid var(--glass-edge);
+  /* Cristal oscuro: el globo y las nubes del fondo son muy luminosos al
+     hacer scroll y el texto necesita contraste estable. */
+  background: linear-gradient(165deg, rgb(11 15 46 / 0.95), rgb(7 10 32 / 0.93));
+  border: 1px solid rgb(255 255 255 / 0.16);
   border-radius: var(--radius-lg);
   padding: 1.2rem 1.4rem;
-  box-shadow: var(--glass-shadow), inset 0 1px 0 rgb(255 255 255 / 0.26);
-  backdrop-filter: blur(16px) saturate(1.25);
-  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  box-shadow: 0 1.2rem 3rem rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.14);
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
   text-align: start;
   color: var(--ink);
   animation: rise-in 0.8s var(--ease-out) both 0.35s;
@@ -795,7 +823,7 @@ body {
   list-style-position: inside;
 }
 .panel-summary::marker { color: var(--ice); }
-.panel-hint { color: var(--ink-faint); font-size: 0.88rem; margin: 0; }
+.panel-hint { color: var(--ink-dim); font-size: 0.88rem; margin: 0; }
 .status-error { color: #ffb4ab; font-weight: 700; }
 
 .status-list {
@@ -803,6 +831,126 @@ body {
   padding: 0; margin: 0;
   display: flex; flex-wrap: wrap; gap: 0.4rem 1.25rem;
   color: var(--ink-dim); font-size: 0.86rem;
+}
+
+/* ============================================================
+   PÁGINA DE CUENTA (/account)
+   ============================================================ */
+.account-page {
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+  max-width: 62rem;
+  margin-inline: auto;
+  animation: rise-in 0.7s var(--ease-out) both;
+}
+.account-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.1rem;
+}
+.account-page-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+}
+.account-back {
+  justify-self: start;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  background: rgb(8 12 38 / 0.5);
+  color: var(--ink-dim);
+  cursor: pointer;
+  transition: transform 0.18s var(--ease-out), background 0.18s ease, color 0.18s ease;
+}
+.account-back:hover { color: var(--ink); background: rgb(255 255 255 / 0.14); transform: translateY(-1px); }
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+/* Tarjetas más opacas que el cristal general: el globo y las nubes del fondo
+   son muy luminosos al hacer scroll y el texto necesita contraste estable. */
+.account-page.panel,
+.account-card {
+  background: linear-gradient(165deg, rgb(11 15 46 / 0.95), rgb(5 7 26 / 0.93));
+  border-color: rgb(255 255 255 / 0.16);
+  box-shadow: 0 1.2rem 3rem rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.14);
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+}
+.account-card { display: grid; gap: 0.65rem; align-content: start; }
+.account-card > p { margin: 0; }
+.account-card .panel-hint { color: var(--ink-dim); }
+.account-email { font-weight: 700; overflow-wrap: anywhere; }
+.account-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.92rem;
+  color: var(--ink-dim);
+}
+.account-field select,
+.account-form input {
+  font: inherit;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid rgb(255 255 255 / 0.22);
+  border-radius: 0.85rem;
+  background: rgb(4 7 24 / 0.82);
+  color: var(--ink);
+}
+.account-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.2rem; }
+.account-card button,
+.account-form > button {
+  justify-self: start;
+  min-height: 2.6rem;
+  padding: 0.5rem 1.15rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.18s var(--ease-out), background 0.18s ease;
+}
+.account-card button:not(:disabled):hover,
+.account-form > button:not(:disabled):hover { background: rgb(255 255 255 / 0.2); transform: translateY(-1px); }
+.account-card button:disabled,
+.account-form > button:disabled { opacity: 0.42; cursor: default; }
+.account-form { display: grid; gap: 0.65rem; }
+.account-form label,
+.account-card .interaction-form label {
+  display: grid;
+  align-items: stretch;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  color: var(--ink-dim);
+}
+.account-form h3 { margin: 0; }
+.memory-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.memory-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: var(--radius-md);
+  background: rgb(4 7 24 / 0.6);
+}
+.danger-zone { border-color: rgb(255 138 128 / 0.45); }
+.danger-zone h3 { color: #ffc3bc; }
+.account-card .delete-account-form > button {
+  border: 0;
+  background: linear-gradient(180deg, #ff9d93, #e0564f);
+  color: #2b0b0a;
 }
 
 /* ============================================================
@@ -1051,7 +1199,7 @@ body {
   .pet-copy { padding-top: 0.8rem; }
   .pet-greeting-body { max-width: none; }
   .pet-scene { min-height: 26rem; }
-  .pet-canvas-wrap { width: min(36rem, 100%); height: auto; }
+  .pet-frame { width: min(36rem, 100%); }
   .world-earth-wrap { width: min(46rem, 92vw); top: 8vh; }
 }
 
@@ -1072,8 +1220,7 @@ body {
   .pet-greeting-body { font-size: 1rem; max-width: 21rem; margin-inline: auto; }
   .pet-id { margin-top: 0.7rem; }
   .pet-scene { min-height: 18rem; }
-  .pet-canvas-wrap { height: auto; width: min(23rem, 100%); }
-  .pet-loading-art { width: min(15rem, 62%); }
+  .pet-frame { width: min(23rem, 100%); }
   .creature-picker { border-radius: 1.4rem; }
   .creature-options { grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
   .creature-option { padding: 0.45rem 0.2rem; }
@@ -1096,9 +1243,9 @@ body {
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .world-nebula, .world-earth-wrap, .world-clouds, .world-shoot,
-  .star, .firefly, .logo-mark, .pet-body, .pet-loading-art, .pet-loading-glow,
+  .star, .firefly, .logo-mark, .pet-body, .pet-loading-glow,
   .scene-fx > span, .scene-fx .fx-burst i,
-  .pet-stage, .pet-copy, .pet-scene, .pet-canvas-wrap, .creature-picker, .panel, .app-header {
+  .pet-stage, .pet-copy, .pet-scene, .pet-frame, .pet-canvas-wrap, .creature-picker, .panel, .app-header {
     animation: none !important;
   }
   .fx-burst, .fx-rain { display: none; }
