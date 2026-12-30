@@ -1,7 +1,10 @@
 # Configuración preparada para producción en el VPS (Fase 7).
-# Uso futuro:  docker compose -f docker-compose.prod.yml up -d --build
-# Antes de levantar la API hay que aplicar las migraciones y la semilla:
+# Uso (con el producto terminado y la puerta pre-VPS cerrada):
+#   docker compose -f docker-compose.prod.yml up -d --build
+# Antes de levantar la API hay que aplicar migraciones, crear la tabla de caché
+# (throttles compartidos entre workers) y sembrar la mascota:
 #   docker compose -f docker-compose.prod.yml run --rm api python manage.py migrate
+#   docker compose -f docker-compose.prod.yml run --rm api python manage.py createcachetable
 #   docker compose -f docker-compose.prod.yml run --rm api python manage.py seed_pet
 services:
   db:
@@ -31,12 +34,48 @@ services:
       DJANGO_CSRF_TRUSTED_ORIGINS: https://${DOMAIN}
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-worlds_pet}
       WEB_ORIGIN: https://${DOMAIN}
+      FRONTEND_BASE_URL: https://${DOMAIN}
+      SECURE_SSL_REDIRECT: "true"
+      SECURE_HSTS_SECONDS: ${SECURE_HSTS_SECONDS:-3600}
+      SECURE_HSTS_INCLUDE_SUBDOMAINS: ${SECURE_HSTS_INCLUDE_SUBDOMAINS:-true}
+      SECURE_HSTS_PRELOAD: ${SECURE_HSTS_PRELOAD:-true}
+      SESSION_COOKIE_SECURE: "true"
+      CSRF_COOKIE_SECURE: "true"
+      # Caché de throttles compartida entre los 2 workers de Gunicorn:
+      # DatabaseCache por defecto fuera de DEBUG (requiere createcachetable).
+      # Email: SMTP es obligatorio con DEBUG=false (console está prohibido).
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-django.core.mail.backends.smtp.EmailBackend}
+      EMAIL_HOST: ${EMAIL_HOST:? define EMAIL_HOST}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-true}
+      EMAIL_USE_SSL: ${EMAIL_USE_SSL:-false}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:? define DEFAULT_FROM_EMAIL}
+      EMAIL_VERIFY_TTL_HOURS: ${EMAIL_VERIFY_TTL_HOURS:-24}
+      PASSWORD_RESET_TTL_HOURS: ${PASSWORD_RESET_TTL_HOURS:-1}
+      EMAIL_TOKEN_RESEND_COOLDOWN_SECONDS: ${EMAIL_TOKEN_RESEND_COOLDOWN_SECONDS:-60}
+      # IA: proveedor del cerebro (P-03 para público sigue siendo puerta pre-VPS).
       AI_PROVIDER: ${AI_PROVIDER:-mock}
       AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-20000}
+      AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-0}
+      AI_PRICE_INPUT_PER_1M: ${AI_PRICE_INPUT_PER_1M:-}
+      AI_PRICE_OUTPUT_PER_1M: ${AI_PRICE_OUTPUT_PER_1M:-}
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
-      OPENCODE_BASE_URL: ${OPENCODE_BASE_URL:-https://opencode.ai/inference/go}
+      OPENCODE_BASE_URL: ${OPENCODE_BASE_URL:-https://opencode.ai/inference/go/openai/v1}
       OPENCODE_MODEL_EXTRACTION: ${OPENCODE_MODEL_EXTRACTION:-}
       OPENCODE_MODEL_CONVERSATION: ${OPENCODE_MODEL_CONVERSATION:-}
+      OPENCODE_API_FORMAT: ${OPENCODE_API_FORMAT:-responses}
+      OPENCODE_SESSION_ID: ${OPENCODE_SESSION_ID:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_MODEL_EXTRACTION: ${AI_MODEL_EXTRACTION:-}
+      AI_MODEL_CONVERSATION: ${AI_MODEL_CONVERSATION:-}
+      # Límites de mensaje y confianza provisionales (P-07).
+      ASK_QUESTION_MAX_LENGTH: ${ASK_QUESTION_MAX_LENGTH:-500}
+      TEACH_TEXT_MAX_LENGTH: ${TEACH_TEXT_MAX_LENGTH:-1000}
+      TEACH_INITIAL_CONFIDENCE: ${TEACH_INITIAL_CONFIDENCE:-}
+      TEACH_MIN_CONFIDENCE_HINT: ${TEACH_MIN_CONFIDENCE_HINT:-}
     depends_on:
       db:
         condition: service_healthy
