@@ -1,17 +1,45 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { EXPRESSION_FOR_ACTION, type ClaudeCreature } from "./expressions.js";
+import {
+  REACTIONS,
+  REACTION_FOR_ACTION,
+  type ClaudeCreature,
+  type PersonalityBands,
+  type ReactionSpec,
+} from "./expressions.js";
+import {
+  BlinkTimer,
+  ambientGaze,
+  blendPose,
+  composeMorphWeights,
+  reactionEnvelope,
+  resolveGesture,
+  restrictToCapabilities,
+  smoothWeights,
+} from "./rig.js";
+import type { PostFxPipeline } from "./postfx.js";
 import type { PetAction } from "./PetViewport.js";
 
 interface PetCanvas3DProps {
   creature: ClaudeCreature;
   action: PetAction;
+  personality?: PersonalityBands;
   onReady?: () => void;
   onError?: () => void;
 }
 
 const TARGET_HEIGHT = 2.2;
+
+/** Post-proceso WebGL (bloom): apagado por defecto; `?fx=1` o VITE_PET_POSTFX=1. */
+function postFxRequested(): boolean {
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+  if (env?.VITE_PET_POSTFX === "1") return true;
+  return (
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("fx") === "1"
+  );
+}
 
 /** Halo radial suave para el orbe de Pip (textura procedural en canvas). */
 function makeOrbGlowTexture(): THREE.CanvasTexture {
@@ -36,21 +64,27 @@ function makeOrbGlowTexture(): THREE.CanvasTexture {
 /**
  * Canvas WebGL (Three.js vanilla) para una única criatura GLB.
  *
- * Los modelos de Claude no traen animaciones ni rig: solo morph targets
- * faciales/de cuerpo. La "vida" se compone de (a) interpolación de esos
- * morphs hacia la expresión del estado actual, (b) parpadeo temporizado
- * con el morph `blink` y (c) respiración/rebote muy sutiles de la raíz.
- * Nada de eso inventa huesos ni controles que el modelo no tenga.
+ * Los modelos no traen clips: la "vida" se compone por capas (ver rig.ts):
+ * (a) gesto sostenido del estado (`GESTURES`), (b) reacción transitoria al
+ * entrar (`REACTIONS`, p. ej. sorpresa al aprender), (c) parpadeo temporizado
+ * superpuesto sin duplicar párpado ya cerrado y (d) respiración/salto/
+ * inclinación de la raíz. Los morphs se limitan a los que la criatura declara
+ * (y el GLB contiene): sin rig facial, el gesto degrada a solo movimiento
+ * procedural. Nada de eso inventa huesos ni controles que el modelo no tenga.
  */
-export function PetCanvas3D({ creature, action, onReady, onError }: PetCanvas3DProps) {
+export function PetCanvas3D({ creature, action, personality, onReady, onError }: PetCanvas3DProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const actionRef = useRef(action);
+  const personalityRef = useRef(personality);
   const readyRef = useRef(onReady);
   const errorRef = useRef(onError);
 
   useEffect(() => {
     actionRef.current = action;
   }, [action]);
+  useEffect(() => {
+    personalityRef.current = personality;
+  }, [personality]);
   useEffect(() => {
     readyRef.current = onReady;
     errorRef.current = onError;
@@ -65,6 +99,7 @@ export function PetCanvas3D({ creature, action, onReady, onError }: PetCanvas3DP
     let resizeObserver: ResizeObserver | undefined;
     let renderer: THREE.WebGLRenderer | undefined;
     let pivot: THREE.Group | undefined;
+    let postFx: PostFxPipeline | undefined;
     const disposables: Array<{ dispose: () => void }> = [];
 
     const reducedMotion =
@@ -77,22 +112,60 @@ export function PetCanvas3D({ creature, action, onReady, onError }: PetCanvas3DP
       influences: number[];
       dictionary: Record<string, number>;
     }> = [];
+    const availableMorphs = new Set<string>();
+    const blinkTimer = new BlinkTimer();
 
     let actionSince = performance.now();
     let lastAction: PetAction = actionRef.current;
+    let reaction: ReactionSpec | undefined;
+    let reactionStart = actionSince;
+
+    // Rig de cámara cinematográfico: encuadre héroe en ligero contrapicado,
+    // con deriva orgánica y parallax de puntero (desactivables por reduced-motion).
+    let cameraBase = { x: 0, y: TARGET_HEIGHT * 0.54, z: 4, lookY: TARGET_HEIGHT * 0.52 };
+    let pointerTargetX = 0;
+    let pointerTargetY = 0;
+    let pointerX = 0;
+    let pointerY = 0;
+    const onPointerMove = (event: PointerEvent) => {
+      pointerTargetX = (event.clientX / Math.max(window.innerWidth, 1)) * 2 - 1;
+      pointerTargetY = (event.clientY / Math.max(window.innerHeight, 1)) * 2 - 1;
+    };
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
 
     const fitCamera = (camera: THREE.PerspectiveCamera, aspect: number) => {
       const vFov = THREE.MathUtils.degToRad(camera.fov);
       const hTan = Math.tan(vFov / 2) * aspect;
-      // La criatura debe ocupar ~92 % del alto del hueco (protagonista visual
-      // grande) y caber en ancho incluso en retrato estrecho; ligera
-      // inclinación descendente para que la sombra de contacto se lea.
-      const distForHeight = TARGET_HEIGHT / 2 / Math.tan(vFov / 2) / 0.92;
-      const distForWidth = 1.45 / 2 / hTan / 0.92;
+      // Pip ocupa ~88 % del alto (protagonista), con aire para la antena y
+      // la plataforma; cámara a media altura mirando ligeramente hacia arriba.
+      const distForHeight = TARGET_HEIGHT / 2 / Math.tan(vFov / 2) / 0.88;
+      const distForWidth = 1.45 / 2 / hTan / 0.88;
       const dist = Math.max(distForHeight, distForWidth);
-      camera.position.set(0, TARGET_HEIGHT * 0.66, dist);
-      camera.lookAt(0, TARGET_HEIGHT * 0.5, 0);
+      cameraBase = {
+        x: 0,
+        y: TARGET_HEIGHT * 0.54,
+        z: dist,
+        lookY: TARGET_HEIGHT * 0.52,
+      };
+      camera.position.set(cameraBase.x, cameraBase.y, cameraBase.z);
+      camera.lookAt(0, cameraBase.lookY, 0);
     };
+
+    interface OrbRig {
+      point: THREE.Vector3;
+      glowOuter: THREE.Sprite;
+      glowInner: THREE.Sprite;
+      light: THREE.PointLight;
+      material?: THREE.MeshPhysicalMaterial;
+      sparks: Array<{
+        sprite: THREE.Sprite;
+        angle: number;
+        radius: number;
+        speed: number;
+        phase: number;
+      }>;
+    }
+    let orbRig: OrbRig | undefined;
 
     const start = async () => {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -102,38 +175,42 @@ export function PetCanvas3D({ creature, action, onReady, onError }: PetCanvas3DP
       // Neutral conserva la saturación pastel de Pip (ACES la lavaba a gris
       // en las zonas iluminadas: cabeza, bufanda y orejas).
       renderer.toneMapping = THREE.NeutralToneMapping;
-      renderer.toneMappingExposure = 1.18;
+      renderer.toneMappingExposure = 1.12;
       renderer.domElement.setAttribute("aria-hidden", "true");
       mount.appendChild(renderer.domElement);
 
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
 
-      scene.add(new THREE.HemisphereLight(0xfff6ee, 0xf0e4f5, 0.82));
-      const key = new THREE.DirectionalLight(0xfff3e2, 1.62);
-      key.position.set(1.1, 4.4, 3.2);
+      // Rig de luces cinematográfico: ambiente frío bajo, key cálida frontal
+      // (lado del orbe), fill azul suave y dos rim lights (cálida + fría)
+      // para despegar el peluche del cielo nocturno.
+      scene.add(new THREE.HemisphereLight(0x8fa6ff, 0x2a1a4a, 0.62));
+      const key = new THREE.DirectionalLight(0xffe0bd, 2.15);
+      key.position.set(1.7, 4.8, 3.5);
       key.castShadow = true;
       key.shadow.mapSize.set(1024, 1024);
-      key.shadow.camera.left = -2;
-      key.shadow.camera.right = 2;
-      key.shadow.camera.top = 3;
+      key.shadow.camera.left = -2.2;
+      key.shadow.camera.right = 2.2;
+      key.shadow.camera.top = 3.2;
       key.shadow.camera.bottom = -1;
-      key.shadow.radius = 4;
+      key.shadow.radius = 5;
+      key.shadow.bias = -0.0005;
       scene.add(key);
-      const fill = new THREE.DirectionalLight(0xdfe9ff, 0.45);
-      fill.position.set(-3, 2, 2.5);
+      const fill = new THREE.DirectionalLight(0x7fa8ff, 0.52);
+      fill.position.set(-3.2, 2.4, 2.4);
       scene.add(fill);
-      // luz de borde cálida + fría para el peluche (rim light)
-      const rimWarm = new THREE.DirectionalLight(0xffd3a0, 0.85);
-      rimWarm.position.set(-1.6, 3.2, -2.8);
+      const rimWarm = new THREE.DirectionalLight(0xffc48a, 1.45);
+      rimWarm.position.set(2.1, 3.1, -3.0);
       scene.add(rimWarm);
-      const rimCool = new THREE.DirectionalLight(0xc6d6ff, 0.4);
-      rimCool.position.set(2.4, 2.4, -2.4);
+      const rimCool = new THREE.DirectionalLight(0x86b8ff, 0.82);
+      rimCool.position.set(-2.6, 2.6, -2.4);
       scene.add(rimCool);
 
+      // Sombra de contacto + charco cálido del orbe en el suelo.
       const ground = new THREE.Mesh(
-        new THREE.CircleGeometry(3, 32),
-        new THREE.ShadowMaterial({ opacity: 0.13 }),
+        new THREE.CircleGeometry(3.2, 40),
+        new THREE.ShadowMaterial({ color: 0x06031a, opacity: 0.3 }),
       );
       ground.rotation.x = -Math.PI / 2;
       ground.receiveShadow = true;
@@ -160,35 +237,73 @@ export function PetCanvas3D({ creature, action, onReady, onError }: PetCanvas3DP
       const inner = new THREE.Group();
       inner.add(model);
 
-      // Orbe de Pip: brillo dorado + halo cálido + luz puntual local.
+      // Orbe de Pip: faro cálido con halo multicapa, luz local y chispas
+      // orbitales que reaccionan al estado (escuchar/pensar/aprender).
       const orbMesh = model.getObjectByName("PipV4_Orb");
       if (orbMesh instanceof THREE.Mesh) {
         const orbMat = orbMesh.material as THREE.MeshPhysicalMaterial;
         if (orbMat.name === "PipV4_Mat_Orb") {
           orbMat.emissive.setRGB(1.0, 0.42, 0.06);
-          orbMat.emissiveIntensity = 1.3;
+          orbMat.emissiveIntensity = 1.45;
         }
         const orbPoint = new THREE.Box3()
           .setFromObject(orbMesh)
           .getCenter(new THREE.Vector3());
         const glowTex = makeOrbGlowTexture();
-        const sprite = new THREE.Sprite(
-          new THREE.SpriteMaterial({
+        disposables.push(glowTex);
+        const makeGlow = (scale: number, opacity: number, color: number) => {
+          const sprite = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: glowTex,
+              color,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+              transparent: true,
+              opacity,
+            }),
+          );
+          sprite.position.copy(orbPoint);
+          sprite.scale.setScalar(scale);
+          inner.add(sprite);
+          disposables.push(sprite.material);
+          return sprite;
+        };
+        const glowOuter = makeGlow(0.95, 0.55, 0xffb96b);
+        const glowInner = makeGlow(0.42, 0.85, 0xffe4b0);
+        const orbLight = new THREE.PointLight(0xffb35c, 5.0, 3.0, 2);
+        orbLight.position.copy(orbPoint);
+        inner.add(orbLight);
+        const sparks: OrbRig["sparks"] = [];
+        for (let i = 0; i < 7; i++) {
+          const mat = new THREE.SpriteMaterial({
             map: glowTex,
-            color: 0xffd49a,
+            color: i % 2 ? 0xfff1c9 : 0xffd08a,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             transparent: true,
-            opacity: 0.9,
-          }),
-        );
-        sprite.position.copy(orbPoint);
-        sprite.scale.setScalar(0.52);
-        inner.add(sprite);
-        disposables.push(glowTex, sprite.material);
-        const orbLight = new THREE.PointLight(0xffc27a, 4.5, 2.6, 2);
-        orbLight.position.copy(orbPoint);
-        inner.add(orbLight);
+            opacity: 0,
+          });
+          const sp = new THREE.Sprite(mat);
+          sp.position.copy(orbPoint);
+          sp.scale.setScalar(0.06 + (i % 3) * 0.022);
+          inner.add(sp);
+          disposables.push(mat);
+          sparks.push({
+            sprite: sp,
+            angle: (i / 7) * Math.PI * 2,
+            radius: 0.11 + (i % 4) * 0.035,
+            speed: 0.55 + (i % 3) * 0.35,
+            phase: i * 1.3,
+          });
+        }
+        orbRig = {
+          point: orbPoint.clone(),
+          glowOuter,
+          glowInner,
+          light: orbLight,
+          material: orbMat.name === "PipV4_Mat_Orb" ? orbMat : undefined,
+          sparks,
+        };
       }
 
       pivot = new THREE.Group();
@@ -197,12 +312,18 @@ export function PetCanvas3D({ creature, action, onReady, onError }: PetCanvas3DP
       pivot.scale.setScalar(scale);
       scene.add(pivot);
 
+      const declaredMorphs = new Set(creature.morphs);
       model.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.castShadow = true;
           const dict = obj.morphTargetDictionary;
           const influences = obj.morphTargetInfluences;
-          if (dict && influences) morphMeshes.push({ influences, dictionary: dict });
+          if (dict && influences) {
+            morphMeshes.push({ influences, dictionary: dict });
+            for (const name of Object.keys(dict)) {
+              if (declaredMorphs.has(name)) availableMorphs.add(name);
+            }
+          }
         }
       });
 
@@ -213,10 +334,29 @@ export function PetCanvas3D({ creature, action, onReady, onError }: PetCanvas3DP
         camera.aspect = w / h;
         fitCamera(camera, camera.aspect);
         camera.updateProjectionMatrix();
+        postFx?.setSize(w, h);
       };
       resize();
       resizeObserver = new ResizeObserver(resize);
       resizeObserver.observe(mount);
+
+      // Post-proceso WebGL opcional (bloom), cargado en diferido solo si se
+      // pide; si falla o no está activo se sigue usando renderer.render.
+      if (postFxRequested()) {
+        void import("./postfx.js")
+          .then((mod) => mod.createPostFx(renderer!, scene, camera))
+          .then((pipeline) => {
+            if (cancelled) {
+              pipeline.dispose();
+              return;
+            }
+            postFx = pipeline;
+            resize();
+          })
+          .catch(() => {
+            postFx = undefined;
+          });
+      }
 
       const startNow = performance.now();
       let lastNow = startNow;
@@ -231,62 +371,155 @@ export function PetCanvas3D({ creature, action, onReady, onError }: PetCanvas3DP
         const currentAction = actionRef.current;
         if (currentAction !== lastAction) {
           lastAction = currentAction;
-          actionSince = performance.now();
+          actionSince = now;
+          const reactionId = REACTION_FOR_ACTION[currentAction];
+          reaction = reactionId ? REACTIONS[reactionId] : undefined;
+          reactionStart = now;
         }
 
-        const target = EXPRESSION_FOR_ACTION[currentAction] ?? {};
-        const names = new Set([...Object.keys(weights), ...Object.keys(target)]);
-        const k = 1 - Math.exp(-dt * 7);
-        for (const name of names) {
-          const goal = target[name] ?? 0;
-          weights[name] = (weights[name] ?? 0) + (goal - (weights[name] ?? 0)) * k;
+        // Dirección de cámara: deriva lenta + parallax de puntero. Con
+        // reduced-motion queda fija en el encuadre héroe.
+        if (!reducedMotion) {
+          pointerX += (pointerTargetX - pointerX) * (1 - Math.exp(-dt * 2.5));
+          pointerY += (pointerTargetY - pointerY) * (1 - Math.exp(-dt * 2.5));
+          camera.position.x = cameraBase.x + Math.sin(t * 0.24) * 0.045 + pointerX * 0.07;
+          camera.position.y = cameraBase.y + Math.sin(t * 0.33 + 0.6) * 0.02 - pointerY * 0.03;
+          camera.lookAt(0, cameraBase.lookY, 0);
         }
 
-        const blink = blinkPulse(t);
+        // Fuego del orbe: pulso, intensidad y chispas orbitales según estado.
+        if (orbRig) {
+          const energy =
+            currentAction === "learn"
+              ? 1.7
+              : currentAction === "happy"
+                ? 1.35
+                : currentAction === "thinking"
+                  ? 1.3
+                  : currentAction === "listening"
+                    ? 1.2
+                    : currentAction === "error"
+                      ? 0.62
+                      : 1;
+          const speed =
+            currentAction === "thinking" ? 4.4 : currentAction === "learn" ? 5.4 : 2.1;
+          const pulse = reducedMotion ? 0.55 : 0.5 + 0.5 * Math.sin(t * speed);
+          const sinceAction = (now - actionSince) / 1000;
+          const burst = currentAction === "learn" ? Math.exp(-sinceAction * 1.3) : 0;
+          orbRig.glowOuter.scale.setScalar(0.9 * energy * (0.9 + pulse * 0.25) + burst * 0.6);
+          orbRig.glowOuter.material.opacity = Math.min(
+            0.88,
+            0.42 * energy + pulse * 0.18 + burst * 0.3,
+          );
+          orbRig.glowInner.scale.setScalar(0.42 * energy * (0.9 + pulse * 0.3) + burst * 0.25);
+          orbRig.glowInner.material.opacity = Math.min(1, 0.78 + pulse * 0.18);
+          orbRig.light.intensity = (4.6 + pulse * 1.8) * energy + burst * 6;
+          if (orbRig.material) {
+            orbRig.material.emissiveIntensity = 1.25 + pulse * 0.55 + burst * 1.2;
+          }
+          for (const spark of orbRig.sparks) {
+            const a =
+              spark.angle +
+              t * spark.speed * (currentAction === "thinking" ? 1.9 : 1) +
+              burst * 4;
+            const r =
+              spark.radius * (1 + burst * 2) * (0.8 + 0.25 * Math.sin(t * 1.3 + spark.phase));
+            spark.sprite.position.set(
+              orbRig.point.x + Math.cos(a) * r,
+              orbRig.point.y + Math.sin(a) * r * 0.8 + burst * 0.15,
+              orbRig.point.z + 0.04 + Math.sin(t * 2 + spark.phase) * 0.02,
+            );
+            const twinkle = Math.max(0, Math.sin(t * 1.7 + spark.phase)) ** 3;
+            spark.sprite.material.opacity = reducedMotion
+              ? 0
+              : (0.18 + twinkle * 0.55) * Math.min(1, energy * 0.8 + burst);
+          }
+        }
+
+        const gesture = resolveGesture(currentAction, {
+          personality: personalityRef.current,
+        });
+        let target: Record<string, number> = gesture.face;
+        let reactionAmount = 0;
+        if (reaction) {
+          const elapsed = now - reactionStart;
+          const reactionDuration = reaction.durationMs * gesture.reactionScale;
+          if (elapsed >= reactionDuration) {
+            reaction = undefined;
+          } else {
+            reactionAmount = reactionEnvelope(elapsed, reactionDuration);
+            target = blendPose(gesture.face, reaction.face, reactionAmount);
+          }
+        }
+        // Deriva ocular ambiental solo si el rig tiene mirada (gaze_*) y no
+        // hay movimiento reducido: en idle los ojos pasean despacio; en
+        // listening algo menos; en estados con mirada propia no se toca.
+        const hasGaze = availableMorphs.has("gaze_left") && availableMorphs.has("gaze_up");
+        const drift = !reducedMotion && hasGaze
+          ? currentAction === "idle"
+            ? 1
+            : currentAction === "listening"
+              ? 0.45
+              : 0
+          : 0;
+        if (drift > 0) target = ambientGaze(target, t, drift);
+        smoothWeights(weights, target, dt);
+
+        const blink = reducedMotion ? 0 : blinkTimer.pulse(t);
+        const pose = restrictToCapabilities(composeMorphWeights(weights, blink), availableMorphs);
 
         for (const { influences, dictionary } of morphMeshes) {
           for (const name of Object.keys(dictionary)) {
             const idx = dictionary[name];
-            influences[idx] =
-              name === "blink"
-                ? Math.max(weights[name] ?? 0, blink)
-                : weights[name] ?? 0;
+            influences[idx] = pose[name] ?? 0;
           }
         }
 
+        const k = 1 - Math.exp(-dt * 7);
+        // La inclinación es pose (expresión), no movimiento: se aplica también
+        // con prefers-reduced-motion. Solo la oscilación/salto se desactiva.
+        // En idle/listening se suma un balanceo de raíz muy leve para que la
+        // mascota nunca parezca una estatua.
+        const sway =
+          !reducedMotion && (currentAction === "idle" || currentAction === "listening")
+            ? Math.sin(t * 0.7) * 0.01
+            : 0;
+        const tiltGoal = (gesture.body.tilt ?? 0) + sway;
+        pivot.rotation.z += (tiltGoal - pivot.rotation.z) * k;
+        const base = TARGET_HEIGHT / Math.max(size.y, 0.001);
+        let scaleY = base;
+        let scaleXZ = base;
+        let hop = 0;
         if (!reducedMotion) {
           const breathe = Math.sin(t * 1.6);
-          const base = TARGET_HEIGHT / Math.max(size.y, 0.001);
-          pivot.scale.set(base * (1 - breathe * 0.004), base * (1 + breathe * 0.008), base * (1 - breathe * 0.004));
-          let hop = 0;
-          if (currentAction === "happy" || currentAction === "learn") {
-            const elapsed = (performance.now() - actionSince) / 1000;
-            hop = Math.exp(-elapsed * 0.9) * Math.abs(Math.sin(t * 5.5)) * 0.045;
+          scaleXZ = base * (1 - breathe * 0.009);
+          scaleY = base * (1 + breathe * 0.015);
+          const hopAmount = gesture.body.hop ?? 0;
+          if (hopAmount > 0) {
+            const elapsed = (now - actionSince) / 1000;
+            hop = Math.exp(-elapsed * 0.9) * Math.abs(Math.sin(t * 5.5)) * hopAmount;
           }
-          pivot.position.y = hop;
-          const tiltGoal = currentAction === "curious" ? -0.05 : 0;
-          pivot.rotation.z += (tiltGoal - pivot.rotation.z) * k;
+          if (reaction && reactionAmount > 0 && (reaction.body.hop ?? 0) > 0) {
+            const rElapsed = (now - reactionStart) / 1000;
+            hop = Math.max(
+              hop,
+              reactionAmount *
+                (reaction.body.hop ?? 0) *
+                gesture.reactionScale *
+                Math.abs(Math.sin(rElapsed * 18)),
+            );
+          }
         }
+        pivot.scale.set(scaleXZ, scaleY, scaleXZ);
+        pivot.position.y = hop;
 
-        renderer.render(scene, camera);
+        if (postFx) postFx.render();
+        else renderer.render(scene, camera);
         if (!announced) {
           announced = true;
           readyRef.current?.();
         }
       };
-
-      // Parpadeo: pulso breve de `blink` con intervalo variable entre pulsos.
-      let blinkPhaseStart = 1.6;
-      let blinkInterval = 3.2;
-      function blinkPulse(t: number): number {
-        if (reducedMotion) return 0;
-        if (t - blinkPhaseStart >= blinkInterval) {
-          blinkPhaseStart = t;
-          blinkInterval = 2.6 + Math.random() * 2.2;
-        }
-        const phase = (t - blinkPhaseStart) / 0.22;
-        return phase >= 0 && phase <= 1 ? Math.sin(phase * Math.PI) : 0;
-      }
 
       tick();
       disposables.push(
@@ -318,6 +551,8 @@ export function PetCanvas3D({ creature, action, onReady, onError }: PetCanvas3DP
       cancelled = true;
       cancelAnimationFrame(raf);
       resizeObserver?.disconnect();
+      window.removeEventListener("pointermove", onPointerMove);
+      postFx?.dispose();
       for (const d of disposables) d.dispose();
       renderer?.dispose();
       renderer?.domElement.remove();

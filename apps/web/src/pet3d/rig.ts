@@ -1,0 +1,241 @@
+/**
+ * Motor puro de pesos faciales (sin three.js ni DOM) para poder testearlo.
+ *
+ * Reglas de composición:
+ * 1. Los pesos base (pose del estado / reacción) se interpolaron de forma
+ *    exponencial con `smoothWeights`.
+ * 2. El parpadeo es una capa superpuesta: se atenúa según cuánto ojo ya está
+ *    cerrado (`half`, `sleepy`) o entrecerrado de alegría (`joy`), para no
+ *    sumar dos deformaciones de párpado a la vez.
+ * 3. Los morphs de apertura de boca se normalizan si su suma pasa de 1.
+ * 4. Todo peso queda acotado a [0, 1].
+ */
+
+import {
+  GESTURES,
+  type BodyGesture,
+  type PersonalityBands,
+  type TraitBand,
+} from "./expressions.js";
+import type { PetAction } from "./PetViewport.js";
+
+export type MorphWeights = Readonly<Record<string, number>>;
+
+const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
+const clampRange = (value: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, value));
+
+/** Contexto opcional para modular un gesto; ausente = neutro exacto. */
+export interface GestureContext {
+  personality?: PersonalityBands;
+  /** Escala explícita de intensidad (1 = neutro), acotada a [0.6, 1.25]. */
+  intensity?: number;
+}
+
+export interface ResolvedGesture {
+  face: Record<string, number>;
+  body: BodyGesture;
+  /** Escala de duración/amplitud de la reacción transitoria (1 = neutro). */
+  reactionScale: number;
+}
+
+const bandFactor = (band: TraitBand | undefined, low: number, high: number): number =>
+  band === "high" ? high : band === "low" ? low : 1;
+
+/**
+ * Firma preparada para el cerebro/personalidad: resuelve el gesto de un
+ * estado con intensidad y bandas de personalidad opcionales.
+ *
+ * Reglas (acotadas, nunca desbloquean gestos que el modelo no tenga):
+ * - Sin contexto (o bandas medium) devuelve la pose base con factores 1.
+ * - curiosidad alta/low: modula `curious`, `confused`, `thinking` y la escala
+ *   de la reacción `surprise`.
+ * - humor alto/low: modula `happy`/`learn` (cara y salto).
+ * - sociabilidad alta/low: modula `listening`.
+ * - `intensity` escala cara y cuerpo en todos los estados.
+ */
+/**
+ * Deriva ambiental de la mirada: en `idle`/`listening` los ojos pasean muy
+ * despacio (máx. ~4,5° horizontales y ~2,2° verticales con los morphs gaze_*
+ * de ±13°/±10°). `amount` 0..1; sin gaze en la criatura el resultado se
+ * filtra después por capacidades. Pura y determinista en `t`.
+ */
+export function ambientGaze(base: MorphWeights, t: number, amount: number): Record<string, number> {
+  const out: Record<string, number> = { ...base };
+  const a = clamp01(amount);
+  if (a === 0) return out;
+  // Amplitud mayor (máx. ~8° horiz. / ~3,5° vert. con morphs de ±13°/±10°)
+  // y forma con pausa en los extremos: pow(·, 0,7) se acelera al salir del
+  // centro y se detiene cerca del pico, como una mirada que se posa.
+  const dwell = (s: number): number => (s >= 0 ? Math.pow(s, 0.7) : -Math.pow(-s, 0.7));
+  const yaw = dwell(Math.sin(t * 0.42)) * 0.62 * a;
+  const pitch = dwell(Math.sin(t * 0.31 + 1.1)) * 0.35 * a;
+  if (yaw >= 0) out.gaze_left = clamp01((base.gaze_left ?? 0) + yaw);
+  else out.gaze_right = clamp01((base.gaze_right ?? 0) - yaw);
+  if (pitch >= 0) out.gaze_up = clamp01((base.gaze_up ?? 0) + pitch);
+  else out.gaze_down = clamp01((base.gaze_down ?? 0) - pitch);
+  return out;
+}
+
+export function resolveGesture(action: PetAction, context: GestureContext = {}): ResolvedGesture {
+  const base = GESTURES[action] ?? GESTURES.idle;
+  const p = context.personality ?? {};
+  const intensity = clampRange(context.intensity ?? 1, 0.6, 1.25);
+  let faceScale = intensity;
+  let bodyScale = intensity;
+
+  if (action === "curious" || action === "confused" || action === "thinking") {
+    const curiosity = bandFactor(p.curiosity, 0.85, 1.15);
+    faceScale *= curiosity;
+    if (action !== "thinking") bodyScale *= curiosity;
+  }
+  if (action === "happy" || action === "learn") {
+    const humor = bandFactor(p.humor, 0.9, 1.1);
+    faceScale *= humor;
+    bodyScale *= bandFactor(p.humor, 0.9, 1.15);
+  }
+  if (action === "listening") {
+    faceScale *= bandFactor(p.sociability, 0.9, 1.1);
+  }
+  const reactionScale = bandFactor(p.curiosity, 0.85, 1.15);
+
+  const face: Record<string, number> = {};
+  for (const [name, value] of Object.entries(base.face)) {
+    face[name] = clamp01(value * faceScale);
+  }
+  const body: BodyGesture = {};
+  if (base.body.tilt !== undefined) body.tilt = base.body.tilt * bodyScale;
+  if (base.body.hop !== undefined) body.hop = base.body.hop * bodyScale;
+  return { face, body, reactionScale };
+}
+
+/** Morphs que cierran el ojo y por tanto reducen la amplitud del parpadeo. */
+const EYE_OCCLUDERS = ["half", "sleepy", "joy"] as const;
+
+/** Morphs de apertura de boca que se normalizan en conjunto. */
+const MOUTH_OPENING = ["o", "open_happy", "tiny"] as const;
+
+/**
+ * Interpola `current` hacia `target` con factor `1 - e^(-rate·dt)` y pone a
+ * cero los pesos que ya no están en el objetivo. Muta `current`.
+ */
+export function smoothWeights(
+  current: Record<string, number>,
+  target: MorphWeights,
+  dt: number,
+  rate = 7,
+): void {
+  const k = 1 - Math.exp(-dt * rate);
+  const names = new Set([...Object.keys(current), ...Object.keys(target)]);
+  const safeK = clamp01(k);
+  for (const name of names) {
+    const goal = target[name] ?? 0;
+    current[name] = (current[name] ?? 0) + (goal - (current[name] ?? 0)) * safeK;
+  }
+}
+
+/**
+ * Mezcla dos poses: `base` al 100 % cuando `amount = 0`, `overlay` al 100 %
+ * cuando `amount = 1`. Las claves ausentes del overlay se desvanecen a cero
+ * (no se quedan pegadas del estado anterior). Todo acotado a [0, 1].
+ */
+export function blendPose(base: MorphWeights, overlay: MorphWeights, amount: number): Record<string, number> {
+  const a = clamp01(amount);
+  const names = new Set([...Object.keys(base), ...Object.keys(overlay)]);
+  const out: Record<string, number> = {};
+  for (const name of names) {
+    const from = base[name] ?? 0;
+    const to = overlay[name] ?? 0;
+    out[name] = clamp01(from + (to - from) * a);
+  }
+  return out;
+}
+
+/**
+ * Envolvente de una reacción transitoria: 0 antes/después y pico suave en la
+ * mitad de `durationMs`. Con duración no positiva devuelve 0.
+ */
+export function reactionEnvelope(elapsedMs: number, durationMs: number): number {
+  if (durationMs <= 0 || elapsedMs < 0 || elapsedMs > durationMs) return 0;
+  return Math.sin((elapsedMs / durationMs) * Math.PI);
+}
+
+/**
+ * Aplica la capa de parpadeo y las reglas de composición sobre la pose base.
+ * `blink` es el pulso 0..1 del temporizador (0 si no toca parpadear).
+ */
+export function composeMorphWeights(base: MorphWeights, blink: number): Record<string, number> {
+  let occluded = 0;
+  for (const name of EYE_OCCLUDERS) {
+    occluded = Math.max(occluded, clamp01(base[name] ?? 0));
+  }
+  const effectiveBlink = clamp01(blink) * (1 - occluded);
+
+  let mouthOpening = 0;
+  for (const name of MOUTH_OPENING) mouthOpening += clamp01(base[name] ?? 0);
+  const mouthScale = mouthOpening > 1 ? 1 / mouthOpening : 1;
+
+  const out: Record<string, number> = {};
+  for (const name of Object.keys(base)) {
+    const value = clamp01(base[name] ?? 0);
+    if (name === "blink") {
+      out[name] = Math.max(value, effectiveBlink);
+    } else if ((MOUTH_OPENING as readonly string[]).includes(name)) {
+      out[name] = clamp01(value * mouthScale);
+    } else {
+      out[name] = value;
+    }
+  }
+  out.blink = Math.max(out.blink ?? 0, effectiveBlink);
+  return out;
+}
+
+/**
+ * Reduce una pose a los morphs que la criatura declara (capacidad del GLB).
+ * Los pesos que el modelo no tiene no llegan a `morphTargetInfluences`.
+ */
+export function restrictToCapabilities(pose: MorphWeights, available: ReadonlySet<string>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [name, value] of Object.entries(pose)) {
+    if (available.has(name)) out[name] = value;
+  }
+  return out;
+}
+
+/**
+ * Temporizador de parpadeo: pulsos de ~0,22 s cada 2,6–4,8 s. La primera
+ * pausa es fija (1,6 s) y el intervalo se sortea tras cada pulso. Inyectar
+ * `rng` lo hace determinista en tests.
+ */
+export class BlinkTimer {
+  private phaseStart = 1.6;
+  private interval = 3.2;
+  // El primer pulso ya está programado desde el arranque (1,6 s).
+  private inPulse = true;
+  private doubleAt: number | null = null;
+
+  constructor(
+    private readonly rng: () => number = Math.random,
+    private readonly duration = 0.22,
+  ) {}
+
+  pulse(t: number): number {
+    // Segundo parpadeo tras una pausa corta (25 % de las veces).
+    if (this.doubleAt !== null && t >= this.doubleAt) {
+      this.phaseStart = this.doubleAt;
+      this.doubleAt = null;
+      this.inPulse = true;
+    }
+    if (t - this.phaseStart >= this.interval) {
+      this.phaseStart = t;
+      this.interval = 2.6 + this.rng() * 2.2;
+      this.inPulse = true;
+    }
+    const phase = (t - this.phaseStart) / this.duration;
+    if (phase > 1 && this.inPulse) {
+      this.inPulse = false;
+      if (this.rng() > 0.75) this.doubleAt = t + 0.35;
+    }
+    return phase >= 0 && phase <= 1 ? Math.sin(phase * Math.PI) : 0;
+  }
+}

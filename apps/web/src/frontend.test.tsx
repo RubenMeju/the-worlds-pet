@@ -46,6 +46,7 @@ describe("frontend (Fase 1 reconstruida)", () => {
   });
 });
 
+import { AuthNotice } from "./components/AuthNotice.js";
 import { ChatTranscript } from "./components/ChatTranscript.js";
 
 describe("ChatTranscript (Sprint 7)", () => {
@@ -79,6 +80,65 @@ describe("ChatTranscript (Sprint 7)", () => {
     expect(html).not.toContain("msg-user");
   });
 
+  it("PetViewport incluye el selector temporal de gesto forzado", () => {
+    const html = renderToStaticMarkup(
+      <PetViewport
+        name="Mascota"
+        mood="tranquila"
+        energy={100}
+        action="idle"
+        placeholderNote="nota"
+        testGestureLabel="Probar gesto"
+        gestureAutoLabel="Automático"
+        gestureLabels={{ confused: "Confuso" }}
+      />,
+    );
+    expect(html).toContain("Probar gesto");
+    expect(html).toContain("Automático");
+    expect(html).toContain('value="confused"');
+    expect(html).toContain("Confuso");
+  });
+
+  it("PetViewport muestra saludo, selector de mascota con avatares y toggle 3D/2D", () => {
+    const html = renderToStaticMarkup(
+      <PetViewport
+        name="Mascota"
+        mood="tranquila"
+        energy={100}
+        action="idle"
+        placeholderNote="nota"
+        greetingTitle="¡Hola!"
+        greetingBody="Soy Mascota y juntos vamos a descubrir un mundo increíble."
+        choosePetLabel="Elige tu mascota"
+        view3dLabel="Vista 3D"
+        view2dLabel="Vista 2D"
+      />,
+    );
+    expect(html).toContain("¡Hola!");
+    expect(html).toContain("descubrir un mundo increíble");
+    expect(html).toContain("Elige tu mascota");
+    for (const file of ["pip-v4.png", "nimbo.png", "lumi.png", "mo.png"]) {
+      expect(html).toContain(`/pet/avatars/${file}`);
+    }
+    expect(html).toContain("Vista 3D");
+    expect(html).toContain("Vista 2D");
+    expect(html).toContain("creature-picker");
+  });
+
+  it("PetViewport acepta el estado confused (duda, distinto de error técnico)", () => {
+    const html = renderToStaticMarkup(
+      <PetViewport
+        name="Mascota"
+        mood="tranquila"
+        energy={100}
+        action="confused"
+        placeholderNote="nota"
+      />,
+    );
+    expect(html).toContain('data-action="confused"');
+    expect(html).not.toContain('data-action="error"');
+  });
+
   it("PetViewport acepta el estado listening (interacción real de enfoque)", () => {
     const html = renderToStaticMarkup(
       <PetViewport
@@ -95,7 +155,7 @@ describe("ChatTranscript (Sprint 7)", () => {
 
   it("prueba 3D temporal: Pip V4 por defecto, selector conservado y expresiones por acción", () => {
     expect(DEFAULT_CLAUDE_CREATURE_ID).toBe("pip-v4");
-    expect(creatureById(DEFAULT_CLAUDE_CREATURE_ID).url).toContain("pip-baby-v4.glb");
+    expect(creatureById(DEFAULT_CLAUDE_CREATURE_ID).url).toContain("pip-baby-v4-rig.glb");
     expect(CLAUDE_CREATURES.map((c) => c.id)).toEqual([
       "pip-v4",
       "pip-v3",
@@ -127,7 +187,9 @@ import { App } from "./App.js";
 import {
   LoginForm,
   RegisterForm,
+  ResetConfirmPage,
   VerifyEmailPage,
+  resolveRouteToken,
   takeTokenFromUrl,
 } from "./auth/AuthPages.js";
 
@@ -256,6 +318,44 @@ describe("auth Sprint 4: pantallas, token y cliente", () => {
     expect(takeTokenFromUrl(new URL("http://x.test/login")).token).toBeNull();
   });
 
+  it("resolveRouteToken conserva el token ante el doble efecto de StrictMode", () => {
+    // 1ª pasada (dev): lee el token de la URL y la limpia.
+    const first = takeTokenFromUrl(new URL("http://x.test/verify-email?token=abc123"));
+    let stored = resolveRouteToken(null, first.token);
+    expect(stored).toBe("abc123");
+    // 2ª pasada (remontaje StrictMode): la URL ya está limpia (token null);
+    // el token guardado no debe perderse.
+    const second = takeTokenFromUrl(new URL(first.cleanUrl));
+    stored = resolveRouteToken(stored, second.token);
+    expect(stored).toBe("abc123");
+    // Sin token en URL ni guardado, sigue null; un token nuevo en URL manda.
+    expect(resolveRouteToken(null, null)).toBeNull();
+    expect(resolveRouteToken("viejo", "nuevo")).toBe("nuevo");
+  });
+
+  it("sin token, verificar y reset avisan del enlace incompleto en vez de callar", () => {
+    const verifyHtml = renderToStaticMarkup(
+      <VerifyEmailPage
+        apiUrl=""
+        strings={locales.es}
+        token={null}
+        onNavigate={() => {}}
+      />,
+    );
+    expect(verifyHtml).toContain(locales.es.tokenMissing);
+    expect(verifyHtml).toContain("disabled");
+
+    const resetHtml = renderToStaticMarkup(
+      <ResetConfirmPage
+        apiUrl=""
+        strings={locales.es}
+        token={null}
+        onNavigate={() => {}}
+      />,
+    );
+    expect(resetHtml).toContain(locales.es.tokenMissing);
+  });
+
   it("la página de verificación no muestra el token ni lo consume al renderizar", () => {
     const html = renderToStaticMarkup(
       <VerifyEmailPage
@@ -302,6 +402,24 @@ describe("auth Sprint 4: pantallas, token y cliente", () => {
     expect(html).toMatch(/Screen language|Idioma de la pantalla/);
     expect(html).toMatch(/Log in|Iniciar sesión/);
     expect(html).toMatch(/Create account|Crear cuenta/);
+  });
+
+  it("sin sesión, el aviso del composer es accionable (mensaje + botones, no solo texto)", () => {
+    const html = renderToStaticMarkup(
+      <AuthNotice
+        message={locales.es.loginRequired}
+        actions={[
+          { label: locales.es.login, onClick: () => {} },
+          { label: locales.es.register, onClick: () => {} },
+        ]}
+      />,
+    );
+    expect(html).toContain("auth-notice");
+    expect(html).toContain('class="auth-notice-text"');
+    expect(html).toContain(locales.es.loginRequired);
+    expect(html).toContain("auth-notice-actions");
+    expect(html).toContain(locales.es.login);
+    expect(html).toContain(locales.es.register);
   });
 
   it("registerAccount pide CSRF y envía credenciales + cabecera", async () => {

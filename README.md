@@ -279,8 +279,10 @@ Notes:
   provider (`opencode-go` / `openai-compatible`) is implemented for **local
   experimentation only**; OpenCode Go is not authorised for public production
   until P-03 is resolved (see `docs/provider-verification.md`).
-- The frontend talks to the API at `VITE_API_URL` (defaults to
-  `http://127.0.0.1:8001` in development).
+- The frontend talks to the API same-origin by default (`VITE_API_URL` empty):
+  in development Vite proxies `/api` and `/health` to `VITE_PROXY_TARGET`
+  (`http://127.0.0.1:8001`), so session/CSRF cookies (`SameSite=Lax`) work
+  from `http://localhost:5173`. See `docs/architecture/web-visual.md`.
 
 | Command | What it does |
 |---|---|

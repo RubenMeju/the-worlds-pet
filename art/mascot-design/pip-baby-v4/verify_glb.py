@@ -1,16 +1,50 @@
 #!/usr/bin/env python3
-"""Verifica la validez básica del GLB de Pip V4 (sin dependencias externas)."""
+"""Verifica la validez básica del GLB de Pip V4 / su rig facial (sin dependencias externas).
 
+Uso:
+    python3 verify_glb.py [ruta.glb] [--require blink,half,...]
+
+Si el nombre del archivo contiene "rig" se exige por defecto el juego de
+morphs canónicos del rig de Pip V4. `--require` permite exigir otro conjunto.
+"""
+
+import argparse
 import json
 import os
 import struct
 import sys
 
-path = (
-    sys.argv[1]
-    if len(sys.argv) > 1
-    else os.path.join(os.path.dirname(os.path.abspath(__file__)), "pip_baby_v4.glb")
+RIG_REQUIRED_MORPHS = (
+    "blink",
+    "half",
+    "sleepy",
+    "sad",
+    "lid_raise",
+    "brow_up",
+    "brow_inner_up",
+    "brow_down",
+    "smile",
+    "open_happy",
+    "o",
+    "frown",
+    "wavy",
+    "tiny",
+    "gaze_left",
+    "gaze_right",
+    "gaze_up",
+    "gaze_down",
 )
+
+parser = argparse.ArgumentParser()
+parser.add_argument(
+    "path",
+    nargs="?",
+    default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "pip_baby_v4.glb"),
+)
+parser.add_argument("--require", default="", help="lista separada por comas")
+args = parser.parse_args()
+path = args.path
+
 data = open(path, "rb").read()
 magic, ver, length = struct.unpack("<4sII", data[:12])
 assert magic == b"glTF" and ver == 2 and length == len(data), "cabecera GLB inválida"
@@ -31,6 +65,21 @@ for m in meshes:
         attrs.update(pr["attributes"].keys())
         if "indices" in pr:
             tris += j["accessors"][pr["indices"]]["count"] // 3
+
+morphs = set()
+morph_meshes = []
+for m in meshes:
+    target_names = m.get("extras", {}).get("targetNames", [])
+    has_targets = any(pr.get("targets") for pr in m["primitives"])
+    if target_names and has_targets:
+        morph_meshes.append(m.get("name", ""))
+        morphs.update(target_names)
+
+required = [n.strip() for n in args.require.split(",") if n.strip()]
+if not required and "rig" in os.path.basename(path).lower():
+    required = list(RIG_REQUIRED_MORPHS)
+missing_required = sorted(set(required) - morphs)
+
 names = [n.get("name", "") for n in nodes]
 summary = {
     "file": path,
@@ -53,9 +102,11 @@ summary = {
         for m in j.get("materials", [])
         if "baseColorTexture" in m.get("pbrMetallicRoughness", {})
     ],
+    "morphs": sorted(morphs),
+    "morph_meshes": len(morph_meshes),
+    "missing_required_morphs": missing_required,
 }
 # comprobar que las imágenes JPEG no llevan perfil ICC (Chromium rechaza el de OIIO)
-blen = len(chunks[1][1])
 bin_data = chunks[1][1]
 icc_ok = True
 for im in j.get("images", []):
@@ -72,6 +123,7 @@ summary["valid"] = (
     and not summary["has_camera_node"]
     and not summary["has_lights"]
     and icc_ok
+    and not missing_required
 )
 print(json.dumps(summary, indent=2, ensure_ascii=False))
 sys.exit(0 if summary["valid"] else 1)

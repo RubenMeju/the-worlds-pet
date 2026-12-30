@@ -25,6 +25,19 @@ export function takeTokenFromUrl(url: URL): { token: string | null; cleanUrl: st
   return { token, cleanUrl: url.toString() };
 }
 
+/**
+ * Token de ruta idempotente: un token ya capturado nunca se sobrescribe
+ * con `null`. Esto protege el doble montaje de efectos de StrictMode en
+ * desarrollo (la primera pasada limpia el token de la URL; la segunda lo
+ * leería ausente y perdería el token), y el uso compartido verify/reset.
+ */
+export function resolveRouteToken(
+  stored: string | null,
+  urlToken: string | null,
+): string | null {
+  return urlToken ?? stored;
+}
+
 function localizedError(strings: LocaleStrings, error: unknown, fallback = strings.authGenericError): string {
   if (error instanceof ApiRequestError) {
     if (error.status === 429) return strings.tooManyAttempts;
@@ -172,6 +185,11 @@ export function VerifyEmailPage({ apiUrl, strings, token, onNavigate }: PageProp
       ) : (
         <>
           <p>{strings.verifyEmailBody}</p>
+          {!token && (
+            <p className="panel-hint" role="status">
+              {strings.tokenMissing}
+            </p>
+          )}
           {error && <p className="status-error" role="alert">{error}</p>}
           <button type="button" disabled={!token || busy} onClick={() => void confirm()}>
             {strings.verifyEmailButton}
@@ -262,6 +280,11 @@ export function ResetConfirmPage({ apiUrl, strings, token, onNavigate }: PagePro
         </>
       ) : (
         <form className="interaction-form" onSubmit={submit}>
+          {!token && (
+            <p className="panel-hint" role="status">
+              {strings.tokenMissing}
+            </p>
+          )}
           <p className="panel-hint">{strings.passwordPolicyHint}</p>
           <label>
             {strings.newPasswordLabel}

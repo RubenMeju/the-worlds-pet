@@ -33,8 +33,12 @@ import {
   ResetConfirmPage,
   ResetRequestForm,
   VerifyEmailPage,
+  resolveRouteToken,
   takeTokenFromUrl,
 } from "./auth/AuthPages.js";
+import { AuthNotice } from "./components/AuthNotice.js";
+import { Logo } from "./components/Logo.js";
+import { NightSky } from "./components/NightSky.js";
 import { ChatTranscript, type ChatMessage } from "./components/ChatTranscript.js";
 import {
   detectBrowserLanguages,
@@ -52,8 +56,11 @@ import {
   type UiLocale,
 } from "./i18n/locales.js";
 import { PetViewport, type PetAction } from "./pet3d/PetViewport.js";
+import { actionForOutcome, personalityBands } from "./pet3d/expressions.js";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8001";
+// Vacío por defecto = mismo origen (proxy de Vite en dev, reverse proxy en
+// prod). Solo se rellena si el frontend se despliega separado de la API.
+const API_URL = import.meta.env.VITE_API_URL ?? "";
 
 const TRAIT_KEYS = [
   "curiosity",
@@ -204,7 +211,9 @@ export function App() {
     if (route !== "verify" && route !== "reset-confirm") return;
     if (typeof window === "undefined") return;
     const { token, cleanUrl } = takeTokenFromUrl(new URL(window.location.href));
-    setRouteToken(token);
+    // Idempotente ante StrictMode (doble efecto en dev): la primera pasada
+    // limpia el token de la URL; la segunda no debe borrar el guardado.
+    setRouteToken((stored) => resolveRouteToken(stored, token));
     if (cleanUrl !== window.location.href) {
       window.history.replaceState({}, "", cleanUrl);
     }
@@ -480,16 +489,7 @@ export function App() {
       setConversationTitleFromResult(result.conversation);
       setPendingAttempt(null);
       setSendFailed(false);
-      setAction(
-        result.assistant_message.outcome === "accepted"
-          ? "learn"
-          : result.assistant_message.outcome === "known" ||
-              result.assistant_message.outcome === "duplicate"
-            ? "happy"
-            : result.assistant_message.outcome === "rejected"
-              ? "idle"
-              : "curious",
-      );
+      setAction(actionForOutcome(result.assistant_message.outcome));
     } catch (error) {
       setSendFailed(true);
       setAction("error");
@@ -544,9 +544,15 @@ export function App() {
 
   return (
     <main className="app">
+      <NightSky />
       <header className="app-header">
-        <h1>{strings.title}</h1>
-        <p>{strings.subtitle}</p>
+        <div className="brand">
+          <Logo />
+          <div className="brand-text">
+            <h1>{strings.title}</h1>
+            <p>{strings.subtitle}</p>
+          </div>
+        </div>
 
         <div className="account-bar">
           <label>
@@ -585,26 +591,10 @@ export function App() {
           )}
         </div>
 
-        {failed ? (
+        {failed && (
           <p className="status status-error" role="alert">
             {strings.error}
           </p>
-        ) : (
-          <ul className="status-list">
-            <li>
-              {strings.backend}:{" "}
-              <strong>{health ? strings.ok : strings.loading}</strong>
-            </li>
-            <li>
-              {strings.database}:{" "}
-              <strong>
-                {health ? (health.database === "ok" ? strings.ok : strings.errorShort) : "…"}
-              </strong>
-            </li>
-            <li>
-              {strings.aiProvider}: <strong>{health?.ai_provider ?? "…"}</strong>
-            </li>
-          </ul>
         )}
       </header>
 
@@ -659,22 +649,36 @@ export function App() {
               {resendNotice && <p>{strings.resendSent}</p>}
             </section>
           )}
-          <p className="shared-pet">
-            <strong>{strings.sharedPet}</strong>
-            <span>{strings.sharedPetHint}</span>
-          </p>
-
           <PetViewport
             name={pet.name}
             mood={moodLabel}
             energy={pet.energy}
             action={action}
+            personality={personalityBands(pet.personality)}
             placeholderNote={strings.placeholderNote}
             pet3dLoading={strings.pet3dLoading}
             pet3dError={strings.pet3dError}
             petCreatureLabel={strings.petCreatureLabel}
             petView2d={strings.petView2d}
             petView3d={strings.petView3d}
+            greetingTitle={strings.petGreetingTitle}
+            greetingBody={strings.petGreetingBody.replace("{name}", pet.name)}
+            choosePetLabel={strings.choosePet}
+            view3dLabel={strings.view3d}
+            view2dLabel={strings.view2d}
+            evalLabel={strings.evalLabel}
+            testGestureLabel={strings.testGestureLabel}
+            gestureAutoLabel={strings.gestureAuto}
+            gestureLabels={{
+              idle: strings.gestureIdle,
+              listening: strings.gestureListening,
+              thinking: strings.gestureThinking,
+              happy: strings.gestureHappy,
+              learn: strings.gestureLearn,
+              curious: strings.gestureCurious,
+              confused: strings.gestureConfused,
+              error: strings.gestureError,
+            }}
           />
 
           {me && (
@@ -753,6 +757,7 @@ export function App() {
                   aria-pressed={mode === "ask"}
                   className={mode === "ask" ? "mode-active" : ""}
                   disabled={!me}
+                  title={!me ? strings.loginRequired : undefined}
                   onClick={() => setMode("ask")}
                 >
                   {strings.modeAsk}
@@ -762,6 +767,13 @@ export function App() {
                   aria-pressed={mode === "teach"}
                   className={mode === "teach" ? "mode-active" : ""}
                   disabled={!me || !me.is_email_verified}
+                  title={
+                    !me
+                      ? strings.loginRequired
+                      : !me.is_email_verified
+                        ? strings.teachRequiresVerified
+                        : undefined
+                  }
                   onClick={() => setMode("teach")}
                 >
                   {strings.modeTeach}
@@ -789,42 +801,86 @@ export function App() {
                 {mode === "teach" ? strings.teachHint : strings.askTitle}
               </p>
               <p className="panel-hint">{strings.contentLanguageHint}</p>
-              {!me && <p className="panel-hint">{strings.loginRequired}</p>}
-              {me && mode === "teach" && !me.is_email_verified && (
-                <p className="panel-hint">{strings.teachRequiresVerified}</p>
+              {!me && (
+                <AuthNotice
+                  message={strings.loginRequired}
+                  actions={[
+                    { label: strings.login, onClick: () => navigate("/login") },
+                    { label: strings.register, onClick: () => navigate("/register") },
+                  ]}
+                />
               )}
-              <textarea
-                dir={directionForLanguage(contentLanguage)}
-                disabled={!me}
-                value={composerText}
-                onChange={(event) => setComposerText(event.target.value)}
-                onFocus={() => {
-                  if (!busy) setAction("listening");
-                }}
-                onBlur={() =>
-                  setAction((current) => (current === "listening" ? "idle" : current))
-                }
-                placeholder={
-                  mode === "teach" ? strings.teachPlaceholder : strings.askPlaceholder
-                }
-                maxLength={mode === "teach" ? 1000 : 500}
-                rows={3}
-              />
-              <button
-                type="submit"
-                disabled={
-                  busy ||
-                  !composerText.trim() ||
-                  !me ||
-                  (mode === "teach" && !me.is_email_verified)
-                }
-              >
-                {busy
-                  ? strings.sending
-                  : mode === "teach"
-                    ? strings.teachButton
-                    : strings.askButton}
-              </button>
+              {me && mode === "teach" && !me.is_email_verified && (
+                <AuthNotice
+                  message={strings.teachRequiresVerified}
+                  actions={[
+                    {
+                      label: strings.resendVerification,
+                      onClick: () => {
+                        void resendVerification(API_URL, me.email)
+                          .then(() => setResendNotice(true))
+                          .catch(() => {});
+                      },
+                    },
+                  ]}
+                />
+              )}
+              <div className="composer-box">
+                <span className="composer-sparkle" aria-hidden="true">
+                  ✦
+                </span>
+                <textarea
+                  dir={directionForLanguage(contentLanguage)}
+                  disabled={!me}
+                  title={!me ? strings.loginRequired : undefined}
+                  value={composerText}
+                  onChange={(event) => setComposerText(event.target.value)}
+                  onFocus={() => {
+                    if (!busy) setAction("listening");
+                  }}
+                  onBlur={() =>
+                    setAction((current) => (current === "listening" ? "idle" : current))
+                  }
+                  placeholder={
+                    mode === "teach" ? strings.teachPlaceholder : strings.askPlaceholder
+                  }
+                  maxLength={mode === "teach" ? 1000 : 500}
+                  rows={1}
+                />
+                <button
+                  type="submit"
+                  className="composer-submit"
+                  aria-label={
+                    busy
+                      ? strings.sending
+                      : mode === "teach"
+                        ? strings.teachButton
+                        : strings.askButton
+                  }
+                  title={
+                    busy
+                      ? strings.sending
+                      : mode === "teach"
+                        ? strings.teachButton
+                        : strings.askButton
+                  }
+                  disabled={
+                    busy ||
+                    !composerText.trim() ||
+                    !me ||
+                    (mode === "teach" && !me.is_email_verified)
+                  }
+                >
+                  <span aria-hidden="true">➤</span>
+                  <span className="sr-only">
+                    {busy
+                      ? strings.sending
+                      : mode === "teach"
+                        ? strings.teachButton
+                        : strings.askButton}
+                  </span>
+                </button>
+              </div>
               {sendFailed && pendingAttempt && (
                 <button
                   type="button"
@@ -837,8 +893,8 @@ export function App() {
             </form>
           </section>
 
-          <section className="panel" aria-label={strings.personality}>
-            <h2>{strings.personality}</h2>
+          <details className="panel personality-panel">
+            <summary className="panel-summary">{strings.personality}</summary>
             <ul className="traits">
               {TRAIT_KEYS.map((trait) => (
                 <li key={trait}>
@@ -848,7 +904,7 @@ export function App() {
                 </li>
               ))}
             </ul>
-          </section>
+          </details>
 
           {me && (
             <section className="panel" aria-label={strings.account}>
@@ -861,6 +917,40 @@ export function App() {
               <ChangePasswordForm apiUrl={API_URL} strings={strings} />
             </section>
           )}
+
+          <footer className="app-footer">
+            <details className="how-it-works">
+              <summary>ⓘ {strings.howItWorks}</summary>
+              <p>{strings.howItWorksBody}</p>
+              <p className="shared-pet-hint">{strings.sharedPetHint}</p>
+            </details>
+            <p className="for-everyone">
+              <span aria-hidden="true">♥</span> {strings.sharedPet}{" "}
+              <span aria-hidden="true">🌍</span>
+            </p>
+            {!failed && (
+              <details className="status-details">
+                <summary>
+                  {strings.backend}: {health ? strings.ok : strings.loading}
+                </summary>
+                <ul className="status-list">
+                  <li>
+                    {strings.backend}:{" "}
+                    <strong>{health ? strings.ok : strings.loading}</strong>
+                  </li>
+                  <li>
+                    {strings.database}:{" "}
+                    <strong>
+                      {health ? (health.database === "ok" ? strings.ok : strings.errorShort) : "…"}
+                    </strong>
+                  </li>
+                  <li>
+                    {strings.aiProvider}: <strong>{health?.ai_provider ?? "…"}</strong>
+                  </li>
+                </ul>
+              </details>
+            )}
+          </footer>
         </>
       )}
     </main>

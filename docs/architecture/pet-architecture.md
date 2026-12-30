@@ -113,6 +113,7 @@ interface PetViewportProps {
 ```
 
 - `App.tsx` deriva `action` del ciclo de interacción (submit→thinking; teach aceptado→learn/happy; unknown/disputed→curious; fallo de red/proveedor→error con mensaje honesto). El viewport solo pinta: parpadeo/respiración CSS actuales + variación por `action`, respetando `prefers-reduced-motion`.
+- El detalle de gestos, reacciones, morphs canónicos y reglas de mezcla vive en [`pet-gestures.md`](./pet-gestures.md).
 - Sin WebGL/la escena 3D sigue habiendo placeholder digno (ya es el caso). El spike 3D (Fase F) cambia el interior del componente, no el contrato ni el backend.
 
 ## 7. Qué NO se construye en esta arquitectura
