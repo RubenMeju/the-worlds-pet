@@ -5,6 +5,8 @@ import json
 import pytest
 from rest_framework.test import APIClient
 
+from conftest import make_auth_api_client
+
 from worldpet import learning, services
 from worldpet.ai import (
     MockAIProvider,
@@ -80,7 +82,7 @@ def octopus_payload(object_value="tres corazones", extra_claims=None, **override
 
 @pytest.fixture
 def client():
-    return APIClient()
+    return make_auth_api_client("teacher@example.com")
 
 
 @pytest.fixture
@@ -140,7 +142,7 @@ def test_taught_in_spanish_retrieved_in_english_new_request(client, pet, monkeyp
     assert teach.json()["outcome"] == "accepted"
 
     # Nueva sesión/petición, sin estado en proceso: /api/ask lee PostgreSQL.
-    other = APIClient()
+    other = make_auth_api_client("other@example.com")
     ask = other.post(
         "/api/ask",
         {"question": "How many hearts does an octopus have?", "language": "en"},

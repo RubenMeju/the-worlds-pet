@@ -14,15 +14,229 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description Preguntar a la mascota.
+         * @description Preguntar a la mascota (ruta legada, sin persistir conversación).
          *
-         *     Solo lee la memoria: no guarda la pregunta ni crea conocimiento.
-         *     UNKNOWN/DISPUTED/AMBIGUOUS nunca llaman al proveedor; KNOWN redacta
-         *     ceñido a los claims recuperados, con plantilla conservadora ante
-         *     cualquier fallo del proveedor. Sin throttling todavía (ver roadmap,
-         *     limitación antes de exposición pública).
+         *     Requiere cuenta (verificada o no). Solo lee la memoria global: no crea
+         *     conocimiento. UNKNOWN/DISPUTED/AMBIGUOUS nunca llaman al proveedor;
+         *     KNOWN redacta con plantilla conservadora ante cualquier fallo.
          */
         post: operations["askPet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/change-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["changePassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["loginAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["logoutAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateMe"];
+        trace?: never;
+    };
+    "/api/auth/password-reset/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/password-reset/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["requestPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["registerAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/verify/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/verify/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resendVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listConversations"];
+        put?: never;
+        post: operations["createConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getConversation"];
+        put?: never;
+        post?: never;
+        delete: operations["deleteConversation"];
+        options?: never;
+        head?: never;
+        patch: operations["updateConversation"];
+        trace?: never;
+    };
+    "/api/conversations/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["archiveConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description GET: últimos `limit` mensajes, saltando `offset` desde el final.
+         *     POST: envía un mensaje (ask/teach) con clave de idempotencia.
+         */
+        get: operations["listConversationMessages"];
+        put?: never;
+        /**
+         * @description GET: últimos `limit` mensajes, saltando `offset` desde el final.
+         *     POST: envía un mensaje (ask/teach) con clave de idempotencia.
+         */
+        post: operations["sendConversationMessage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -39,12 +253,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description Enseñar algo a la mascota.
+         * @description Enseñar algo a la mascota (ruta legada, sin persistir conversación).
          *
-         *     Escribe memoria colectiva solo a través del servicio `learning`
-         *     (validación → moderación previa → extracción IA validada → resolución
-         *     → escritura atómica). Si el proveedor falla, 503 honesto y ninguna
-         *     escritura. Sin cuentas: `session_ref` opaca solo para idempotencia.
+         *     Solo cuentas verificadas. Escribe memoria colectiva solo a través del
+         *     servicio `learning` con `submitted_by=request.user`. Si el proveedor
+         *     falla, 503 honesto y ninguna escritura.
          */
         post: operations["teachPet"];
         delete?: never;
@@ -103,17 +316,83 @@ export interface components {
             ambiguous_term?: string | null;
             candidate_count?: number;
         };
+        ChangePassword: {
+            current_password: string;
+            new_password: string;
+        };
+        Conversation: {
+            /** Format: uuid */
+            id: string;
+            title?: string | null;
+            content_language?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            archived_at?: string | null;
+        };
+        ConversationCreate: {
+            title?: string;
+            content_language?: string | null;
+        };
         /**
          * @description * `ok` - ok
          *     * `error` - error
          * @enum {string}
          */
         DatabaseEnum: "ok" | "error";
+        Detail: {
+            detail: string;
+        };
+        EmailOnly: {
+            /** Format: email */
+            email: string;
+        };
         Health: {
             status: string;
             database: components["schemas"]["DatabaseEnum"];
             ai_provider: string;
         };
+        /**
+         * @description * `ask` - ask
+         *     * `teach` - teach
+         * @enum {string}
+         */
+        KindEnum: "ask" | "teach";
+        Login: {
+            /** Format: email */
+            email: string;
+            password: string;
+        };
+        /** @description Perfil mínimo propio. Nunca expone a otros usuarios. */
+        Me: {
+            /** Format: email */
+            email: string;
+            /** Format: date-time */
+            email_verified_at: string | null;
+            readonly is_email_verified: boolean;
+            ui_language?: string | null;
+            preferred_content_language?: string | null;
+            /** Format: date-time */
+            date_joined: string;
+        };
+        /** @description Mensaje propio visible. Sin FKs internas ni procedencia. */
+        MessageOut: {
+            /** Format: uuid */
+            id: string;
+            role: string;
+            kind: string;
+            content: string;
+            language: string;
+            outcome?: string | null;
+            concept_term?: string | null;
+            learned_from_language?: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {unknown} */
+        NullEnum: null;
         /**
          * @description * `accepted` - accepted
          *     * `duplicate` - duplicate
@@ -123,6 +402,13 @@ export interface components {
          * @enum {string}
          */
         OutcomeEnum: "accepted" | "duplicate" | "disputed" | "pending_review" | "rejected";
+        PatchedConversationTitle: {
+            title?: string;
+        };
+        PatchedMeUpdate: {
+            ui_language?: (components["schemas"]["UiLanguageEnum"] | components["schemas"]["NullEnum"]) | null;
+            preferred_content_language?: string | null;
+        };
         Personality: {
             curiosity: number;
             sociability: number;
@@ -136,12 +422,36 @@ export interface components {
             error: string;
         };
         PetState: {
+            id: number;
             name: string;
             /** Format: date-time */
             birth_date: string;
             current_mood: string;
             energy: number;
             personality: components["schemas"]["Personality"];
+        };
+        Register: {
+            /** Format: email */
+            email: string;
+            password: string;
+            ui_language?: (components["schemas"]["UiLanguageEnum"] | components["schemas"]["NullEnum"]) | null;
+            preferred_content_language?: string | null;
+        };
+        ResetConfirm: {
+            token: string;
+            new_password: string;
+        };
+        SendMessageRequest: {
+            kind: components["schemas"]["KindEnum"];
+            content: string;
+            language: string;
+            idempotency_key: string;
+        };
+        SendMessageResponse: {
+            conversation: components["schemas"]["Conversation"];
+            user_message: components["schemas"]["MessageOut"] | null;
+            assistant_message: components["schemas"]["MessageOut"];
+            replayed?: boolean;
         };
         /**
          * @description * `known` - known
@@ -154,7 +464,6 @@ export interface components {
         TeachRequest: {
             text: string;
             language?: string;
-            session_ref?: string;
         };
         TeachResponse: {
             outcome: components["schemas"]["OutcomeEnum"];
@@ -168,6 +477,15 @@ export interface components {
             error: string;
             pet_text: string;
         };
+        Token: {
+            token: string;
+        };
+        /**
+         * @description * `es` - es
+         *     * `en` - en
+         * @enum {string}
+         */
+        UiLanguageEnum: "es" | "en";
     };
     responses: never;
     parameters: never;
@@ -214,6 +532,449 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PetNotSeeded"];
+                };
+            };
+        };
+    };
+    changePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePassword"];
+                "application/x-www-form-urlencoded": components["schemas"]["ChangePassword"];
+                "multipart/form-data": components["schemas"]["ChangePassword"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    loginAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Login"];
+                "application/x-www-form-urlencoded": components["schemas"]["Login"];
+                "multipart/form-data": components["schemas"]["Login"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    logoutAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    getMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    updateMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedMeUpdate"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedMeUpdate"];
+                "multipart/form-data": components["schemas"]["PatchedMeUpdate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    confirmPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetConfirm"];
+                "application/x-www-form-urlencoded": components["schemas"]["ResetConfirm"];
+                "multipart/form-data": components["schemas"]["ResetConfirm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    requestPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailOnly"];
+                "application/x-www-form-urlencoded": components["schemas"]["EmailOnly"];
+                "multipart/form-data": components["schemas"]["EmailOnly"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    registerAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Register"];
+                "application/x-www-form-urlencoded": components["schemas"]["Register"];
+                "multipart/form-data": components["schemas"]["Register"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    confirmVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Token"];
+                "application/x-www-form-urlencoded": components["schemas"]["Token"];
+                "multipart/form-data": components["schemas"]["Token"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    resendVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailOnly"];
+                "application/x-www-form-urlencoded": components["schemas"]["EmailOnly"];
+                "multipart/form-data": components["schemas"]["EmailOnly"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    listConversations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"][];
+                };
+            };
+        };
+    };
+    createConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConversationCreate"];
+                "application/x-www-form-urlencoded": components["schemas"]["ConversationCreate"];
+                "multipart/form-data": components["schemas"]["ConversationCreate"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+        };
+    };
+    getConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+        };
+    };
+    deleteConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedConversationTitle"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedConversationTitle"];
+                "multipart/form-data": components["schemas"]["PatchedConversationTitle"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+        };
+    };
+    archiveConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+        };
+    };
+    listConversationMessages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageOut"][];
+                };
+            };
+        };
+    };
+    sendConversationMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendMessageRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["SendMessageRequest"];
+                "multipart/form-data": components["schemas"]["SendMessageRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendMessageResponse"];
                 };
             };
         };

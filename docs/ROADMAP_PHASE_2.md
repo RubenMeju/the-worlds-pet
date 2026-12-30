@@ -442,3 +442,17 @@ local; el cliente web usa 35 s, por encima de ambos valores. Queda pendiente
 de decisión del propietario formalizar 30 s como defecto del repo o mantener
 20 s + override local documentado; el comentario del cliente ya se corrigió
 para reflejar ambos valores sin alterar el comportamiento.
+
+## Continuación en Fase 3 (Sprints 1–5, local, sin commitear)
+
+Los límites de esta fase quedan superados por el trabajo posterior, sin
+reescribir este histórico: cuentas con email verificado (Sprints 1–4) e
+historial privado por usuario con memoria colectiva compartida y permisos
+unificados en rutas nuevas y legadas (Sprint 5). El diseño vigente de
+conversaciones, aislamiento e idempotencia está en
+[`docs/architecture/conversations-and-memory.md`](./architecture/conversations-and-memory.md)
+y el registro sprint a sprint en
+[`docs/implementation-decisions.md`](./implementation-decisions.md). Siguen
+pendientes, entre otros: proveedor real para público (P-03), moderación
+completa, caché compartida de throttling y la política jurídica de
+retención/menores antes de invitar a personas externas.

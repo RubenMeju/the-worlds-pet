@@ -7,6 +7,7 @@ memoria/aprendizaje llega en la Fase 2, en servicios separados (§6.1).
 
 import uuid
 
+from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
@@ -129,6 +130,15 @@ class Concept(models.Model):
 
 class Contribution(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    # Autor interno (procedencia): nunca serializado fuera de servicios.
+    # NULL en aportaciones legadas anónimas; SET_NULL si la cuenta se elimina.
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="contributions",
+    )
     actor_type = models.TextField(default="visitor")
     session_ref = models.TextField(null=True, blank=True)
     language = models.TextField()
@@ -357,4 +367,166 @@ class AiInvocation(models.Model):
         ]
         indexes = [
             models.Index(fields=["created_at"], name="ai_invocations_created_idx")
+        ]
+
+
+class Conversation(models.Model):
+    """Conversación privada: pertenece a un único usuario (dueño).
+
+    El historial es propiedad del usuario y nunca alimenta la memoria
+    colectiva ni se envía como contexto al proveedor de IA.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="conversations",
+    )
+    title = models.CharField(max_length=200, null=True, blank=True)
+    content_language = models.CharField(max_length=35, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "conversations"
+        ordering = ["-updated_at"]
+        indexes = [
+            models.Index(fields=["owner", "-updated_at"], name="conv_owner_updated_idx")
+        ]
+
+
+class Message(models.Model):
+    class Role(models.TextChoices):
+        USER = "user", "User"
+        ASSISTANT = "assistant", "Assistant"
+
+    class Kind(models.TextChoices):
+        ASK = "ask", "Ask"
+        TEACH = "teach", "Teach"
+        RESPONSE = "response", "Response"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    conversation = models.ForeignKey(
+        Conversation, on_delete=models.CASCADE, related_name="messages"
+    )
+    role = models.CharField(max_length=16, choices=Role.choices)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    content = models.TextField()
+    language = models.CharField(max_length=35)
+    outcome = models.CharField(max_length=32, null=True, blank=True)
+    concept_term = models.CharField(max_length=200, null=True, blank=True)
+    learned_from_language = models.CharField(max_length=35, null=True, blank=True)
+    origin_contribution = models.ForeignKey(
+        Contribution,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="conversation_messages",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "conversation_messages"
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(role__in=["user", "assistant"]),
+                name="messages_role_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(kind__in=["ask", "teach", "response"]),
+                name="messages_kind_valid",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["conversation", "created_at", "id"],
+                name="msg_conv_created_idx",
+            )
+        ]
+
+
+class MessageOperation(models.Model):
+    """Registro interno de idempotencia por envío de mensaje (Sprint 5).
+
+    Una clave identifica **una** operación de un usuario en una conversación.
+    La fila sobrevive entre el trabajo externo (IA/memoria, fuera de
+    transacción) y la persistencia del par de mensajes, para que un reintento
+    con la misma clave+payload recupere el resultado sin repetir la llamada
+    ni duplicar conocimiento. Nunca se serializa fuera de servicios.
+    """
+
+    class Kind(models.TextChoices):
+        ASK = "ask", "Ask"
+        TEACH = "teach", "Teach"
+
+    class Status(models.TextChoices):
+        PROCESSING = "processing", "Processing"
+        MEMORY_RECORDED = "memory_recorded", "Memory recorded"
+        COMPLETED = "completed", "Completed"
+        FAILED = "failed", "Failed"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="message_operations",
+    )
+    conversation = models.ForeignKey(
+        Conversation, on_delete=models.CASCADE, related_name="operations"
+    )
+    idempotency_key = models.CharField(max_length=128)
+    payload_hash = models.CharField(max_length=64)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    status = models.CharField(
+        max_length=24, choices=Status.choices, default=Status.PROCESSING
+    )
+    contribution = models.ForeignKey(
+        Contribution,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="message_operations",
+    )
+    user_message = models.ForeignKey(
+        Message,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="operation_as_user",
+    )
+    assistant_message = models.ForeignKey(
+        Message,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="operation_as_assistant",
+    )
+    outcome = models.CharField(max_length=32, null=True, blank=True)
+    response_content = models.TextField(null=True, blank=True)
+    concept_term = models.CharField(max_length=200, null=True, blank=True)
+    learned_from_language = models.CharField(max_length=35, null=True, blank=True)
+    response_language = models.CharField(max_length=35, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "message_operations"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "conversation", "idempotency_key"],
+                name="msgop_user_conv_key_unique",
+            ),
+            models.CheckConstraint(
+                condition=Q(kind__in=["ask", "teach"]),
+                name="msgops_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    status__in=["processing", "memory_recorded", "completed", "failed"]
+                ),
+                name="msgops_status_valid",
+            ),
         ]

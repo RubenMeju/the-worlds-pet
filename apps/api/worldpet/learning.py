@@ -68,6 +68,9 @@ class TeachResult:
     concept_term: str | None = None
     learned_from_language: str | None = None
     reason: str | None = None  # código interno corto (jamás detalles sensibles)
+    # ID interno de la contribución creada (o de la ya existente en reintento
+    # idempotente). Nunca se serializa en respuestas públicas.
+    contribution_id: object = None
 
 
 _TEMPLATES = {
@@ -310,17 +313,25 @@ def _create_object_concept(label: str, contribution) -> Concept:
     return concept
 
 
-def _already_taught_by_session(
-    text: str, language: str, session_ref: str | None
-) -> bool:
-    if not session_ref:
-        return False
-    return Contribution.objects.filter(
-        contribution_type="teaching",
-        session_ref=session_ref,
-        language=language,
-        original_text=preserve_original(text),
-    ).exists()
+def _already_taught(text, language, submitted_by=None, session_ref=None):
+    """Contribución previa idéntica de la misma identidad, o None.
+
+    Con cuenta (Sprint 5) la identidad es `submitted_by`; el `session_ref`
+    legado solo aplica a llamadas internas sin cuenta. Ojo: esto es
+    idempotencia de *reintento del mismo envío*, no deduplicación de claims.
+    """
+    filters = {
+        "contribution_type": "teaching",
+        "language": language,
+        "original_text": preserve_original(text),
+    }
+    if submitted_by is not None:
+        filters["submitted_by"] = submitted_by
+    elif session_ref:
+        filters["session_ref"] = session_ref
+    else:
+        return None
+    return Contribution.objects.filter(**filters).order_by("created_at").first()
 
 
 def teach_pet(
@@ -328,20 +339,26 @@ def teach_pet(
     language: str | None = None,
     provider=None,
     session_ref: str | None = None,
+    submitted_by=None,
 ) -> TeachResult:
     """Procesa una enseñanza completa. Lanza AIProviderError si la IA falla
     (sin persistir nada); el endpoint lo traduce a 503 honesto."""
     declared_language = canonicalize_language_tag(language) or "es"
+    actor_type = "user" if submitted_by is not None else "visitor"
     if services.get_pet() is None:
         raise RuntimeError("pet_not_seeded")
 
-    # Reintento idempotente de la misma sesión: cero coste, cero filas nuevas.
-    if _already_taught_by_session(text, declared_language, session_ref):
+    # Reintento idempotente de la misma identidad: cero coste, cero filas.
+    existing = _already_taught(
+        text, declared_language, submitted_by=submitted_by, session_ref=session_ref
+    )
+    if existing is not None:
         return TeachResult(
             TeachOutcome.DUPLICATE,
             _pet_text(TeachOutcome.DUPLICATE, declared_language),
             declared_language,
             reason="idempotent_retry",
+            contribution_id=existing.id,
         )
 
     moderation = pre_moderate(text)
@@ -372,8 +389,9 @@ def teach_pet(
     min_hint = float(getattr(settings, "TEACH_MIN_CONFIDENCE_HINT", 0.3))
     if proposal.confidence_hint is not None and proposal.confidence_hint < min_hint:
         with transaction.atomic():
-            Contribution.objects.create(
-                actor_type="visitor",
+            pending_contribution = Contribution.objects.create(
+                actor_type=actor_type,
+                submitted_by=submitted_by,
                 session_ref=session_ref,
                 language=proposal_language,
                 contribution_type="teaching",
@@ -385,13 +403,15 @@ def teach_pet(
             _pet_text(TeachOutcome.PENDING_REVIEW, proposal_language),
             proposal_language,
             reason="low_confidence_hint",
+            contribution_id=pending_contribution.id,
         )
 
     resolved = _resolve_existing_concept(proposal)
     if resolved is AMBIGUOUS:
         with transaction.atomic():
-            Contribution.objects.create(
-                actor_type="visitor",
+            pending_contribution = Contribution.objects.create(
+                actor_type=actor_type,
+                submitted_by=submitted_by,
                 session_ref=session_ref,
                 language=proposal_language,
                 contribution_type="teaching",
@@ -403,6 +423,7 @@ def teach_pet(
             _pet_text(TeachOutcome.PENDING_REVIEW, proposal_language),
             proposal_language,
             reason="ambiguous_concept",
+            contribution_id=pending_contribution.id,
         )
 
     initial_confidence = float(getattr(settings, "TEACH_INITIAL_CONFIDENCE", 0.55))
@@ -412,7 +433,8 @@ def teach_pet(
 
     with transaction.atomic():
         contribution = Contribution.objects.create(
-            actor_type="visitor",
+            actor_type=actor_type,
+            submitted_by=submitted_by,
             session_ref=session_ref,
             language=proposal_language,
             contribution_type="teaching",
@@ -491,14 +513,26 @@ def teach_pet(
                 )
                 any_duplicate = True
                 if created_source:
-                    others = duplicate.sources.exclude(
+                    # Independencia por identidad real: otra cuenta distinta
+                    # (o, en legado sin cuenta, otra sesión). La misma cuenta
+                    # repitiendo no corrobora su propio claim.
+                    other_sources = duplicate.sources.exclude(
                         contribution=contribution
-                    ).values_list("contribution__session_ref", flat=True)
-                    independent = (
-                        any(ref != session_ref for ref in others if ref)
-                        or session_ref is None
-                        and any(ref is None for ref in others)
-                    )
+                    ).select_related("contribution")
+                    if submitted_by is not None:
+                        independent = any(
+                            src.contribution.submitted_by_id is not None
+                            and src.contribution.submitted_by_id != submitted_by.pk
+                            for src in other_sources
+                        )
+                    elif session_ref:
+                        independent = any(
+                            src.contribution.session_ref
+                            and src.contribution.session_ref != session_ref
+                            for src in other_sources
+                        )
+                    else:
+                        independent = other_sources.exists()
                     if independent:
                         duplicate.confidence = min(
                             _MAX_CONFIDENCE, duplicate.confidence + _DUPLICATE_BUMP
@@ -581,6 +615,7 @@ def teach_pet(
         language=proposal_language,
         concept_term=concept_term,
         learned_from_language=proposal_language,
+        contribution_id=contribution.id,
     )
 
     # Personalidad: solo tras persistir, con tope diario ya aplicado por el

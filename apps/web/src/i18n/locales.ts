@@ -32,6 +32,10 @@ export const locales = {
     askPlaceholder: "¿Cuántos corazones tiene un pulpo?",
     askButton: "Preguntar",
     language: "Idioma",
+    uiLanguage: "Idioma de la pantalla",
+    contentLanguage: "Idioma del mensaje",
+    contentLanguageHint:
+      "El idioma del mensaje (enseñar o preguntar) puede ser distinto del idioma de la pantalla.",
     sending: "Pensando…",
     networkError: "No pude completar la operación. Revisa tu conexión e inténtalo de nuevo.",
     timeoutError: "La mascota está tardando demasiado en pensar. Inténtalo de nuevo en unos segundos.",
@@ -55,6 +59,74 @@ export const locales = {
     moodCurious: "curiosa",
     moodSleepy: "somnolienta",
     moodSad: "triste",
+    login: "Iniciar sesión",
+    register: "Crear cuenta",
+    logout: "Cerrar sesión",
+    account: "Tu cuenta",
+    emailLabel: "Correo electrónico",
+    passwordLabel: "Contraseña",
+    currentPasswordLabel: "Contraseña actual",
+    newPasswordLabel: "Nueva contraseña",
+    confirmPasswordLabel: "Repite la nueva contraseña",
+    loginButton: "Entrar",
+    registerButton: "Crear cuenta",
+    forgotPassword: "¿Olvidaste tu contraseña?",
+    checkEmailTitle: "Revisa tu correo",
+    checkEmailBody:
+      "Te hemos enviado un enlace de verificación. Ábrelo para activar tu cuenta; si no lo ves, revisa también el spam.",
+    verifyEmailTitle: "Verifica tu correo",
+    verifyEmailBody:
+      "Confirma tu dirección para terminar de activar tu cuenta. El enlace es de un solo uso.",
+    verifyEmailButton: "Confirmar verificación",
+    verifyEmailSuccess: "Tu correo está verificado. Ya puedes iniciar sesión.",
+    verifyEmailError: "Este enlace no es válido o ha caducado. Pide uno nuevo.",
+    resendVerification: "Reenviar verificación",
+    resendSent: "Si la cuenta existe y aún no está verificada, te enviamos un nuevo correo.",
+    emailNotVerified:
+      "Tu correo aún no está verificado. Puedes seguir explorando; verifica tu dirección para completar tu cuenta.",
+    resetRequestTitle: "Recuperar contraseña",
+    resetRequestBody: "Escribe tu correo y te enviaremos un enlace para elegir una nueva contraseña.",
+    resetRequestButton: "Enviar enlace",
+    resetRequestSent: "Si la cuenta existe, recibirás un correo con el enlace.",
+    resetPasswordTitle: "Elige una nueva contraseña",
+    resetPasswordButton: "Guardar nueva contraseña",
+    resetPasswordSuccess: "Tu contraseña se ha actualizado. Inicia sesión con la nueva.",
+    tokenInvalid: "Este enlace no es válido o ha caducado. Solicita uno nuevo.",
+    profileVerified: "Correo verificado",
+    profileNotVerified: "Correo sin verificar",
+    changePasswordTitle: "Cambiar contraseña",
+    changePasswordButton: "Cambiar contraseña",
+    changePasswordSuccess: "Contraseña actualizada.",
+    wrongCurrentPassword: "La contraseña actual no es correcta.",
+    authGenericError: "No hemos podido completar la operación. Inténtalo de nuevo.",
+    invalidCredentials: "Credenciales no válidas.",
+    passwordPolicyHint:
+      "La contraseña debe tener al menos 10 caracteres, no ser demasiado común ni todo números.",
+    passwordsDoNotMatch: "Las contraseñas no coinciden.",
+    tooManyAttempts: "Demasiados intentos. Espera un rato e inténtalo de nuevo.",
+    conversations: "Tus conversaciones",
+    newConversation: "Nueva conversación",
+    deleteConversation: "Eliminar conversación",
+    archiveConversation: "Archivar conversación",
+    editTitle: "Título",
+    deleteConversationWarning:
+      "Se eliminará tu historial privado de esta conversación. Los conocimientos que ya se hayan aceptado permanecerán en la memoria colectiva de la mascota.",
+    privateHistoryNotice:
+      "Tus conversaciones son privadas. Las enseñanzas aceptadas pueden incorporarse a la memoria compartida de la mascota.",
+    loginRequired: "Inicia sesión para hablar con la mascota.",
+    teachRequiresVerified: "Verifica tu correo para poder enseñar.",
+    loadOlderMessages: "Cargar mensajes anteriores",
+    retrySend: "Reintentar envío",
+    noConversations: "Aún no tienes conversaciones.",
+    untitledConversation: "Sin título",
+    backHome: "Volver a la mascota",
+    haveAccount: "¿Ya tienes cuenta? Inicia sesión",
+    noAccount: "¿Aún no tienes cuenta? Créala",
+    pet3dLoading: "Cargando la mascota 3D…",
+    pet3dError: "No se pudo cargar la mascota 3D; se muestra la versión provisional.",
+    petCreatureLabel: "Criatura (prueba)",
+    petView2d: "Vista provisional",
+    petView3d: "Vista 3D",
   },
   en: {
     title: "THE WORLD'S PET",
@@ -84,6 +156,10 @@ export const locales = {
     askPlaceholder: "How many hearts does an octopus have?",
     askButton: "Ask",
     language: "Language",
+    uiLanguage: "Screen language",
+    contentLanguage: "Message language",
+    contentLanguageHint:
+      "The language of your message (teaching or asking) may differ from the screen language.",
     sending: "Thinking…",
     networkError: "I could not complete that. Check your connection and try again.",
     timeoutError: "The pet is taking too long to think. Please try again in a few seconds.",
@@ -107,12 +183,298 @@ export const locales = {
     moodCurious: "curious",
     moodSleepy: "sleepy",
     moodSad: "sad",
+    login: "Log in",
+    register: "Create account",
+    logout: "Log out",
+    account: "Your account",
+    emailLabel: "Email address",
+    passwordLabel: "Password",
+    currentPasswordLabel: "Current password",
+    newPasswordLabel: "New password",
+    confirmPasswordLabel: "Repeat the new password",
+    loginButton: "Log in",
+    registerButton: "Create account",
+    forgotPassword: "Forgot your password?",
+    checkEmailTitle: "Check your email",
+    checkEmailBody:
+      "We sent you a verification link. Open it to activate your account; if you don't see it, check your spam folder too.",
+    verifyEmailTitle: "Verify your email",
+    verifyEmailBody:
+      "Confirm your address to finish activating your account. The link is single-use.",
+    verifyEmailButton: "Confirm verification",
+    verifyEmailSuccess: "Your email is verified. You can now log in.",
+    verifyEmailError: "This link is not valid or has expired. Request a new one.",
+    resendVerification: "Resend verification",
+    resendSent: "If the account exists and is not yet verified, we sent you a new email.",
+    emailNotVerified:
+      "Your email is not verified yet. You can keep exploring; verify your address to complete your account.",
+    resetRequestTitle: "Recover your password",
+    resetRequestBody: "Enter your email and we will send you a link to choose a new password.",
+    resetRequestButton: "Send link",
+    resetRequestSent: "If the account exists, you will receive an email with the link.",
+    resetPasswordTitle: "Choose a new password",
+    resetPasswordButton: "Save new password",
+    resetPasswordSuccess: "Your password has been updated. Log in with the new one.",
+    tokenInvalid: "This link is not valid or has expired. Request a new one.",
+    profileVerified: "Email verified",
+    profileNotVerified: "Email not verified",
+    changePasswordTitle: "Change password",
+    changePasswordButton: "Change password",
+    changePasswordSuccess: "Password updated.",
+    wrongCurrentPassword: "The current password is incorrect.",
+    authGenericError: "We could not complete that. Please try again.",
+    invalidCredentials: "Invalid credentials.",
+    passwordPolicyHint:
+      "The password must be at least 10 characters long, not too common, and not all numbers.",
+    passwordsDoNotMatch: "Passwords do not match.",
+    tooManyAttempts: "Too many attempts. Wait a while and try again.",
+    conversations: "Your conversations",
+    newConversation: "New conversation",
+    deleteConversation: "Delete conversation",
+    archiveConversation: "Archive conversation",
+    editTitle: "Title",
+    deleteConversationWarning:
+      "Your private history for this conversation will be deleted. Knowledge that was already accepted will remain in the pet's collective memory.",
+    privateHistoryNotice:
+      "Your conversations are private. Accepted teachings may become part of the pet's shared memory.",
+    loginRequired: "Log in to talk to the pet.",
+    teachRequiresVerified: "Verify your email to be able to teach.",
+    loadOlderMessages: "Load older messages",
+    retrySend: "Retry sending",
+    noConversations: "You don't have any conversations yet.",
+    untitledConversation: "Untitled",
+    backHome: "Back to the pet",
+    haveAccount: "Already have an account? Log in",
+    noAccount: "Don't have an account yet? Create one",
+    pet3dLoading: "Loading the 3D pet…",
+    pet3dError: "The 3D pet could not be loaded; showing the provisional version.",
+    petCreatureLabel: "Creature (test)",
+    petView2d: "Provisional view",
+    petView3d: "3D view",
   },
 } as const;
 
+/** Estructura de un catálogo: mismas claves que `en`, valores string. */
+export type LocaleStrings = {
+  readonly [K in keyof (typeof locales)["en"]]: string;
+};
 export type Locale = keyof typeof locales;
-export type LocaleStrings = (typeof locales)[Locale];
 
-export function detectLocale(): Locale {
-  return navigator.language.toLowerCase().startsWith("en") ? "en" : "es";
+/** Locales de interfaz con catálogo completo hoy (Sprint 3: solo es/en). */
+export const SUPPORTED_UI_LANGUAGES = ["es", "en"] as const;
+export type UiLocale = (typeof SUPPORTED_UI_LANGUAGES)[number];
+
+/** Idiomas de contenido validados hoy (moderación + plantillas + recuperación). */
+export const SUPPORTED_CONTENT_LANGUAGES = ["es", "en"] as const;
+export type ContentLanguage = (typeof SUPPORTED_CONTENT_LANGUAGES)[number];
+
+/**
+ * Los 14 tags objetivo de la arquitectura (13 lenguas, chino ×2). Estar aquí
+ * NO declara un idioma soportado: cada lista de arriba crece solo cuando su
+ * ola pasa los criterios de calidad (PROJECT_SPEC §16 para conocimiento).
+ */
+export const TARGET_LANGUAGES = [
+  "en",
+  "zh-Hans",
+  "zh-Hant",
+  "es",
+  "hi",
+  "ar",
+  "fr",
+  "bn",
+  "pt",
+  "ru",
+  "ur",
+  "id",
+  "de",
+  "ja",
+] as const;
+export type TargetLanguage = (typeof TARGET_LANGUAGES)[number];
+
+/** Nombres propios de cada idioma para los selectores, en cualquier UI. */
+export const LANGUAGE_NAMES: Record<TargetLanguage, string> = {
+  en: "English",
+  "zh-Hans": "简体中文",
+  "zh-Hant": "繁體中文",
+  es: "Español",
+  hi: "हिन्दी",
+  ar: "العربية",
+  fr: "Français",
+  bn: "বাংলা",
+  pt: "Português",
+  ru: "Русский",
+  ur: "اردو",
+  id: "Bahasa Indonesia",
+  de: "Deutsch",
+  ja: "日本語",
+};
+
+const RTL_PRIMARY_SUBTAGS = new Set(["ar", "ur"]);
+
+export function isRtlLanguage(tag: string): boolean {
+  return RTL_PRIMARY_SUBTAGS.has(tag.toLowerCase().replace("_", "-").split("-")[0]);
+}
+
+export function directionForLanguage(tag: string): "rtl" | "ltr" {
+  return isRtlLanguage(tag) ? "rtl" : "ltr";
+}
+
+/**
+ * Coincidencia de una preferencia con la lista de soportados: exacta →
+ * chino por script/región → mismo subtag primario. Devuelve la grafía
+ * canónica de la lista o undefined.
+ */
+export function matchSupportedLanguage(
+  candidate: string | null | undefined,
+  supported: readonly string[] = SUPPORTED_UI_LANGUAGES,
+): string | undefined {
+  if (!candidate) return undefined;
+  const wanted = candidate.trim().replace(/_/g, "-").toLowerCase();
+  if (!wanted) return undefined;
+  const exact = supported.find((s) => s.toLowerCase() === wanted);
+  if (exact) return exact;
+
+  const parts = wanted.split("-");
+  if (parts[0] === "zh") {
+    const script = parts.find((p) => p === "hans" || p === "hant");
+    const region = parts.find((p) => /^[a-z]{2}$/.test(p) && p !== "zh");
+    const desiredScript =
+      script ?? (region && ["tw", "hk", "mo"].includes(region) ? "hant" : "hans");
+    const chinese = supported.find(
+      (s) => s.toLowerCase() === `zh-${desiredScript}`,
+    );
+    if (chinese) return chinese;
+  }
+  return supported.find((s) => s.toLowerCase().split("-")[0] === parts[0]);
+}
+
+export interface UiLocaleResolution {
+  profileLanguage?: string | null;
+  manualLanguage?: string | null;
+  browserLanguages?: readonly string[];
+}
+
+/**
+ * Precedencia de idioma de interfaz (Sprint 3), sin efectos colaterales:
+ * perfil > elección manual del navegador > preferencias del navegador
+ * (en orden) > inglés. La persistencia/promoción a perfil la hace App.
+ */
+export function resolveUiLocale(
+  input: UiLocaleResolution,
+  supported: readonly string[] = SUPPORTED_UI_LANGUAGES,
+): UiLocale {
+  const fromProfile = matchSupportedLanguage(input.profileLanguage, supported);
+  if (fromProfile) return fromProfile as UiLocale;
+  const fromManual = matchSupportedLanguage(input.manualLanguage, supported);
+  if (fromManual) return fromManual as UiLocale;
+  for (const candidate of input.browserLanguages ?? []) {
+    const matched = matchSupportedLanguage(candidate, supported);
+    if (matched) return matched as UiLocale;
+  }
+  const english = supported.find((s) => s.toLowerCase() === "en");
+  return (english ?? supported[0]) as UiLocale;
+}
+
+export function interpolate(
+  template: string,
+  vars?: Record<string, string | number>,
+): string {
+  if (!vars) return template;
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
+    name in vars ? String(vars[name]) : whole,
+  );
+}
+
+/** t() propia y tipada (sin i18next todavía): fallback a inglés por clave. */
+export function translate(
+  locale: UiLocale,
+  key: keyof LocaleStrings,
+  vars?: Record<string, string | number>,
+): string {
+  const template = locales[locale][key] ?? locales.en[key];
+  return interpolate(template, vars);
+}
+
+/** Categoría plural CLDR para un locale (p. ej. ru: few/many; ar: hasta 6). */
+export function pluralCategory(locale: string, count: number): string {
+  return new Intl.PluralRules(locale).select(count);
+}
+
+/**
+ * Claves de plural por convención: `"<base>_<categoría>"` con respaldo a
+ * `"<base>_other"` y después a inglés. Sin claves así en los catálogos
+ * actuales; preparada para las oleadas que las necesiten.
+ */
+export function translatePlural(
+  locale: UiLocale,
+  baseKey: string,
+  count: number,
+  vars?: Record<string, string | number>,
+): string {
+  const category = pluralCategory(locale, count);
+  const catalog = locales[locale] as Record<string, string>;
+  const english = locales.en as Record<string, string>;
+  const template =
+    catalog[`${baseKey}_${category}`] ??
+    catalog[`${baseKey}_other`] ??
+    english[`${baseKey}_${category}`] ??
+    english[`${baseKey}_other`] ??
+    baseKey;
+  return interpolate(template, { count, ...vars });
+}
+
+// --- Persistencia en el navegador (solo se escribe en manual anónimo) ------
+
+export const MANUAL_UI_LANGUAGE_KEY = "worldpet.ui-locale.manual";
+export const CONTENT_LANGUAGE_KEY = "worldpet.content-language";
+
+function storageGet(key: string): string | null {
+  try {
+    return typeof window === "undefined"
+      ? null
+      : window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageSet(key: string, value: string): void {
+  try {
+    if (typeof window !== "undefined") window.localStorage.setItem(key, value);
+  } catch {
+    // Sin almacenamiento (modo privado estricto, SSR): la sesión sigue con
+    // la detección; no se rompe la app.
+  }
+}
+
+export function readManualUiLanguage(): string | null {
+  return storageGet(MANUAL_UI_LANGUAGE_KEY);
+}
+
+export function writeManualUiLanguage(value: string): void {
+  storageSet(MANUAL_UI_LANGUAGE_KEY, value);
+}
+
+export function readContentLanguage(): string | null {
+  return storageGet(CONTENT_LANGUAGE_KEY);
+}
+
+export function writeContentLanguage(value: string): void {
+  storageSet(CONTENT_LANGUAGE_KEY, value);
+}
+
+export function detectBrowserLanguages(): string[] {
+  if (typeof navigator === "undefined") return [];
+  const languages = navigator.languages?.length
+    ? navigator.languages
+    : [navigator.language];
+  return Array.from(languages).filter(Boolean);
+}
+
+/** Resolución anónima por defecto (sin perfil): manual > navegador > inglés. */
+export function detectLocale(): UiLocale {
+  return resolveUiLocale({
+    manualLanguage: readManualUiLanguage(),
+    browserLanguages: detectBrowserLanguages(),
+  });
 }

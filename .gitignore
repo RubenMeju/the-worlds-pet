@@ -15,3 +15,10 @@ coverage/
 *.sql
 *.sqlite3
 *.bak
+# Arte 3D local: las fuentes (scripts .py e informes .md) sí van a git;
+# los binarios derivados no — los GLB de runtime viven en apps/web/public/pet/
+*.blend
+*.blend1
+art/**/*.png
+art/**/*.glb
+/ejemplo.png

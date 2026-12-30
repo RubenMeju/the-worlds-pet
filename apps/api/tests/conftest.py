@@ -18,3 +18,21 @@ os.environ["AI_PROVIDER"] = "mock"
 def _tests_use_mock_provider():
     with override_settings(AI_PROVIDER="mock"):
         yield
+
+
+def make_auth_api_client(email, *, verified=True):
+    """APIClient con sesión real y CSRF válido (Sprint 5: ask/teach exigen cuenta)."""
+    from django.contrib.auth import get_user_model
+    from django.utils import timezone
+    from rest_framework.test import APIClient
+
+    user = get_user_model().objects.create_user(
+        email,
+        "ClaveSegura123!",
+        email_verified_at=timezone.now() if verified else None,
+    )
+    client = APIClient(enforce_csrf_checks=True)
+    client.force_login(user)
+    token = client.get("/api/auth/csrf").json()["csrf_token"]
+    client.credentials(HTTP_X_CSRFTOKEN=token)
+    return client

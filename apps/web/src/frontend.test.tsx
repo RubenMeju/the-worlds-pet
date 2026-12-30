@@ -1,7 +1,22 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { locales } from "./i18n/locales.js";
+import {
+  directionForLanguage,
+  interpolate,
+  isRtlLanguage,
+  locales,
+  matchSupportedLanguage,
+  pluralCategory,
+  resolveUiLocale,
+  translate,
+} from "./i18n/locales.js";
 import { PetViewport } from "./pet3d/PetViewport.js";
+import {
+  CLAUDE_CREATURES,
+  DEFAULT_CLAUDE_CREATURE_ID,
+  EXPRESSION_FOR_ACTION,
+  creatureById,
+} from "./pet3d/expressions.js";
 
 describe("frontend (Fase 1 reconstruida)", () => {
   it("los diccionarios ES y EN tienen las mismas claves", () => {
@@ -77,6 +92,24 @@ describe("ChatTranscript (Sprint 7)", () => {
     expect(html).toContain('data-action="listening"');
     expect(html).toContain("pet-mouth");
   });
+
+  it("prueba 3D temporal: Pip V4 por defecto, selector conservado y expresiones por acción", () => {
+    expect(DEFAULT_CLAUDE_CREATURE_ID).toBe("pip-v4");
+    expect(creatureById(DEFAULT_CLAUDE_CREATURE_ID).url).toContain("pip-baby-v4.glb");
+    expect(CLAUDE_CREATURES.map((c) => c.id)).toEqual([
+      "pip-v4",
+      "pip-v3",
+      "pip-v2",
+      "nimbo",
+      "pip",
+      "lumi",
+      "mo",
+    ]);
+    expect(EXPRESSION_FOR_ACTION.learn.open_happy).toBe(1);
+    expect(EXPRESSION_FOR_ACTION.error.frown).toBeGreaterThan(0);
+    expect(EXPRESSION_FOR_ACTION.curious.o).toBeGreaterThan(0);
+    expect(EXPRESSION_FOR_ACTION.idle.perk).toBeUndefined();
+  });
 });
 
 import {
@@ -84,8 +117,19 @@ import {
   ApiUnavailableError,
   TIMEOUT_MS,
   askPet,
+  listConversations,
+  loginAccount,
+  registerAccount,
+  sendMessage,
   teachPet,
 } from "./api/client.js";
+import { App } from "./App.js";
+import {
+  LoginForm,
+  RegisterForm,
+  VerifyEmailPage,
+  takeTokenFromUrl,
+} from "./auth/AuthPages.js";
 
 describe("cliente API: errores diferenciados (diagnóstico Sprint 7)", () => {
   const originalFetch = globalThis.fetch;
@@ -132,5 +176,282 @@ describe("cliente API: errores diferenciados (diagnóstico Sprint 7)", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+describe("i18n Sprint 3: resolución de idioma de interfaz", () => {
+  it("el perfil manda sobre la elección manual y el navegador", () => {
+    expect(
+      resolveUiLocale({
+        profileLanguage: "en",
+        manualLanguage: "es",
+        browserLanguages: ["es-ES"],
+      }),
+    ).toBe("en");
+  });
+
+  it("sin perfil, la elección manual manda sobre el navegador", () => {
+    expect(
+      resolveUiLocale({
+        profileLanguage: null,
+        manualLanguage: "es",
+        browserLanguages: ["en-US"],
+      }),
+    ).toBe("es");
+  });
+
+  it("el navegador se recorre en orden y cae a inglés si nada está soportado", () => {
+    expect(resolveUiLocale({ browserLanguages: ["fr-FR", "es-MX"] })).toBe("es");
+    expect(resolveUiLocale({ browserLanguages: ["fr", "de"] })).toBe("en");
+    expect(resolveUiLocale({})).toBe("en");
+  });
+
+  it("un perfil no soportado se ignora y se sigue la cascada", () => {
+    expect(
+      resolveUiLocale({
+        profileLanguage: "ja",
+        manualLanguage: "es",
+        browserLanguages: ["en"],
+      }),
+    ).toBe("es");
+  });
+
+  it("el chino se resuelve por script según la región", () => {
+    const supported = ["zh-Hans", "zh-Hant", "en"];
+    expect(matchSupportedLanguage("zh-TW", supported)).toBe("zh-Hant");
+    expect(matchSupportedLanguage("zh-HK", supported)).toBe("zh-Hant");
+    expect(matchSupportedLanguage("zh-SG", supported)).toBe("zh-Hans");
+    expect(matchSupportedLanguage("zh", supported)).toBe("zh-Hans");
+    expect(matchSupportedLanguage("ZH_hans", supported)).toBe("zh-Hans");
+  });
+
+  it("RTL queda preparado para ar/ur y LTR para el resto", () => {
+    expect(isRtlLanguage("ar")).toBe(true);
+    expect(isRtlLanguage("ur-PK")).toBe(true);
+    expect(isRtlLanguage("es")).toBe(false);
+    expect(directionForLanguage("ar-EG")).toBe("rtl");
+    expect(directionForLanguage("ja")).toBe("ltr");
+  });
+
+  it("t() interpola variables y los plurales usan Intl.PluralRules", () => {
+    expect(interpolate("Hola {name}, tienes {n}", { name: "pulpo", n: 3 })).toBe(
+      "Hola pulpo, tienes 3",
+    );
+    expect(translate("en", "teachButton")).toBe(locales.en.teachButton);
+    expect(pluralCategory("ru", 5)).toBe("many");
+    expect(pluralCategory("ar", 2)).toBe("two");
+    expect(pluralCategory("en", 1)).toBe("one");
+  });
+});
+
+describe("auth Sprint 4: pantallas, token y cliente", () => {
+  const originalFetch = globalThis.fetch;
+
+  it("takeTokenFromUrl extrae el token y limpia la URL", () => {
+    const url = new URL("http://127.0.0.1:5173/verify-email?token=abc123&otro=1");
+    const { token, cleanUrl } = takeTokenFromUrl(url);
+    expect(token).toBe("abc123");
+    expect(cleanUrl).toContain("/verify-email?otro=1");
+    expect(cleanUrl).not.toContain("token=");
+    expect(takeTokenFromUrl(new URL("http://x.test/login")).token).toBeNull();
+  });
+
+  it("la página de verificación no muestra el token ni lo consume al renderizar", () => {
+    const html = renderToStaticMarkup(
+      <VerifyEmailPage
+        apiUrl="http://127.0.0.1:8001"
+        strings={locales.en}
+        token="TOKEN-SECRETO-NO-MOSTRAR"
+        onNavigate={() => {}}
+      />,
+    );
+    expect(html).toContain("Confirm verification");
+    expect(html).not.toContain("TOKEN-SECRETO-NO-MOSTRAR");
+  });
+
+  it("registro y login tienen autocomplete correcto", () => {
+    const registerHtml = renderToStaticMarkup(
+      <RegisterForm
+        apiUrl="http://127.0.0.1:8001"
+        strings={locales.es}
+        uiLanguage="es"
+        onNavigate={() => {}}
+      />,
+    );
+    expect(registerHtml).toContain('autoComplete="email"');
+    expect(registerHtml).toContain('autoComplete="new-password"');
+    expect(registerHtml).toContain('type="email"');
+    expect(registerHtml).toContain('type="password"');
+
+    const loginHtml = renderToStaticMarkup(
+      <LoginForm
+        apiUrl="http://127.0.0.1:8001"
+        strings={locales.en}
+        onNavigate={() => {}}
+        onLoggedIn={() => {}}
+      />,
+    );
+    expect(loginHtml).toContain('autoComplete="current-password"');
+    expect(loginHtml).toContain("Forgot your password?");
+  });
+
+  it("el selector de idioma y los botones de acceso se renderizan sin esperar a la mascota", () => {
+    const html = renderToStaticMarkup(<App />);
+    expect(html).toContain("account-bar");
+    // El locale inicial en Node depende del entorno: vale ES o EN.
+    expect(html).toMatch(/Screen language|Idioma de la pantalla/);
+    expect(html).toMatch(/Log in|Iniciar sesión/);
+    expect(html).toMatch(/Create account|Crear cuenta/);
+  });
+
+  it("registerAccount pide CSRF y envía credenciales + cabecera", async () => {
+    const seen: Array<{ url: string; init?: RequestInit }> = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      seen.push({ url, init });
+      const payload = String(url).endsWith("/api/auth/csrf")
+        ? { csrf_token: "tok-csrf" }
+        : { detail: "Registro recibido." };
+      return {
+        ok: true,
+        status: String(url).endsWith("/api/auth/csrf") ? 200 : 202,
+        json: async () => payload,
+      };
+    }) as unknown as typeof fetch;
+    try {
+      const response = await registerAccount("http://127.0.0.1:8001", {
+        email: "nueva@example.com",
+        password: "ClaveSegura123!",
+        ui_language: "en",
+      });
+      expect(response.detail).toBe("Registro recibido.");
+      expect(seen).toHaveLength(2);
+      const postInit = seen[1].init as RequestInit & { credentials?: string; headers?: Record<string, string> };
+      expect(postInit.credentials).toBe("include");
+      expect(postInit.headers?.["X-CSRFToken"]).toBe("tok-csrf");
+      expect(String(postInit.body)).not.toContain("tok-csrf");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("loginAccount devuelve el perfil y pide CSRF primero", async () => {
+    const seenUrls: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      seenUrls.push(String(url));
+      const payload = String(url).endsWith("/api/auth/csrf")
+        ? { csrf_token: "tok-2" }
+        : {
+            email: "a@example.com",
+            email_verified_at: null,
+            is_email_verified: false,
+            ui_language: "es",
+            preferred_content_language: null,
+            date_joined: "2026-12-29T00:00:00Z",
+          };
+      return { ok: true, status: 200, json: async () => payload };
+    }) as unknown as typeof fetch;
+    try {
+      const me = await loginAccount("http://127.0.0.1:8001", {
+        email: "a@example.com",
+        password: "ClaveSegura123!",
+      });
+      expect(me.email).toBe("a@example.com");
+      expect(seenUrls[0]).toContain("/api/auth/csrf");
+      expect(seenUrls[1]).toContain("/api/auth/login");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("conversaciones Sprint 5: cliente y transcript", () => {
+  const originalFetch = globalThis.fetch;
+
+  it("sendMessage pide CSRF, envía la clave de idempotencia y credenciales", async () => {
+    const seen: Array<{ url: string; init?: RequestInit }> = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      seen.push({ url: String(url), init });
+      const payload = String(url).endsWith("/api/auth/csrf")
+        ? { csrf_token: "tok-5" }
+        : {
+            conversation: {
+              id: "conv-1",
+              title: "Hola",
+              content_language: "es",
+              created_at: "2026-12-29T00:00:00Z",
+              updated_at: "2026-12-29T00:00:00Z",
+              archived_at: null,
+            },
+            user_message: {
+              id: "m1",
+              role: "user",
+              kind: "ask",
+              content: "¿Hola?",
+              language: "es",
+              outcome: null,
+              concept_term: null,
+              learned_from_language: null,
+              created_at: "2026-12-29T00:00:00Z",
+            },
+            assistant_message: {
+              id: "m2",
+              role: "assistant",
+              kind: "response",
+              content: "No sé qué es eso todavía. ¿Me lo enseñas?",
+              language: "es",
+              outcome: "unknown",
+              concept_term: null,
+              learned_from_language: null,
+              created_at: "2026-12-29T00:00:00Z",
+            },
+            replayed: false,
+          };
+      return { ok: true, status: 200, json: async () => payload };
+    }) as unknown as typeof fetch;
+    try {
+      const result = await sendMessage("http://127.0.0.1:8001", "conv-1", {
+        kind: "ask",
+        content: "¿Hola?",
+        language: "es",
+        idempotency_key: "clave-1",
+      });
+      expect(result.assistant_message.outcome).toBe("unknown");
+      const post = seen[1];
+      expect(post.url).toContain("/api/conversations/conv-1/messages");
+      const init = post.init as RequestInit & { credentials?: string; headers?: Record<string, string> };
+      expect(init.credentials).toBe("include");
+      expect(init.headers?.["X-CSRFToken"]).toBe("tok-5");
+      expect(String(init.body)).toContain('"idempotency_key":"clave-1"');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("listConversations construye la ruta paginada", async () => {
+    globalThis.fetch = (async (url: string) => {
+      expect(String(url)).toContain("/api/conversations?limit=50&offset=0");
+      return { ok: true, status: 200, json: async () => [] };
+    }) as unknown as typeof fetch;
+    try {
+      await expect(listConversations("http://127.0.0.1:8001")).resolves.toEqual([]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("el transcript renderiza mensajes del servidor (ids string, dir auto)", () => {
+    const html = renderToStaticMarkup(
+      <ChatTranscript
+        label="Conversación"
+        emptyText="vacío"
+        messages={[
+          { id: "srv-1", role: "user", text: "Los coches tienen cuatro ruedas" },
+          { id: "srv-2", role: "pet", text: "A car has four wheels.", chip: "Lo recuerda" },
+        ]}
+      />,
+    );
+    expect(html).toContain("Los coches tienen cuatro ruedas");
+    expect(html).toContain('dir="auto"');
+    expect(html).toContain("A car has four wheels.");
   });
 });

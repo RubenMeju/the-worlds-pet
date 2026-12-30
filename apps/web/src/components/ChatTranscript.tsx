@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 export interface ChatMessage {
-  id: number;
+  id: string | number;
   role: "user" | "pet";
   text: string;
   chip?: string;
@@ -36,7 +36,7 @@ export function ChatTranscript({ messages, emptyText, label }: ChatTranscriptPro
               {message.chip && (
                 <span className="outcome-chip">{message.chip}</span>
               )}{" "}
-              <span>{message.text}</span>
+              <span dir="auto">{message.text}</span>
             </li>
           ))
         )}

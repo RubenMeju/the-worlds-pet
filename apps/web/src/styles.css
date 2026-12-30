@@ -80,6 +80,36 @@ body {
   font-size: 0.9rem;
 }
 
+.account-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: center;
+  margin-block-end: 1rem;
+}
+
+.account-bar button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.45rem 1rem;
+  border: 0;
+  border-radius: 999px;
+  color: #21303f;
+  background: #ffefdb;
+  cursor: pointer;
+}
+
+.interaction-form input {
+  width: 100%;
+  font: inherit;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #c8d2dc;
+  border-radius: 0.6rem;
+  background: #ffffff;
+  color: #21303f;
+}
+
 .interaction-form textarea {
   width: 100%;
   font: inherit;
@@ -303,6 +333,57 @@ body {
 
 .pet-stage[data-action="curious"] .pet-body {
   transform: rotate(-2.5deg);
+}
+
+/* Prueba de integración 3D temporal: hueco proporcionado al placeholder. */
+.pet-canvas-wrap {
+  position: relative;
+  z-index: 1;
+  width: min(30rem, 100%);
+  height: 23rem;
+  margin-inline: auto;
+}
+
+.pet-canvas-mount,
+.pet-canvas-mount canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.pet-canvas-mount canvas {
+  display: block;
+}
+
+.pet-error-note {
+  color: #b3261e;
+}
+
+.pet-eval-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.5rem;
+  color: #5b6b7a;
+  font-size: 0.85rem;
+}
+
+.pet-eval-controls select,
+.pet-eval-controls button {
+  font: inherit;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid #c8d2dc;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #21303f;
+  cursor: pointer;
+}
+
+@media (max-width: 30rem) {
+  .pet-canvas-wrap {
+    height: 17rem;
+  }
 }
 
 .transcript {

@@ -61,18 +61,43 @@ ALLOWED_HOSTS = _env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserve
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
+    # accounts antes que auth: el modelo de usuario personalizado es el
+    # AUTH_USER_MODEL; el grafo resuelve sus M2M (PermissionsMixin) contra
+    # las migraciones de auth vía dependencia swappable, sin ciclo.
+    "accounts",
     "django.contrib.auth",
+    "django.contrib.sessions",
     "corsheaders",
     "rest_framework",
     "drf_spectacular",
     "worldpet",
 ]
 
+# Sprint 1 (Fase 3 multiusuario): usuario por email, introducido antes de la
+# primera FK a usuario del proyecto (auth_user estaba vacío).
+AUTH_USER_MODEL = "accounts.User"
+
+# Sprint 2: política de contraseñas (validación en registro y cambio).
+AUTH_PASSWORD_VALIDATORS = [
+    {
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
+        "OPTIONS": {"user_attributes": ("email",)},
+    },
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 10},
+    },
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -94,6 +119,15 @@ DATABASES = {
     }
 }
 
+# Guarda de entorno e2e (Sprint 5): con WORLDS_PET_RUNTIME=e2e la BD debe
+# ser la aislada *_e2e; jamás la de desarrollo ni la de tests de pytest.
+if os.environ.get("WORLDS_PET_RUNTIME", "").strip().lower() == "e2e":
+    _db_name = (_parsed_db.get("NAME") or "").strip()
+    if not (_db_name.startswith("worlds_pet_e2e") and _db_name != "worlds_pet"):
+        raise ImproperlyConfigured(
+            "WORLDS_PET_RUNTIME=e2e exige una base *_e2e (p. ej. worlds_pet_e2e)."
+        )
+
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_I18N = True
@@ -101,15 +135,50 @@ USE_TZ = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-CORS_ALLOWED_ORIGINS = _env_list("WEB_ORIGIN", "http://localhost:5173")
+CORS_ALLOWED_ORIGINS = _env_list(
+    "WEB_ORIGIN", "http://localhost:5173,http://127.0.0.1:5173"
+)
 CSRF_TRUSTED_ORIGINS = _env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+
+# Sesiones persistidas en BD (Sprint 1): la cookie solo lleva el ID de sesión;
+# sobreviven al reinicio del backend mientras se conserve BD y SECRET_KEY.
+SESSION_ENGINE = "django.contrib.sessions.backends.db"
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAME_SITE = "Lax"
+SESSION_COOKIE_SECURE = _env_bool("SESSION_COOKIE_SECURE", default=not DEBUG)
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 14
+# La cookie CSRF no es httpOnly: el frontend la lee para el double-submit
+# (patrón del Sprint 2). La de sesión sí es httpOnly (arriba).
+CSRF_COOKIE_SAME_SITE = "Lax"
+CSRF_COOKIE_SECURE = _env_bool("CSRF_COOKIE_SECURE", default=not DEBUG)
+CSRF_COOKIE_HTTPONLY = False
 
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
     # Fase 1 sin autenticación: las vistas públicas lo declaran explícitamente.
     "DEFAULT_AUTHENTICATION_CLASSES": [],
+    # Tasas por scope para las vistas de auth (Sprint 2). Sin clases por
+    # defecto: teach/ask no cambian hasta el Sprint 5.
+    "DEFAULT_THROTTLE_RATES": {
+        "auth_register": "5/day",
+        "auth_login": "10/min",
+        "auth_authenticated": "10/min",
+        "auth_resend": "5/day",
+        "auth_reset_request": "5/day",
+        "auth_token_confirm": "10/min",
+        # Sprint 5: conversación/ask/teach/history por cuenta (valores
+        # iniciales configurables; la caché LocMem es por proceso).
+        "conv_create": "30/day",
+        "pet_ask": "30/min",
+        "pet_teach": "10/min",
+        "history_read": "120/min",
+    },
 }
+
+# CORS con credenciales solo a orígenes explícitos (WEB_ORIGIN, arriba):
+# nunca comodín, porque las vistas de auth usan cookie de sesión.
+CORS_ALLOW_CREDENTIALS = True
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "THE WORLD'S PET API",
@@ -146,6 +215,48 @@ def _env_float_or_none(name: str) -> float | None:
         raise ImproperlyConfigured(f"{name} no puede ser negativo.")
     return value
 
+
+# --- Email (Sprint 4): verificación y recuperación ---------------------------
+# Desarrollo: console (0 USD, nada sale de la máquina). Tests: locmem.
+# Producción: SMTP configurado por entorno; console está prohibido fuera de
+# DEBUG para que un enlace con token nunca se imprima en logs de producción.
+EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "").strip() or (
+    "django.core.mail.backends.console.EmailBackend"
+    if DEBUG
+    else "django.core.mail.backends.smtp.EmailBackend"
+)
+if not DEBUG and EMAIL_BACKEND.endswith("console.EmailBackend"):
+    raise ImproperlyConfigured(
+        "El backend de email console no está permitido fuera de DEBUG."
+    )
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "localhost").strip()
+EMAIL_PORT = _env_int("EMAIL_PORT", 587)
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "").strip()
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = _env_bool("EMAIL_USE_TLS", default=not DEBUG)
+EMAIL_USE_SSL = _env_bool("EMAIL_USE_SSL", default=False)
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "").strip() or (
+    "no-reply@localhost" if DEBUG else ""
+)
+if EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend":
+    if not EMAIL_HOST or not DEFAULT_FROM_EMAIL:
+        raise ImproperlyConfigured(
+            "Con EMAIL_BACKEND=smtp faltan EMAIL_HOST o DEFAULT_FROM_EMAIL."
+        )
+    if bool(EMAIL_HOST_USER) != bool(EMAIL_HOST_PASSWORD):
+        raise ImproperlyConfigured(
+            "EMAIL_HOST_USER y EMAIL_HOST_PASSWORD deben ir juntos."
+        )
+FRONTEND_BASE_URL = os.environ.get("FRONTEND_BASE_URL", "").strip().rstrip("/") or (
+    CORS_ALLOWED_ORIGINS[0] if CORS_ALLOWED_ORIGINS else "http://127.0.0.1:5173"
+)
+EMAIL_VERIFY_TTL_HOURS = _env_int("EMAIL_VERIFY_TTL_HOURS", 24)
+PASSWORD_RESET_TTL_HOURS = _env_int("PASSWORD_RESET_TTL_HOURS", 1)
+EMAIL_TOKEN_RESEND_COOLDOWN_SECONDS = _env_int(
+    "EMAIL_TOKEN_RESEND_COOLDOWN_SECONDS", 60
+)
+if EMAIL_VERIFY_TTL_HOURS <= 0 or PASSWORD_RESET_TTL_HOURS <= 0:
+    raise ImproperlyConfigured("Los TTL de tokens de email deben ser > 0.")
 
 # Límite de longitud de la pregunta en POST /api/ask (caracteres Unicode).
 ASK_QUESTION_MAX_LENGTH = _env_int("ASK_QUESTION_MAX_LENGTH", 500)

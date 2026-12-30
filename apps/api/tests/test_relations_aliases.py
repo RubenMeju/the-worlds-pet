@@ -3,6 +3,8 @@
 import pytest
 from rest_framework.test import APIClient
 
+from conftest import make_auth_api_client
+
 from worldpet import learning, retrieval, services
 from worldpet.evaluation.cases import MEMORY_CASES
 from worldpet.evaluation.runner import EvaluationRunner, canned_provider
@@ -230,7 +232,7 @@ def test_memory_sequences_are_isolated_and_reproducible(pet):
 
 def test_endpoint_teach_then_ask_cross_language(client, pet):
     # client fixture vía APIClient directo para no depender del fixture local.
-    api = APIClient()
+    api = make_auth_api_client("relations@example.com")
     response = api.post(
         "/api/ask",
         {"question": "¿Cuántos corazones tiene un pulpo?", "language": "es"},

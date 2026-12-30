@@ -463,3 +463,200 @@ ejecución posterior registrada aquí; se conserva como histórico.
   documentar el override local; hasta decidir, rige lo implementado hoy.
 - **Sin commits todavía:** todo lo anterior sigue en el árbol de trabajo a la
   espera de la secuencia de commits propuesta y aprobada por separado.
+
+## Fase 3 — Sprint 1: fundación de identidad (29 dic 2026)
+
+Ejecutado tras aprobación expresa (N1–N3). Sin registro ni login públicos
+todavía (Sprint 2); sin cambios en teach/ask, pet ni memoria.
+
+- **Usuario personalizado:** app nueva `accounts` con `User`
+  (`AbstractBaseUser` + `PermissionsMixin`, email como `USERNAME_FIELD`) y
+  `AUTH_USER_MODEL = "accounts.User"`, antes de la primera FK a usuario.
+  Pre-chequeo de solo lectura: `auth_user` tenía 0 filas (sin superusuarios);
+  la tabla queda huérfana e inerte en la BD existente. Campos
+  `email_verified_at`, `ui_language` (solo `es`/`en`, con validador) y
+  `preferred_content_language`, todos anulables. `get_full_name()` devuelve `""`.
+- **Unicidad de email:** el manager normaliza el email completo a minúsculas
+  y el modelo añade `UniqueConstraint(Lower("email"))` en PostgreSQL, que
+  rechaza duplicados por caja incluso saltando el manager.
+- **Migraciones:** `accounts.0001_initial` (dependencia swappable correcta
+  hacia `auth.0012`, sin ciclo) + `sessions.0001_initial` al activar la app.
+  Aplicadas sobre la BD local sin tocar datos: `pet` sigue siendo 1 fila
+  `id=1`; conceptos/claims/contribuciones intactos; `accounts_user` nace vacía.
+- **Sesiones:** motor en BD, cookie httpOnly `SameSite=Lax`, `Secure` según
+  entorno (`SESSION_COOKIE_SECURE`/`CSRF_COOKIE_SECURE`, por defecto no-DEBUG),
+  edad 14 días; middleware de sesión y autenticación tras CSRF. Sobreviven al
+  reinicio del backend mientras se conserven BD y `DJANGO_SECRET_KEY`.
+- **`GET /api/auth/me`:** único endpoint nuevo, con `SessionAuthentication`
+  declarada en la vista (la política global de DRF no cambia). Comportamiento
+  real fijado por test: anónimo ⇒ **403** (DRF no define `authenticate_header`
+  para sesiones; no se fuerza 401). La sesión se ejerce en tests con
+  `login()`/`force_login()` del cliente Django, **no** con login público.
+- **Tests:** 11 nuevos (`tests/test_accounts_sprint1.py`); suite total
+  149 backend + 9 frontend, typecheck y build OK; `check` y
+  `makemigrations --check` limpios. Migraciones probadas desde BD de tests
+  limpia y aplicadas sobre la local con recuento antes/después.
+- **Limitaciones para el Sprint 2:** login/logout públicos y CSRF anónimo
+  (subclase que lo exija también sin sesión), registro, throttling de
+  credenciales y validadores de contraseña quedan pendientes; las rutas
+  teach/ask siguen con su permiso actual hasta el Sprint 5, solo en local.
+
+## Fase 3 — Sprint 2: API de cuentas, CSRF anónimo y throttling (29 dic 2026)
+
+Endpoints nuevos bajo `/api/auth/` (sin migración; el modelo ya venía del
+Sprint 1): `GET csrf` (instala la cookie), `POST register` (202 genérico
+siempre: mismo cuerpo exista o no el email; crea la cuenta **sin verificar**),
+`POST login` (401 genérico; `login()` rota la sesión), `POST logout`,
+`GET/PATCH me` (idioma de interfaz `es`/`en` e idioma de contenido BCP 47
+canonizado), `POST change-password` (exige la actual, valida la nueva,
+actualiza el hash de la sesión actual y revoca las demás).
+
+- **CSRF anónimo:** `CsrfEnforcingSessionAuthentication` aplica
+  `enforce_csrf` en todo método inseguro antes de delegar, declarada por
+  vista en auth. Probado con `Client(enforce_csrf_checks=True)`: POST sin
+  token ⇒ 403 también sin sesión; con token ⇒ pasa. La política global de
+  DRF y teach/ask no cambian hasta el Sprint 5.
+- **Validadores de contraseña:** similitud con el email, longitud mínima 10,
+  comunes y numéricas, en registro y cambio.
+- **Throttling:** scopes `auth_register` (5/day), `auth_login` (10/min) y
+  `auth_authenticated` (10/min), con clave hasheada de email+IP (o id de
+  usuario). Caché LocMem por proceso en local; compartir caché es requisito
+  previo a un despliegue multiproceso (Sprints 7/9), no de este sprint.
+- **Perfil:** `ui_language` solo admite `es`/`en` (assistant de la ola i18n
+  actual); `preferred_content_language` acepta cualquier BCP 47 válido
+  canonizado (`zh-hans` → `zh-Hans`). Sin registro de baja ni verificación
+  por email todavía (Sprints 7 y 4).
+- **Tests:** 11 nuevos (`tests/test_accounts_sprint2.py`); suite total
+  160 backend + 9 frontend, typecheck/build y schema OpenAPI regenerado sin
+  avisos. `makemigrations --check` limpio (sin cambios de esquema).
+
+## Fase 3 — Sprint 3: núcleo i18n sin i18next (29 dic 2026)
+
+Base multilingüe antes de las pantallas de registro/login (Sprint 4), sin
+dependencias nuevas y sin tocar backend salvo consumir lo del Sprint 2.
+
+- **Catálogos tipados y `t()` propia:** `locales.ts` mantiene los dicts
+  `es`/`en` con paridad de claves verificada por test; se añaden
+  `translate()` (fallback a inglés e interpolación `{var}`),
+  `pluralCategory()` vía `Intl.PluralRules` y `translatePlural()` por
+  convención `<base>_<categoría>`. i18next no se adopta todavía: con dos
+  locales y sin plurales en uso, el coste no se justifica; la interfaz
+  interna (`translate`) permite adoptarlo en una oleada posterior sin
+  reescribir componentes.
+- **Resolución de idioma de interfaz** (`resolveUiLocale`, pura y testeada):
+  perfil guardado > elección manual en este navegador > `navigator.languages`
+  en orden (exacto → chino por script/región → subtag primario) > inglés.
+  Al montar, si hay sesión se aplica el perfil y, si el perfil no tenía
+  idioma, se guarda el resuelto vía `PATCH /me` (con credenciales + CSRF del
+  cliente). Cambiar el selector autenticado actualiza el perfil y **no**
+  escribe la preferencia manual anónima; sin sesión solo persiste en
+  `localStorage`. Sin sesión, si `fetchMe` falla, la app sigue con lo local.
+- **Separación interfaz/contenido:** el composer gana un selector propio de
+  idioma del mensaje (independiente del de pantalla); enseñar/preguntar
+  envían `contentLanguage` y su `dir` sigue al contenido. Cambiar la
+  pantalla no arrastra el idioma de contenido si la persona ya lo eligió a
+  mano. La preferencia de contenido se recuerda en el navegador y, con
+  sesión, también en `preferred_content_language` del perfil.
+- **Preparación, no promesas:** constants `TARGET_LANGUAGES` (14 tags) y
+  `LANGUAGE_NAMES` (autónimos) ya existen; `SUPPORTED_UI_LANGUAGES` y
+  `SUPPORTED_CONTENT_LANGUAGES` arrancan en `es`/`en` y solo crecen por
+  oleadas con criterios de calidad. `ar`/`ur` ya resuelven `dir=rtl` en
+  documento y burbujas (`dir="auto"` por mensaje), aunque sus catálogos
+  llegan en su oleada.
+- **Tests:** 7 nuevos en `frontend.test.tsx` (matriz completa del resolver,
+  chino por región, RTL, `t()`/interpolación/plurales); suite total
+  160 backend + 16 frontend, typecheck y build OK. Sin cambios de esquema.
+
+## Fase 3 — Sprint 4: verificación de email y recuperación (29 dic 2026)
+
+Flujo completo en local con backend de email `console` (tests: `locmem`);
+sin correos reales, sin SMTP, presupuesto 0 USD y sin tocar teach/ask.
+
+- **Tokens:** `accounts.EmailToken` (migración `accounts.0002`, aditiva):
+  solo se guarda el SHA-256 del secreto (`secrets.token_urlsafe(32)`),
+  caducidad 24 h (verificar) / 1 h (reset), cooldown de reemisión 60 s, todo
+  configurable por entorno. `issue()` invalida los anteriores del mismo
+  usuario+propósito; el consumo bloquea la fila (`select_for_update`) y marca
+  `used_at` en la misma transacción que la acción — probado incluso con dos
+  consumos concurrentes en hilos (solo uno pasa). El reset valida la
+  contraseña **antes** de consumir (una débil no gasta el token) y **no**
+  verifica el email.
+- **Endpoints:** `verify/resend`, `verify/confirm`, `password-reset/request`
+  y `password-reset/confirm`, además del registro integrado (emite y envía;
+  duplicado sin verificar reemite con cooldown; verificado no envía nada).
+  Respuestas genéricas anti-enumeración y throttles por scope (reenvío/reset
+  5/día por email+IP; confirmaciones 10/min por IP). Fallo de envío ⇒ mismo
+  202, log solo con tipo de excepción (nunca token/enlace/credenciales).
+- **Configuración:** `EMAIL_BACKEND` (console por defecto solo con `DEBUG`;
+  prohibido fuera de DEBUG), `EMAIL_HOST/PORT/HOST_USER/HOST_PASSWORD/
+  USE_TLS`, `DEFAULT_FROM_EMAIL`, `FRONTEND_BASE_URL` y TTLs por entorno;
+  SMTP incompleto ⇒ error de arranque claro. LocMem de throttling sigue
+  siendo por proceso: caché compartida antes de desplegar (Sprints 7/9).
+- **Frontend:** pantallas de registro/login/verificar/recuperar/restablecer
+  y perfil con cambio de contraseña (ES/EN, sin router nuevo: `pathname` +
+  `pushState`); el token se lee de la URL, se limpia con `replaceState` al
+  instante, vive solo en memoria y la confirmación es un POST por botón
+  (abrir el enlace no lo consume); `Referrer-Policy: no-referrer` en el
+  HTML. Integración Sprint 3: `applyProfileResolution()` reutilizada tras
+  login, selector desactivado mientras se resuelve la sesión, selector
+  visible también si la carga del pet falla, y al cerrar sesión se vuelve a
+  la preferencia anónima sin contaminar el `manual` del navegador. Las rutas
+  teach/ask no cambian en este sprint (permisos en el Sprint 5).
+- **Tests:** 13 nuevos en backend (hash, un uso, caducidad, propósito
+  cruzado, reemisión, concurrencia, cooldown, antienumeración, fallo de
+  envío sin fuga, revocación de sesiones solo del usuario) y 6 en frontend;
+  suite total 173 backend + 22 frontend, sin migraciones más allá de la
+  `0002`. La BD local quedó con las tablas nuevas vacías y la memoria
+  intacta (pet 1, concepts/claims/contributions previos).
+
+## Fase 3 — Sprint 5: historial privado, aislamiento y memoria colectiva (29 dic 2026)
+
+Cuentas independientes, una única mascota y una única memoria colectiva.
+Detalle de diseño en `docs/architecture/conversations-and-memory.md`.
+
+- **Modelos (migración `worldpet.0003`, aditiva):** `Conversation`
+  (owner CASCADE, título nullable, `content_language`, `archived_at`),
+  `Message` (role/kind, contenido, idioma, outcome/concepto/origen solo
+  visibles para el dueño, `origin_contribution` SET_NULL interno) y
+  `MessageOperation` (registro de idempotencia no serializado);
+  `Contribution.submitted_by` FK nullable `SET_NULL` sin backfill (las
+  aportaciones legadas conservan `submitted_by=NULL` y su `session_ref`).
+- **Ownership:** todo acceso parte de `filter(owner=request.user)`; UUID
+  ajeno ⇒ 404 en leer, enviar, titular, archivar y borrar. El propietario
+  nunca viene del payload. `GET /api/pet` expone ahora `id=1` y sigue
+  anónimo (solo presentación, sin datos privados).
+- **Permisos unificados:** anónimo 403 en ask/teach/historial; sin verificar
+  pregunta sí y enseña no (`IsVerifiedUser`); verificado todo. Aplica igual
+  a las rutas legadas (wrappers sin persistencia de conversación) y a las
+  nuevas. `actor_type="user"` con cuenta; la idempotencia clásica pasa a
+  ser por `submitted_by` y la corroboración exige otra cuenta distinta.
+- **Idempotencia por operación:** `idempotency_key` única por
+  (usuario, conversación) con hash de payload: replay completado devuelve el
+  resultado original sin repetir IA, payload distinto ⇒ 409, en curso ⇒ 409.
+  Si la memoria se confirmó y falla el historial, la operación queda en
+  `memory_recorded` (resultado+contribución guardados) y el reintento con la
+  misma clave repara el par sin segunda extracción ni duplicados. No hay
+  atomicidad total entre las dos transacciones; queda documentado.
+- **Flujos:** preguntar persiste el par tras recuperar de la memoria global
+  (nunca crea/toca conocimiento ni envía el historial al proveedor);
+  enseñar rechazado no guarda el texto del usuario; pendiente visible solo
+  para el autor con su contribución en revisión; proveedor caído ⇒ par
+  `unavailable` sin memoria parcial. Borrar conversación es físico y no toca
+  memoria; la baja de cuenta sigue sin habilitarse (groundwork `SET_NULL`).
+- **Frontend:** lista/activa/nueva/título/archivar/eliminar con confirmación
+  que avisa de que lo aceptado permanece; paginación de mensajes (últimos
+  100, «cargar anteriores» desde el final); composer deshabilitado para
+  anónimos y modo enseñar para no verificados; reintento con la misma clave;
+  el ID activo local es solo navegación validada contra el servidor.
+- **Throttling:** crear conversación 30/día, preguntar 30/min, enseñar
+  10/min y lecturas 120/min por cuenta (configurables). LocMem sigue siendo
+  por proceso: caché compartida antes de desplegar.
+- **E2E:** `scripts/e2e-local.sh` con BD aislada `worlds_pet_e2e` (guardas de
+  nombre, reset solo con confirmación exacta, `AI_PROVIDER=mock`, correo por
+  consola); creada y sembrada en validación con `pet.id=1` y sin conceptos.
+- **Tests:** 11 nuevos de backend (criterio coches ES→EN con dos cuentas y
+  CSRF real, aislamiento 404 en todos los verbos, matriz de permisos en
+  rutas viejas y nuevas, idempotencia, fallo tras memoria sin segunda
+  extracción, paginación/título/archivo, 429) y 3 de frontend; suite total
+  184 backend + 25 frontend. Sin llamadas al proveedor real (mock/falso).
+

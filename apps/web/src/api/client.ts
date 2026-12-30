@@ -12,10 +12,23 @@
 import type {
   AskRequest,
   AskResponse,
+  ConversationCreateRequest,
+  ConversationResponse,
+  DetailResponse,
+  EmailOnlyRequest,
   HealthResponse,
+  LoginRequest,
+  MeResponse,
+  MeUpdateRequest,
+  MessageResponse,
   PetState,
+  RegisterRequest,
+  ResetConfirmRequest,
+  SendMessageRequest,
+  SendMessageResponse,
   TeachRequest,
   TeachResponse,
+  TokenRequest,
 } from "./types.js";
 
 // 35 s: por encima del timeout de IA del backend, para no abortar respuestas
@@ -43,6 +56,19 @@ export class ApiTimeoutError extends Error {
   }
 }
 
+/** Error HTTP con status/payload para que la UI mapee mensajes localizados
+ * sin mostrar jamás el `detail` crudo del servidor ni tokens. */
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly payload: unknown;
+  constructor(status: number, payload: unknown) {
+    super(`Respuesta no válida (${status})`);
+    this.name = "ApiRequestError";
+    this.status = status;
+    this.payload = payload;
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -59,6 +85,9 @@ async function requestJson(
   try {
     response = await fetch(`${apiUrl}${path}`, {
       ...init,
+      // «include» siempre: la API de auth usa cookie de sesión (ya hay CORS
+      // con credenciales solo para orígenes explícitos en el backend).
+      credentials: "include",
       signal: controller.signal,
     });
   } catch (error) {
@@ -76,7 +105,11 @@ async function requestJson(
       throw new ApiUnavailableError(petText);
     }
   }
-  if (!response.ok || !isRecord(payload)) {
+  if (response.status === 204) return {};
+  if (!response.ok) {
+    throw new ApiRequestError(response.status, payload);
+  }
+  if (!isRecord(payload)) {
     throw new Error(`Respuesta no válida (${response.status})`);
   }
   return payload;
@@ -88,6 +121,210 @@ export async function fetchHealth(apiUrl: string): Promise<HealthResponse> {
 
 export async function fetchPet(apiUrl: string): Promise<PetState> {
   return (await requestJson(apiUrl, "/api/pet")) as PetState;
+}
+
+/** Token CSRF de la cookie (no httpOnly) para el double-submit. */
+export function getCsrfToken(): string | null {
+  if (typeof document === "undefined") return null;
+  for (const part of document.cookie.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === "csrftoken") return rest.join("=");
+  }
+  return null;
+}
+
+export async function fetchCsrfToken(apiUrl: string): Promise<string> {
+  const payload = (await requestJson(apiUrl, "/api/auth/csrf")) as Record<
+    string,
+    unknown
+  >;
+  const token = payload["csrf_token"];
+  if (typeof token !== "string" || !token) {
+    throw new Error("Respuesta de /api/auth/csrf sin token");
+  }
+  return token;
+}
+
+/** Perfil propio; lanza si no hay sesión (403) o falla la red. */
+export async function fetchMe(apiUrl: string): Promise<MeResponse> {
+  return (await requestJson(apiUrl, "/api/auth/me")) as MeResponse;
+}
+
+export async function ensureCsrfToken(apiUrl: string): Promise<string> {
+  return getCsrfToken() ?? (await fetchCsrfToken(apiUrl));
+}
+
+async function authPost<T>(
+  apiUrl: string,
+  path: string,
+  body: unknown,
+): Promise<T> {
+  const token = await ensureCsrfToken(apiUrl);
+  return (await requestJson(apiUrl, path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-CSRFToken": token },
+    body: JSON.stringify(body),
+  })) as T;
+}
+
+export async function updateMe(
+  apiUrl: string,
+  patch: MeUpdateRequest,
+): Promise<MeResponse> {
+  const token = await ensureCsrfToken(apiUrl);
+  return (await requestJson(apiUrl, "/api/auth/me", {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CSRFToken": token,
+    },
+    body: JSON.stringify(patch),
+  })) as MeResponse;
+}
+
+export async function registerAccount(
+  apiUrl: string,
+  body: RegisterRequest,
+): Promise<DetailResponse> {
+  return authPost<DetailResponse>(apiUrl, "/api/auth/register", body);
+}
+
+export async function loginAccount(
+  apiUrl: string,
+  body: LoginRequest,
+): Promise<MeResponse> {
+  return authPost<MeResponse>(apiUrl, "/api/auth/login", body);
+}
+
+export async function logoutAccount(apiUrl: string): Promise<void> {
+  await authPost(apiUrl, "/api/auth/logout", {});
+}
+
+export async function changePassword(
+  apiUrl: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  await authPost(apiUrl, "/api/auth/change-password", {
+    current_password: currentPassword,
+    new_password: newPassword,
+  });
+}
+
+export async function resendVerification(
+  apiUrl: string,
+  email: string,
+): Promise<DetailResponse> {
+  const body: EmailOnlyRequest = { email };
+  return authPost<DetailResponse>(apiUrl, "/api/auth/verify/resend", body);
+}
+
+export async function confirmVerification(
+  apiUrl: string,
+  token: string,
+): Promise<DetailResponse> {
+  const body: TokenRequest = { token };
+  return authPost<DetailResponse>(apiUrl, "/api/auth/verify/confirm", body);
+}
+
+export async function requestPasswordReset(
+  apiUrl: string,
+  email: string,
+): Promise<DetailResponse> {
+  const body: EmailOnlyRequest = { email };
+  return authPost<DetailResponse>(
+    apiUrl,
+    "/api/auth/password-reset/request",
+    body,
+  );
+}
+
+export async function confirmPasswordReset(
+  apiUrl: string,
+  body: ResetConfirmRequest,
+): Promise<DetailResponse> {
+  return authPost<DetailResponse>(
+    apiUrl,
+    "/api/auth/password-reset/confirm",
+    body,
+  );
+}
+
+export async function listConversations(
+  apiUrl: string,
+  limit = 50,
+  offset = 0,
+): Promise<ConversationResponse[]> {
+  return (await requestJson(
+    apiUrl,
+    `/api/conversations?limit=${limit}&offset=${offset}`,
+  )) as ConversationResponse[];
+}
+
+export async function createConversation(
+  apiUrl: string,
+  body: ConversationCreateRequest = {},
+): Promise<ConversationResponse> {
+  return authPost<ConversationResponse>(apiUrl, "/api/conversations", body);
+}
+
+export async function listMessages(
+  apiUrl: string,
+  conversationId: string,
+  limit = 100,
+  offset = 0,
+): Promise<MessageResponse[]> {
+  return (await requestJson(
+    apiUrl,
+    `/api/conversations/${conversationId}/messages?limit=${limit}&offset=${offset}`,
+  )) as MessageResponse[];
+}
+
+export async function sendMessage(
+  apiUrl: string,
+  conversationId: string,
+  body: SendMessageRequest,
+): Promise<SendMessageResponse> {
+  return authPost<SendMessageResponse>(
+    apiUrl,
+    `/api/conversations/${conversationId}/messages`,
+    body,
+  );
+}
+
+export async function updateConversationTitle(
+  apiUrl: string,
+  conversationId: string,
+  title: string,
+): Promise<ConversationResponse> {
+  const token = await ensureCsrfToken(apiUrl);
+  return (await requestJson(apiUrl, `/api/conversations/${conversationId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", "X-CSRFToken": token },
+    body: JSON.stringify({ title }),
+  })) as ConversationResponse;
+}
+
+export async function archiveConversation(
+  apiUrl: string,
+  conversationId: string,
+): Promise<ConversationResponse> {
+  return authPost<ConversationResponse>(
+    apiUrl,
+    `/api/conversations/${conversationId}/archive`,
+    {},
+  );
+}
+
+export async function deleteConversation(
+  apiUrl: string,
+  conversationId: string,
+): Promise<void> {
+  const token = await ensureCsrfToken(apiUrl);
+  await requestJson(apiUrl, `/api/conversations/${conversationId}`, {
+    method: "DELETE",
+    headers: { "X-CSRFToken": token },
+  });
 }
 
 export async function askPet(
@@ -145,21 +382,3 @@ export async function teachPet(
   return payload as unknown as TeachResponse;
 }
 
-/**
- * Referencia de sesión opaca y provisional (sin identidad ni cuentas):
- * solo la usa el backend para idempotencia de reintentos del mismo envío.
- */
-export function getSessionRef(): string {
-  try {
-    const existing = window.localStorage.getItem("worldpet-session-ref");
-    if (existing) return existing;
-    const created =
-      typeof window.crypto?.randomUUID === "function"
-        ? window.crypto.randomUUID()
-        : `s-${Date.now()}-${Math.random()}`;
-    window.localStorage.setItem("worldpet-session-ref", created);
-    return created;
-  } catch {
-    return "sin-sesion";
-  }
-}

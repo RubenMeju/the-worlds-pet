@@ -3,6 +3,8 @@
 import pytest
 from rest_framework.test import APIClient
 
+from conftest import make_auth_api_client
+
 from worldpet import retrieval, services
 from worldpet.ai import (
     MockAIProvider,
@@ -109,7 +111,7 @@ class CountingProvider(MockAIProvider):
 
 @pytest.fixture
 def client():
-    return APIClient()
+    return make_auth_api_client("asker@example.com")
 
 
 # --- A/G: conocimiento existente ES -> EN --------------------------------------
@@ -193,7 +195,7 @@ def test_knowledge_survives_new_request_contexts(client):
     assert first.json()["status"] == "known"
 
     # Nueva sesión/petición, sin estado en proceso: relee de PostgreSQL.
-    other_client = APIClient()
+    other_client = make_auth_api_client("asker2@example.com")
     second = other_client.post(
         "/api/ask",
         {"question": "How many hearts does an octopus have?", "language": "en"},
