@@ -4,22 +4,34 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   REACTIONS,
   REACTION_FOR_ACTION,
+  vitalFace,
   type PersonalityBands,
   type PetCreature,
   type ReactionSpec,
 } from "./expressions.js";
 import {
   BlinkTimer,
-  ambientGaze,
   blendPose,
   composeMorphWeights,
   reactionEnvelope,
   resolveGesture,
   restrictToCapabilities,
   smoothWeights,
-  speechMouth,
+  speechMouthFrame,
 } from "./rig.js";
-import { speechLevelAt } from "./speech.js";
+import { speechLevelAt, speechMouthShape } from "./speech.js";
+import {
+  CLIPS,
+  IdleScheduler,
+  clipPlanForAction,
+  idleBaseClip,
+  type ClipName,
+  type OneShotIdleClip,
+} from "./performance.js";
+import { GazeSystem, type GazeMode } from "./gaze.js";
+import { BasePoseLayer } from "./poseBase.js";
+import { HeadController, headBoneDeltas } from "./head.js";
+import { SpringTriple } from "./springs.js";
 import type { PostFxPipeline } from "./postfx.js";
 import type { PetAction } from "./PetViewport.js";
 
@@ -27,6 +39,11 @@ interface PetCanvas3DProps {
   creature: PetCreature;
   action: PetAction;
   personality?: PersonalityBands;
+  /** Estado vital real del backend (mood sin localizar) y energía 0..100. */
+  moodKey?: string | null;
+  energy?: number;
+  /** Texto que Meli está pronunciando (lip-sync v2 en modo texto). */
+  speechText?: string | null;
   onReady?: () => void;
   onError?: () => void;
 }
@@ -63,21 +80,63 @@ function makeOrbGlowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+const IDLE_ONESHOT_FACE: Partial<Record<OneShotIdleClip, Record<string, number>>> = {
+  idle_yawn: { yawn: 0.82, half: 0.3, sleepy: 0.25, brow_up: 0.12 },
+  idle_stretch: { half: 0.2, brow_up: 0.1, smile: 0.1 },
+  greet_wave: { open_happy: 0.32, joy: 0.42, brow_up: 0.12 },
+};
+
+const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+const clampRange = (v: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, v));
+
+function addMorphs(
+  base: Record<string, number>,
+  add: Record<string, number>,
+  amount: number,
+): Record<string, number> {
+  const out: Record<string, number> = { ...base };
+  for (const [name, value] of Object.entries(add)) {
+    out[name] = clamp01((out[name] ?? 0) + value * amount);
+  }
+  return out;
+}
+
 /**
- * Canvas WebGL (Three.js vanilla) para una única criatura GLB.
+ * Canvas WebGL (Three.js vanilla) para Pip V4.
  *
- * Los modelos no traen clips: la "vida" se compone por capas (ver rig.ts):
- * (a) gesto sostenido del estado (`GESTURES`), (b) reacción transitoria al
- * entrar (`REACTIONS`, p. ej. sorpresa al aprender), (c) parpadeo temporizado
- * superpuesto sin duplicar párpado ya cerrado y (d) respiración/salto/
- * inclinación de la raíz. Los morphs se limitan a los que la criatura declara
- * (y el GLB contiene): sin rig facial, el gesto degrada a solo movimiento
- * procedural. Nada de eso inventa huesos ni controles que el modelo no tenga.
+ * Animación por capas:
+ *  1. Clip de esqueleto (AnimationMixer) elegido de forma determinista por el
+ *     director/estado y un planificador de idle (sine die). La pose base del
+ *     mixer se restaura/captura cada frame con `BasePoseLayer` para que las
+ *     capas aditivas no se acumulen cuando el mixer omite canales constantes.
+ *  2. Capa de mirada con sacudidas (saccades) + `HeadController` anatómico
+ *     (ojos → cabeza → cuello → pecho, con damping, límites y velocidad
+ *     angular acotada).
+ *  3. Capa de habla: forma de boca sincronizada con el texto (lip-sync v2).
+ *  4. Reacciones transitorias superpuestas al gesto base.
+ *  5. Física secundaria (muelles) en orejas, cola, antena/orbe y bufanda,
+ *     aplicada como delta absoluto sobre la pose base.
+ *  6. Parpadeo, respiración y vitalidad (mood/energía del backend).
+ *  7. Orbe, halo, chispas, luces y cámara reactivas al estado.
+ * La IA nunca elige animación; todo se deriva de estado/resultados.
  */
-export function PetCanvas3D({ creature, action, personality, onReady, onError }: PetCanvas3DProps) {
+export function PetCanvas3D({
+  creature,
+  action,
+  personality,
+  moodKey,
+  energy,
+  speechText,
+  onReady,
+  onError,
+}: PetCanvas3DProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const actionRef = useRef(action);
   const personalityRef = useRef(personality);
+  const moodKeyRef = useRef(moodKey);
+  const energyRef = useRef(energy);
+  const speechTextRef = useRef(speechText);
   const readyRef = useRef(onReady);
   const errorRef = useRef(onError);
 
@@ -87,6 +146,15 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
   useEffect(() => {
     personalityRef.current = personality;
   }, [personality]);
+  useEffect(() => {
+    moodKeyRef.current = moodKey;
+  }, [moodKey]);
+  useEffect(() => {
+    energyRef.current = energy;
+  }, [energy]);
+  useEffect(() => {
+    speechTextRef.current = speechText;
+  }, [speechText]);
   useEffect(() => {
     readyRef.current = onReady;
     errorRef.current = onError;
@@ -101,12 +169,16 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
     let resizeObserver: ResizeObserver | undefined;
     let renderer: THREE.WebGLRenderer | undefined;
     let pivot: THREE.Group | undefined;
+    let mixer: THREE.AnimationMixer | undefined;
     let postFx: PostFxPipeline | undefined;
     const disposables: Array<{ dispose: () => void }> = [];
 
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const debugRig =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("debugRig") === "1";
 
     // Pesos de morph actuales (nombre -> valor), interpolados por frame.
     const weights: Record<string, number> = {};
@@ -116,9 +188,13 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
     }> = [];
     const availableMorphs = new Set<string>();
     const blinkTimer = new BlinkTimer();
+    const gazeSystem = new GazeSystem();
+    const headController = new HeadController();
+    const basePose = new BasePoseLayer();
+    const idleScheduler = new IdleScheduler();
 
     let actionSince = performance.now();
-    let lastAction: PetAction = actionRef.current;
+    let lastAction: PetAction | null = null;
     let reaction: ReactionSpec | undefined;
     let reactionStart = actionSince;
 
@@ -138,10 +214,9 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
     const fitCamera = (camera: THREE.PerspectiveCamera, aspect: number) => {
       const vFov = THREE.MathUtils.degToRad(camera.fov);
       const hTan = Math.tan(vFov / 2) * aspect;
-      // Meli ocupa ~88 % del alto (protagonista), con aire para la antena y
-      // la plataforma; cámara a media altura mirando ligeramente hacia arriba.
-      const distForHeight = TARGET_HEIGHT / 2 / Math.tan(vFov / 2) / 0.88;
-      const distForWidth = 1.45 / 2 / hTan / 0.88;
+      // Margen extra para saltos y antena (Meli protagonista, sin recortes).
+      const distForHeight = TARGET_HEIGHT / 2 / Math.tan(vFov / 2) / 0.84;
+      const distForWidth = 1.45 / 2 / hTan / 0.86;
       const dist = Math.max(distForHeight, distForWidth);
       cameraBase = {
         x: 0,
@@ -154,7 +229,7 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
     };
 
     interface OrbRig {
-      point: THREE.Vector3;
+      local: THREE.Vector3;
       glowOuter: THREE.Sprite;
       glowInner: THREE.Sprite;
       light: THREE.PointLight;
@@ -232,6 +307,7 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
           obj.morphTargetInfluences.fill(0);
         }
       });
+      model.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(model, true);
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
@@ -239,8 +315,73 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
       const inner = new THREE.Group();
       inner.add(model);
 
+      // --- Esqueleto, huesos y mixer -------------------------------------
+      const bones: Record<string, THREE.Bone> = {};
+      const restQuats = new Map<THREE.Bone, THREE.Quaternion>();
+      model.traverse((obj) => {
+        if (obj instanceof THREE.Bone) {
+          bones[obj.name] = obj;
+          restQuats.set(obj, obj.quaternion.clone());
+        }
+      });
+      const rootBone = bones["root"];
+      const orbBone = bones["antenna_3"];
+      basePose.register(Object.values(bones));
+
+      const clipActions = new Map<string, THREE.AnimationAction>();
+      if (gltf.animations.length > 0) {
+        mixer = new THREE.AnimationMixer(model);
+        for (const clip of gltf.animations) {
+          clipActions.set(clip.name, mixer.clipAction(clip));
+        }
+      }
+      const hasClips = clipActions.size > 0;
+      let currentClip: ClipName | null = null;
+      let currentActionObj: THREE.AnimationAction | null = null;
+      let idleBase: ClipName = idleBaseClip(energyRef.current ?? 100, moodKeyRef.current);
+      let idleOneShot: { clip: OneShotIdleClip; endsAtMixer: number } | null = null;
+      let sleepState: "enter" | "loop" = "loop";
+      let sleepEnterAt = 0;
+      let wakeActive = false;
+      let wakeUntil = 0;
+      const fadeOuts: Array<{ action: THREE.AnimationAction; stopMixerAt: number }> = [];
+
+      // Muelles de física secundaria (por hueso y eje).
+      const springEarL = new SpringTriple(170, 12);
+      const springEarR = new SpringTriple(170, 12);
+      const springTail2 = new SpringTriple(130, 9);
+      const springTail3 = new SpringTriple(155, 10);
+      const springAnt2 = new SpringTriple(140, 8);
+      const springAnt3 = new SpringTriple(165, 9);
+      const springScarf2 = new SpringTriple(100, 9);
+      const springScarf3 = new SpringTriple(125, 10);
+      const prevRootPos = new THREE.Vector3();
+      const prevRootVel = new THREE.Vector3();
+      let rootSampleInit = false;
+      const tmpEuler = new THREE.Euler();
+      const tmpQuat = new THREE.Quaternion();
+      const tmpQuatInv = new THREE.Quaternion();
+
+      const applyBoneAdd = (
+        name: string,
+        rx: number,
+        ry: number,
+        rz: number,
+      ): void => {
+        const bone = bones[name];
+        if (!bone) return;
+        if (Math.abs(rx) + Math.abs(ry) + Math.abs(rz) < 1e-5) return;
+        const rest = restQuats.get(bone);
+        if (!rest) return;
+        tmpEuler.set(rx, ry, rz, "XYZ");
+        tmpQuat.setFromEuler(tmpEuler);
+        tmpQuatInv.copy(rest).invert();
+        tmpQuat.premultiply(tmpQuatInv).multiply(rest);
+        bone.quaternion.multiply(tmpQuat);
+      };
+
       // Orbe de Meli: faro cálido con halo multicapa, luz local y chispas
-      // orbitales que reaccionan al estado (escuchar/pensar/aprender).
+      // orbitales que reaccionan al estado y siguen al hueso de la antena.
       const orbMesh = model.getObjectByName("PipV4_Orb");
       if (orbMesh instanceof THREE.Mesh) {
         const orbMat = orbMesh.material as THREE.MeshPhysicalMaterial;
@@ -251,6 +392,13 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
         const orbPoint = new THREE.Box3()
           .setFromObject(orbMesh)
           .getCenter(new THREE.Vector3());
+        let orbParent: THREE.Object3D = inner;
+        let orbLocal = orbPoint.clone();
+        if (orbBone) {
+          model.updateMatrixWorld(true);
+          orbParent = orbBone;
+          orbLocal = orbBone.worldToLocal(orbPoint.clone());
+        }
         const glowTex = makeOrbGlowTexture();
         disposables.push(glowTex);
         const makeGlow = (scale: number, opacity: number, color: number) => {
@@ -264,17 +412,17 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
               opacity,
             }),
           );
-          sprite.position.copy(orbPoint);
+          sprite.position.copy(orbLocal);
           sprite.scale.setScalar(scale);
-          inner.add(sprite);
+          orbParent.add(sprite);
           disposables.push(sprite.material);
           return sprite;
         };
         const glowOuter = makeGlow(0.95, 0.55, 0xffb96b);
         const glowInner = makeGlow(0.42, 0.85, 0xffe4b0);
         const orbLight = new THREE.PointLight(0xffb35c, 5.0, 3.0, 2);
-        orbLight.position.copy(orbPoint);
-        inner.add(orbLight);
+        orbLight.position.copy(orbLocal);
+        orbParent.add(orbLight);
         const sparks: OrbRig["sparks"] = [];
         for (let i = 0; i < 7; i++) {
           const mat = new THREE.SpriteMaterial({
@@ -286,9 +434,9 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
             opacity: 0,
           });
           const sp = new THREE.Sprite(mat);
-          sp.position.copy(orbPoint);
+          sp.position.copy(orbLocal);
           sp.scale.setScalar(0.06 + (i % 3) * 0.022);
-          inner.add(sp);
+          orbParent.add(sp);
           disposables.push(mat);
           sparks.push({
             sprite: sp,
@@ -299,7 +447,7 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
           });
         }
         orbRig = {
-          point: orbPoint.clone(),
+          local: orbLocal.clone(),
           glowOuter,
           glowInner,
           light: orbLight,
@@ -318,6 +466,7 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
       model.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.castShadow = true;
+          if (obj instanceof THREE.SkinnedMesh) obj.frustumCulled = false;
           const dict = obj.morphTargetDictionary;
           const influences = obj.morphTargetInfluences;
           if (dict && influences) {
@@ -360,6 +509,57 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
           });
       }
 
+      // --- Control de clips ----------------------------------------------
+      const playClip = (
+        name: ClipName,
+        now: number,
+        fade: number,
+        options: { restart?: boolean; hold?: boolean; timeScale?: number } = {},
+      ): void => {
+        const info = CLIPS[name];
+        const next = clipActions.get(name);
+        if (!next) return;
+        if (currentClip === name && !options.restart) return;
+        const prev = currentActionObj;
+        const fadeSec = reducedMotion ? 0.001 : Math.max(0.01, fade);
+        next.reset();
+        next.enabled = true;
+        next.setLoop(info.loop ? THREE.LoopRepeat : THREE.LoopOnce, info.loop ? Infinity : 1);
+        // Los one-shot se quedan activos en su último frame hasta el crossfade:
+        // nunca hay frames sin pose base (claros para one-shots del director).
+        next.clampWhenFinished = !info.loop;
+        next.setEffectiveTimeScale(reducedMotion ? 0 : options.timeScale ?? 1);
+        next.setEffectiveWeight(1);
+        if (prev && prev !== next) {
+          prev.fadeOut(fadeSec);
+          next.fadeIn(fadeSec);
+          fadeOuts.push({
+            action: prev,
+            stopMixerAt: (mixer?.time ?? 0) + fadeSec + 0.06,
+          });
+        }
+        next.play();
+        currentClip = name;
+        currentActionObj = next;
+      };
+
+      const playBase = (act: PetAction, now: number, fade: number): void => {
+        if (act === "idle") {
+          const base = idleBaseClip(energyRef.current ?? 100, moodKeyRef.current);
+          idleBase = base;
+          playClip(base, now, fade);
+          return;
+        }
+        if (act === "sleep") {
+          sleepState = "enter";
+          sleepEnterAt = mixer?.time ?? 0;
+          playClip("sleep_enter", now, 0.55, { hold: true });
+          return;
+        }
+        const plan = clipPlanForAction(act);
+        playClip(plan.clip, now, fade, { hold: plan.hold });
+      };
+
       const startNow = performance.now();
       let lastNow = startNow;
       let announced = false;
@@ -371,19 +571,128 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
         lastNow = now;
         const t = (now - startNow) / 1000;
         const currentAction = actionRef.current;
+        const mood = moodKeyRef.current ?? null;
+        const energyNow =
+          typeof energyRef.current === "number" && Number.isFinite(energyRef.current)
+            ? clampRange(energyRef.current, 0, 100)
+            : 100;
+        const personalityNow = personalityRef.current;
+        // Reloj del mixer (segundos de animación): inmune a fps bajos o
+        // pestañas ocultas para decidir el fin de one-shots y fades internos.
+        const mt = mixer?.time ?? 0;
+
+        // Transición de estado (clip base + reacción + despertar) -----------
         if (currentAction !== lastAction) {
+          const from = lastAction;
           lastAction = currentAction;
           actionSince = now;
           const reactionId = REACTION_FOR_ACTION[currentAction];
           reaction = reactionId ? REACTIONS[reactionId] : undefined;
           reactionStart = now;
+          if (from !== null) idleOneShot = null;
+          if (from === "sleep" && currentAction !== "sleep") {
+            if (
+              reducedMotion ||
+              currentAction === "thinking" ||
+              currentAction === "speaking" ||
+              currentAction === "error"
+            ) {
+              wakeActive = false;
+              playBase(currentAction, now, 0.4);
+            } else {
+              wakeActive = true;
+              wakeUntil = mt + CLIPS.wake_stretch.durationMs / 1000;
+              playClip("wake_stretch", now, 0.25, { hold: false });
+            }
+          } else if (currentAction === "sleep") {
+            wakeActive = false;
+            sleepState = "enter";
+            sleepEnterAt = mt;
+            playClip("sleep_enter", now, 0.55, { hold: true });
+          } else if (wakeActive) {
+            if (
+              currentAction === "thinking" ||
+              currentAction === "speaking" ||
+              currentAction === "error"
+            ) {
+              wakeActive = false;
+              playBase(currentAction, now, 0.35);
+            }
+          } else {
+            playBase(currentAction, now, from === null ? 0.001 : 0.32);
+          }
         }
 
-        // Dirección de cámara: deriva lenta + parallax de puntero. Con
-        // reduced-motion queda fija en el encuadre héroe.
+        if (hasClips) {
+          if (wakeActive && mt >= wakeUntil) {
+            wakeActive = false;
+            playBase(currentAction, now, 0.4);
+          }
+          if (
+            currentAction === "sleep" &&
+            sleepState === "enter" &&
+            mt - sleepEnterAt >= CLIPS.sleep_enter.durationMs / 1000 - 0.05
+          ) {
+            sleepState = "loop";
+            playClip("sleep_loop", now, 0.25);
+          }
+          if (currentAction === "idle" && !wakeActive) {
+            const base = idleBaseClip(energyNow, mood);
+            idleBase = base;
+            if (idleOneShot) {
+              if (mt >= idleOneShot.endsAtMixer) {
+                idleOneShot = null;
+                playClip(base, now, 0.5);
+              } else if (currentClip !== idleOneShot.clip) {
+                playClip(idleOneShot.clip, now, 0.3, { restart: true });
+              }
+            } else {
+              const picked = idleScheduler.next(now, {
+                energy: energyNow,
+                moodKey: mood,
+                personality: personalityNow,
+              });
+              if (picked) {
+                playClip(picked, now, 0.35, { restart: true });
+                idleOneShot = {
+                  clip: picked,
+                  endsAtMixer: mt + CLIPS[picked].durationMs / 1000,
+                };
+              } else if (
+                (currentClip === "idle_breath" || currentClip === "idle_bored") &&
+                currentClip !== base
+              ) {
+                playClip(base, now, 0.6);
+              }
+            }
+          }
+          // Capa de pose base idempotente: restaurar base limpia -> mixer ->
+          // capturar base limpia. Las capas aditivas se aplican después sobre
+          // esa base y jamás se acumulan frame a frame (PropertyMixer puede
+          // saltarse escrituras cuando el canal base no cambia).
+          basePose.restore();
+          mixer?.update(dt);
+          basePose.capture();
+          // Limpiar acciones desvanecidas con el tiempo del mixer (no el reloj
+          // real): un fade dura lo mismo aunque el frame rate varíe.
+          const mixerTime = mixer?.time ?? 0;
+          for (let i = fadeOuts.length - 1; i >= 0; i--) {
+            const entry = fadeOuts[i];
+            if (mixerTime >= entry.stopMixerAt) {
+              if (entry.action !== currentActionObj) entry.action.stop();
+              fadeOuts.splice(i, 1);
+            }
+          }
+        }
+
+        // Puntero suavizado (para mirada/cámara)
         if (!reducedMotion) {
-          pointerX += (pointerTargetX - pointerX) * (1 - Math.exp(-dt * 2.5));
-          pointerY += (pointerTargetY - pointerY) * (1 - Math.exp(-dt * 2.5));
+          pointerX += (pointerTargetX - pointerX) * (1 - Math.exp(-dt * 4));
+          pointerY += (pointerTargetY - pointerY) * (1 - Math.exp(-dt * 4));
+        }
+
+        // Cámara: deriva lenta + parallax de puntero.
+        if (!reducedMotion) {
           camera.position.x = cameraBase.x + Math.sin(t * 0.24) * 0.045 + pointerX * 0.07;
           camera.position.y = cameraBase.y + Math.sin(t * 0.33 + 0.6) * 0.02 - pointerY * 0.03;
           camera.lookAt(0, cameraBase.lookY, 0);
@@ -391,7 +700,7 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
 
         // Fuego del orbe: pulso, intensidad y chispas orbitales según estado.
         if (orbRig) {
-          const energy =
+          const baseEnergy =
             currentAction === "learn"
               ? 1.7
               : currentAction === "play"
@@ -409,6 +718,8 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
                           : currentAction === "error"
                             ? 0.62
                             : 1;
+          const energyFactor = 0.72 + 0.28 * (energyNow / 100);
+          const energyLevel = baseEnergy * energyFactor;
           const speed =
             currentAction === "thinking"
               ? 4.4
@@ -427,14 +738,18 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
             currentAction === "affection"
               ? Math.exp(-sinceAction * 1.3)
               : 0;
-          orbRig.glowOuter.scale.setScalar(0.9 * energy * (0.9 + pulse * 0.25) + burst * 0.6);
+          orbRig.glowOuter.scale.setScalar(
+            0.9 * energyLevel * (0.9 + pulse * 0.25) + burst * 0.6,
+          );
           orbRig.glowOuter.material.opacity = Math.min(
             0.88,
-            0.42 * energy + pulse * 0.18 + burst * 0.3,
+            0.42 * energyLevel + pulse * 0.18 + burst * 0.3,
           );
-          orbRig.glowInner.scale.setScalar(0.42 * energy * (0.9 + pulse * 0.3) + burst * 0.25);
+          orbRig.glowInner.scale.setScalar(
+            0.42 * energyLevel * (0.9 + pulse * 0.3) + burst * 0.25,
+          );
           orbRig.glowInner.material.opacity = Math.min(1, 0.78 + pulse * 0.18);
-          orbRig.light.intensity = (4.6 + pulse * 1.8) * energy + burst * 6;
+          orbRig.light.intensity = (4.6 + pulse * 1.8) * energyLevel + burst * 6;
           if (orbRig.material) {
             orbRig.material.emissiveIntensity = 1.25 + pulse * 0.55 + burst * 1.2;
           }
@@ -444,23 +759,29 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
               t * spark.speed * (currentAction === "thinking" ? 1.9 : 1) +
               burst * 4;
             const r =
-              spark.radius * (1 + burst * 2) * (0.8 + 0.25 * Math.sin(t * 1.3 + spark.phase));
+              spark.radius *
+              (1 + burst * 2) *
+              (0.8 + 0.25 * Math.sin(t * 1.3 + spark.phase));
             spark.sprite.position.set(
-              orbRig.point.x + Math.cos(a) * r,
-              orbRig.point.y + Math.sin(a) * r * 0.8 + burst * 0.15,
-              orbRig.point.z + 0.04 + Math.sin(t * 2 + spark.phase) * 0.02,
+              orbRig.local.x + Math.cos(a) * r,
+              orbRig.local.y + Math.sin(a) * r * 0.8 + burst * 0.15,
+              orbRig.local.z + 0.04 + Math.sin(t * 2 + spark.phase) * 0.02,
             );
             const twinkle = Math.max(0, Math.sin(t * 1.7 + spark.phase)) ** 3;
             spark.sprite.material.opacity = reducedMotion
               ? 0
-              : (0.18 + twinkle * 0.55) * Math.min(1, energy * 0.8 + burst);
+              : (0.18 + twinkle * 0.55) * Math.min(1, energyLevel * 0.8 + burst);
           }
         }
 
+        // --- Capa facial ---------------------------------------------------
         const gesture = resolveGesture(currentAction, {
-          personality: personalityRef.current,
+          personality: personalityNow,
         });
-        let target: Record<string, number> = gesture.face;
+        let target: Record<string, number> = vitalFace(gesture.face, currentAction, {
+          moodKey: mood,
+          energy: energyNow,
+        });
         let reactionAmount = 0;
         if (reaction) {
           const elapsed = now - reactionStart;
@@ -469,39 +790,87 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
             reaction = undefined;
           } else {
             reactionAmount = reactionEnvelope(elapsed, reactionDuration);
-            target = blendPose(gesture.face, reaction.face, reactionAmount);
+            target = blendPose(target, reaction.face, reactionAmount);
           }
         }
-        // Deriva ocular ambiental solo si el rig tiene mirada (gaze_*) y no
-        // hay movimiento reducido: en idle los ojos pasean despacio; en
-        // listening algo menos; en estados con mirada propia no se toca.
-        const hasGaze = availableMorphs.has("gaze_left") && availableMorphs.has("gaze_up");
-        const drift = !reducedMotion && hasGaze
-          ? currentAction === "idle"
-            ? 1
-            : currentAction === "listening"
-              ? 0.45
-              : 0
-          : 0;
-        if (drift > 0) target = ambientGaze(target, t, drift);
-
-        // S1: capa de habla en modo texto/sin TTS. La boca se abre/cierra con
-        // un reloj estimado (mismo ritmo que el revelado del transcript); se
-        // mezcla sobre la boca del gesto base y no toca ojos/cejas/mirada.
-        if (currentAction === "speaking") {
-          target = speechMouth(target, speechLevelAt(t, reducedMotion), {
-            reducedMotion,
-          });
-        } else if (currentAction === "eat") {
-          // Ciclos de masticación suaves sobre la boca base.
-          const chew = 0.35 + 0.35 * (0.5 + 0.5 * Math.sin(t * 7));
-          target = speechMouth(target, chew, { reducedMotion });
+        if (idleOneShot) {
+          const info = CLIPS[idleOneShot.clip];
+          const mtime = mixer?.time ?? mt;
+          const remainingMs = Math.max(0, (idleOneShot.endsAtMixer - mtime) * 1000);
+          const elapsed = info.durationMs - remainingMs;
+          const progress = clamp01(elapsed / info.durationMs);
+          const env = Math.sin(Math.PI * progress);
+          const overlay = IDLE_ONESHOT_FACE[idleOneShot.clip];
+          if (overlay) target = addMorphs(target, overlay, env);
         }
+        if (wakeActive) {
+          const mtime = mixer?.time ?? mt;
+          const progress = clamp01(
+            1 - (wakeUntil - mtime) / (CLIPS.wake_stretch.durationMs / 1000),
+          );
+          const env = Math.sin(Math.PI * progress);
+          target = addMorphs(
+            target,
+            { half: 0.28, brow_up: 0.15, yawn: progress < 0.55 ? 0.4 : 0 },
+            env,
+          );
+        }
+
+        // Mirada viva (saccades + contacto visual + puntero)
+        let gazeMode: GazeMode = "fixed";
+        if (!reducedMotion) {
+          if (currentAction === "idle") gazeMode = "idle";
+          else if (currentAction === "listening") gazeMode = "listening";
+          else if (currentAction === "speaking") gazeMode = "speaking";
+        }
+        const gaze = gazeSystem.update(
+          dt,
+          now,
+          gazeMode,
+          { x: pointerX, y: pointerY },
+          personalityNow,
+        );
+        if (gazeMode !== "fixed") {
+          if (gaze.x >= 0) {
+            target.gaze_left = clamp01((target.gaze_left ?? 0) + gaze.x * 0.78);
+          } else {
+            target.gaze_right = clamp01((target.gaze_right ?? 0) - gaze.x * 0.78);
+          }
+          if (gaze.y >= 0) {
+            target.gaze_up = clamp01((target.gaze_up ?? 0) + gaze.y * 0.62);
+          } else {
+            target.gaze_down = clamp01((target.gaze_down ?? 0) - gaze.y * 0.62);
+          }
+        }
+
+        // Boca: lip-sync v2 con el texto real (o reloj estimado si no hay texto)
+        if (currentAction === "speaking") {
+          if (speechTextRef.current) {
+            const shape = speechMouthShape(speechTextRef.current, now - actionSince);
+            target = speechMouthFrame(target, shape, { reducedMotion });
+          } else {
+            const level = speechLevelAt((now - actionSince) / 1000, reducedMotion);
+            target = speechMouthFrame(
+              target,
+              { level, openness: level * 0.45, roundness: level * 0.3 },
+              { reducedMotion },
+            );
+          }
+        } else if (currentAction === "eat") {
+          const chew = 0.2 + 0.28 * (0.5 + 0.5 * Math.sin(t * 11));
+          target = speechMouthFrame(
+            target,
+            { level: chew, openness: 0.2, roundness: 0 },
+            { reducedMotion },
+          );
+        }
+
         smoothWeights(weights, target, dt);
-
         const blink = reducedMotion ? 0 : blinkTimer.pulse(t);
-        const pose = restrictToCapabilities(composeMorphWeights(weights, blink), availableMorphs);
-
+        const pose = restrictToCapabilities(
+          composeMorphWeights(weights, blink),
+          availableMorphs,
+        );
         for (const { influences, dictionary } of morphMeshes) {
           for (const name of Object.keys(dictionary)) {
             const idx = dictionary[name];
@@ -509,64 +878,109 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
           }
         }
 
-        const k = 1 - Math.exp(-dt * 7);
-        // La inclinación es pose (expresión), no movimiento: se aplica también
-        // con prefers-reduced-motion. Solo la oscilación/salto se desactiva.
-        // En idle/listening se suma un balanceo de raíz muy leve para que la
-        // mascota nunca parezca una estatua. En play/affection/eat hay
-        // movimiento procedural propio del cuidado; en sleep solo respira.
-        let sway = 0;
-        let yawGoal = 0;
+        // Controlador anatómico de cuello/cabeza (damping, límites, reparto)
+        const headAngles = headController.update({
+          mode: reducedMotion ? "fixed" : gazeMode,
+          gaze,
+          personality: personalityNow,
+          dt,
+          time: t,
+        });
+
+        // --- Capas aditivas sobre el esqueleto ----------------------------
         if (!reducedMotion) {
-          if (currentAction === "idle" || currentAction === "listening") {
-            sway = Math.sin(t * 0.7) * 0.01;
-          } else if (currentAction === "play") {
-            sway = Math.sin(t * 3.4) * 0.025;
-            yawGoal = Math.sin(t * 2.2) * 0.18;
-          } else if (currentAction === "eat") {
-            sway = Math.sin(t * 7) * 0.018;
-          } else if (currentAction === "affection") {
-            sway = Math.sin(t * 2.6) * 0.015;
+          // Look-at fisiológico: ojos ya van delante (gaze morphs); el cuerpo
+          // acompaña repartido entre pecho, cuello y cabeza, con límites.
+          const headDeltas = headBoneDeltas(headAngles);
+          applyBoneAdd("chest", headDeltas.chest.rx, headDeltas.chest.ry, headDeltas.chest.rz);
+          applyBoneAdd("neck", headDeltas.neck.rx, headDeltas.neck.ry, headDeltas.neck.rz);
+          applyBoneAdd("head", headDeltas.head.rx, headDeltas.head.ry, headDeltas.head.rz);
+          // Física secundaria: aceleración de la raíz -> muelles con retardo
+          if (hasClips && rootBone) {
+            const p = rootBone.position;
+            if (!rootSampleInit || dt <= 0.0001) {
+              prevRootPos.copy(p);
+              prevRootVel.set(0, 0, 0);
+              rootSampleInit = true;
+            } else {
+              const inv = 1 / Math.max(dt, 0.008);
+              const vx = (p.x - prevRootPos.x) * inv;
+              const vy = (p.y - prevRootPos.y) * inv;
+              const vz = (p.z - prevRootPos.z) * inv;
+              const ax = clampRange((vx - prevRootVel.x) * inv, -1.6, 1.6);
+              const ay = clampRange((vy - prevRootVel.y) * inv, -1.6, 1.6);
+              const az = clampRange((vz - prevRootVel.z) * inv, -1.6, 1.6);
+              prevRootPos.copy(p);
+              prevRootVel.set(vx, vy, vz);
+              const gain = Math.min(dt, 0.05) * 7;
+              springEarL.impulse(az * gain * 0.35, ay * gain * 0.95, ax * gain * 0.5);
+              springEarR.impulse(az * gain * 0.35, ay * gain * 0.95, -ax * gain * 0.5);
+              springTail2.impulse(ax * gain * 0.3, -ay * gain * 0.7, -ax * gain * 0.9);
+              springTail3.impulse(ax * gain * 0.3, -ay * gain * 0.85, -ax * gain * 1.0);
+              springAnt2.impulse(az * gain * 0.4, ay * gain * 0.85, ax * gain * 0.5);
+              springAnt3.impulse(az * gain * 0.5, ay * gain * 1.0, ax * gain * 0.6);
+              springScarf2.impulse(
+                (az + ay * 0.18) * gain * 0.85,
+                ax * gain * 0.5,
+                ax * gain * 0.5,
+              );
+              springScarf3.impulse(
+                (az + ay * 0.18) * gain * 1.0,
+                ax * gain * 0.65,
+                ax * gain * 0.65,
+              );
+            }
+            const sEarL = springEarL.step(dt);
+            const sEarR = springEarR.step(dt);
+            const sTail2 = springTail2.step(dt);
+            const sTail3 = springTail3.step(dt);
+            const sAnt2 = springAnt2.step(dt);
+            const sAnt3 = springAnt3.step(dt);
+            const sScarf2 = springScarf2.step(dt);
+            const sScarf3 = springScarf3.step(dt);
+            const lim = (v: number) => clampRange(v, -0.24, 0.24);
+            applyBoneAdd("ear_L_2", lim(sEarL.x) * 1.2, lim(sEarL.y) * 2.2, lim(sEarL.z) * 1.2);
+            applyBoneAdd("ear_R_2", lim(sEarR.x) * 1.2, -lim(sEarR.y) * 2.2, -lim(sEarR.z) * 1.2);
+            applyBoneAdd("tail_2", lim(sTail2.x) * 1.2, lim(sTail2.y) * 1.8, lim(sTail2.z) * 1.8);
+            applyBoneAdd("tail_3", lim(sTail3.x) * 1.2, lim(sTail3.y) * 2.2, lim(sTail3.z) * 2.2);
+            applyBoneAdd("antenna_2", lim(sAnt2.x) * 1.4, lim(sAnt2.y) * 1.9, lim(sAnt2.z) * 1.6);
+            applyBoneAdd("antenna_3", lim(sAnt3.x) * 1.6, lim(sAnt3.y) * 2.3, lim(sAnt3.z) * 2.0);
+            applyBoneAdd("scarf_2", lim(sScarf2.x) * 2.0, lim(sScarf2.y) * 1.5, lim(sScarf2.z) * 1.8);
+            applyBoneAdd("scarf_3", lim(sScarf3.x) * 2.4, lim(sScarf3.y) * 1.9, lim(sScarf3.z) * 2.2);
           }
         }
-        const tiltGoal = (gesture.body.tilt ?? 0) + sway;
-        pivot.rotation.z += (tiltGoal - pivot.rotation.z) * k;
-        pivot.rotation.y += (yawGoal - pivot.rotation.y) * k;
-        const base = TARGET_HEIGHT / Math.max(size.y, 0.001);
-        let scaleY = base;
-        let scaleXZ = base;
-        let hop = 0;
-        if (!reducedMotion) {
-          const breatheRate = currentAction === "sleep" ? 0.65 : 1.6;
-          const breathe = Math.sin(t * breatheRate);
-          scaleXZ = base * (1 - breathe * 0.009);
-          scaleY = base * (1 + breathe * (currentAction === "sleep" ? 0.012 : 0.015));
-          const hopAmount = gesture.body.hop ?? 0;
-          if (hopAmount > 0) {
-            const elapsed = (now - actionSince) / 1000;
-            hop =
-              Math.exp(-elapsed * (currentAction === "eat" || currentAction === "affection" ? 2.2 : 0.9)) *
-              Math.abs(Math.sin(t * 5.5)) *
-              hopAmount;
-          }
-          if (currentAction === "play") {
-            hop = Math.max(hop, Math.abs(Math.sin(t * 4.2)) * 0.025);
-          } else if (currentAction === "affection") {
-            hop = Math.max(hop, Math.abs(Math.sin(t * 3)) * 0.012);
-          }
-          if (reaction && reactionAmount > 0 && (reaction.body.hop ?? 0) > 0) {
-            const rElapsed = (now - reactionStart) / 1000;
-            hop = Math.max(
-              hop,
-              reactionAmount *
-                (reaction.body.hop ?? 0) *
-                gesture.reactionScale *
-                Math.abs(Math.sin(rElapsed * 18)),
+
+        // Fallback sin clips (GLB sin animaciones): vida procedural mínima
+        if (!hasClips) {
+          if (!reducedMotion) {
+            const breathe = Math.sin(t * 1.6);
+            const baseScale = TARGET_HEIGHT / Math.max(size.y, 0.001);
+            pivot.scale.set(
+              baseScale * (1 - breathe * 0.009),
+              baseScale * (1 + breathe * 0.015),
+              baseScale * (1 - breathe * 0.009),
             );
+            const sway = currentAction === "idle" ? Math.sin(t * 0.7) * 0.01 : 0;
+            pivot.rotation.z = (gesture.body.tilt ?? 0) + sway;
+            const hopAmount = gesture.body.hop ?? 0;
+            const elapsed = (now - actionSince) / 1000;
+            pivot.position.y =
+              hopAmount > 0
+                ? Math.exp(-elapsed * 0.9) * Math.abs(Math.sin(t * 5.5)) * hopAmount
+                : 0;
+          } else {
+            const baseScale = TARGET_HEIGHT / Math.max(size.y, 0.001);
+            pivot.scale.setScalar(baseScale);
+            pivot.rotation.z = gesture.body.tilt ?? 0;
           }
         }
-        pivot.scale.set(scaleXZ, scaleY, scaleXZ);
-        pivot.position.y = hop;
+
+        if (debugRig) {
+          mount.dataset.rigClip = currentClip ?? "";
+          mount.dataset.rigYaw = headAngles.yaw.toFixed(1);
+          mount.dataset.rigPitch = headAngles.pitch.toFixed(1);
+          mount.dataset.rigRoll = headAngles.roll.toFixed(1);
+        }
 
         if (postFx) postFx.render();
         else renderer.render(scene, camera);
@@ -584,6 +998,8 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
             dispose: () => {
               if (done) return;
               done = true;
+              mixer?.stopAllAction();
+              if (mixer && model) mixer.uncacheRoot(model);
               model.traverse((obj) => {
                 if (obj instanceof THREE.Mesh) {
                   obj.geometry.dispose();
@@ -612,7 +1028,7 @@ export function PetCanvas3D({ creature, action, personality, onReady, onError }:
       renderer?.dispose();
       renderer?.domElement.remove();
     };
-    // Solo se recarga el modelo al cambiar de criatura (nunca los cuatro a la vez).
+    // Solo se recarga el modelo al cambiar de criatura.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [creature.url]);
 

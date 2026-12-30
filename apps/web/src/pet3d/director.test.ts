@@ -18,9 +18,10 @@ describe("PetDirector (S4)", () => {
     expect(
       director.dispatch({ type: "speech_done", action: "learn" }, 100),
     ).toBe("learn");
-    // La reacción aprende dura ~1,8 s y luego vuelve a idle.
+    // La reacción aprende dura 2,4 s (clip learn_eureka) y luego vuelve a idle.
     expect(director.tick(1_000)).toBe("learn");
-    expect(director.tick(2_000)).toBe("idle");
+    expect(director.tick(2_000)).toBe("learn");
+    expect(director.tick(2_500)).toBe("idle");
   });
 
   it("error tiene prioridad máxima y se limpia al interactuar", () => {
@@ -39,7 +40,8 @@ describe("PetDirector (S4)", () => {
     );
     expect(director.dispatch({ type: "care", action: "play" }, 200)).toBe("play");
     expect(director.tick(1_500)).toBe("play");
-    expect(director.tick(2_500)).toBe("idle");
+    expect(director.tick(2_500)).toBe("play");
+    expect(director.tick(2_900)).toBe("idle");
   });
 
   it("se duerme por inactividad y despierta con una interacción", () => {

@@ -113,7 +113,7 @@ export function resolveGesture(action: PetAction, context: GestureContext = {}):
 const EYE_OCCLUDERS = ["half", "sleepy", "joy"] as const;
 
 /** Morphs de apertura de boca que se normalizan en conjunto. */
-const MOUTH_OPENING = ["o", "open_happy", "tiny"] as const;
+const MOUTH_OPENING = ["o", "open_happy", "tiny", "yawn"] as const;
 
 export interface SpeechMouthOptions {
   /** Con movimiento reducido no se añade aleteo: devuelve la pose base. */
@@ -147,6 +147,25 @@ export function speechMouth(
   if (out.wavy !== undefined) {
     out.wavy = clamp01(out.wavy * (1 - 0.6 * amount));
   }
+  return out;
+}
+
+/**
+ * Capa de habla v2: añade la forma de la vocal actual (apertura/redondeo)
+ * sobre la mezcla de `speechMouth`, sin tocar ojos/cejas/mirada.
+ */
+export function speechMouthFrame(
+  base: MorphWeights,
+  shape: { level: number; openness: number; roundness: number },
+  options: SpeechMouthOptions = {},
+): Record<string, number> {
+  const out = speechMouth(base, shape.level, options);
+  if (options.reducedMotion) return out;
+  const level = clamp01(shape.level);
+  if (level <= 0) return out;
+  out.open_happy = clamp01((out.open_happy ?? 0) + 0.34 * clamp01(shape.openness));
+  out.o = clamp01((out.o ?? 0) + 0.22 * clamp01(shape.roundness));
+  if (out.wavy !== undefined) out.wavy = clamp01(out.wavy * (1 - 0.25 * level));
   return out;
 }
 

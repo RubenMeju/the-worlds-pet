@@ -24,6 +24,10 @@ export interface PetViewportProps {
   action: PetAction;
   /** Bandas cualitativas de personalidad; ausente = modulación neutra. */
   personality?: PersonalityBands;
+  /** Clave cruda de mood del backend (`neutral|happy|curious|sleepy|sad`). */
+  moodKey?: string | null;
+  /** Texto que Meli está pronunciando (lip-sync en modo texto). */
+  speechText?: string | null;
   placeholderNote: string;
   /** Textos de la escena; opcionales para no romper usos previos. */
   pet3dLoading?: string;
@@ -46,6 +50,8 @@ export function PetViewport({
   energy,
   action,
   personality,
+  moodKey,
+  speechText,
   placeholderNote,
   pet3dLoading = "Cargando la mascota 3D…",
   pet3dError = "No se pudo cargar la mascota 3D; se muestra la versión provisional.",
@@ -104,6 +110,9 @@ export function PetViewport({
                 creature={PIP_V4}
                 action={action}
                 personality={personality}
+                moodKey={moodKey}
+                energy={energy}
+                speechText={speechText}
                 onReady={handleReady}
                 onError={handleError}
               />

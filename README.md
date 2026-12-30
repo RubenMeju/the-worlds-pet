@@ -243,7 +243,7 @@ están disponibles en los 14 idiomas objetivo.
 **La Fase 1 (base), el ciclo local de enseñanza → persistencia → pregunta de
 la Fase 2, la Fase 3 (cuentas, conversaciones privadas y memoria privada),
 Meli (la mascota 3D Pip V4 con rig de producción y animación híbrida) y los
-sprints S0–S4b del producto vivo están implementados y verificados como se
+sprints S0–S4c del producto vivo están implementados y verificados como se
 describe abajo — solo en local, no es una
 beta pública:** no confundas el prototipo local con un producto multiusuario
 terminado. La visión restante (voz autogestionada S5–S6 y relación/pulido S7)

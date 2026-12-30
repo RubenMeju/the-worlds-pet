@@ -1152,3 +1152,68 @@ cuidado real, decaimiento perezoso y caída a reposo/sueño.
   error, cuidado, sueño/despertar, mic/cancel). **233 backend + 83 frontend
   verdes**; `ruff`, `check`, `makemigrations --check`, `typecheck`, `build`,
   `spectacular --validate` y deriva de `schema.d.ts` limpios.
+
+### S4b — Rig de producción y animación híbrida de Meli (30 dic 2026)
+
+Mejora real de la mascota (sin parches): Pip V4 deja de ser un modelo rígido y
+pasa a ser un personaje animado por capas con esqueleto, clips autorales y
+procedimiento en runtime. Sin cambios de contrato de API.
+
+- **Blender (`art/mascot-design/pip-baby-v4/build_pip_v4_character.py`):**
+  esqueleto de 23 huesos (`root/hips/spine/chest/neck/head`, orejas y patas
+  con 2 huesos por lado, antena/orbe y cola y bufanda con cadenas de 3), pesos
+  reproducibles (rígidos para cara, gradiente para torso, distancia a segmentos
+  con anclaje de base para cadenas; `WEIGHTS OK` en 35 mallas), 22 morphs
+  (nuevos `joy`, `perk`, `droop`, `yawn`; `smile` también en párpado inferior;
+  mirada ampliada ±18°/±13°) y 21 clips Bezier a 30 fps exportados en
+  `pip_baby_v4_rig.glb` (9,3 MB, `skins: 1`, `animations: 21`).
+  `pip_baby_v4_character.blend` es la copia de trabajo; renders de verificación
+  en `renders/v4_anim/`. `verify_glb.py` exige los 22 morphs.
+- **Runtime (`apps/web/src/pet3d/`):** `performance.ts` (catálogo de clips,
+  acción→clip, `IdleScheduler` puro), `gaze.ts` (saccades + contacto visual),
+  `springs.ts` (física secundaria en orejas/cola/antena/bufanda),
+  `PetCanvas3D.tsx` (AnimationMixer + capas aditivas + look-at + lip-sync v2
+  desde el texto real + vitalidad `mood/energy` + encadenado
+  `sleep_enter→sleep_loop→wake_stretch`). `PetViewport`/`App` pasan `moodKey` y
+  `speechText`; `PetDirector` duerme aunque el composer tenga foco y ajusta
+  duraciones de reacción a los clips (learn 2,4 s, happy 1,6 s, curious 2,2 s,
+  confused 2,4 s, play 2,6 s, affection 2,8 s). `prefers-reduced-motion` pausa
+  clips y desactiva capas procedurales conservando la pose.
+- **Verificación:** pruebas nuevas `performance.test.ts` (clips, scheduler,
+  vitalFace, gaze, springs, lip-sync); **103 tests frontend verdes**,
+  typecheck y build limpios; comprobación real en Chromium headless con
+  WebGL sobre las 13 acciones + despertar, sin errores de consola y con hojas
+  de contacto en `art/mascot-design/pip-baby-v4/renders/v4_anim/` y capturas
+  de runtime.
+
+### S4c — Cuello/cabeza anatómicos y capa base idempotente (30 dic 2026)
+
+Corrección del giro descontrolado de cabeza/cuello ("exorcista") observado en
+runtime y mejora del comportamiento natural del cuello.
+
+- **Causa raíz:** `PropertyMixer.apply` de Three compara la mezcla con la del
+  frame anterior y no reescribe la propiedad del hueso si el resultado del
+  clip no cambia (canales constantes/STEP). Al mutar `bone.quaternion` después
+  de `mixer.update(dt)` para look-at y muelles, los deltas se acumulaban frame a
+  frame sobre huesos constantes (p. ej. `neck` en `idle_breath`), girando la
+  cabeza sin control. Además los one-shot terminaban con `enabled=false` antes
+  del tick del director (250 ms) y los fades se cerraban con reloj real.
+- **Corrección de capas (`poseBase.ts` + `PetCanvas3D.tsx`):** `BasePoseLayer`
+  restaura la pose base limpia antes de `mixer.update` y la captura después;
+  las capas aditivas se calculan siempre desde esa base. One-shot con
+  `clampWhenFinished=true` (se quedan activos hasta el crossfade) y parada de
+  fades en tiempo del mixer. Física secundaria acotada y sin acumulación.
+- **Cuello/cabeza (`head.ts` + Blender):** `HeadController` puro con muelle
+  críticamente amortiguado, límites aditivos (yaw ±20°, pitch -8/+10°, roll
+  ±6°), velocidad angular acotada y reparto pecho/cuello/cabeza; pivote de
+  `neck/head` bajado a z=0,56 con mezcla suave `neck/head` en la base de la
+  malla Head; `sanitize_pose` acota la cadena a límites anatómicos en todos
+  los clips y atenúa el yaw/roll de los clips cuyo "mirar" gobierna el
+  runtime; `verify_glb.py` valida continuidad/velocidad de rotación.
+- **QA:** `animationLayers.test.ts` (reproduce el bug de PropertyMixer y
+  valida `BasePoseLayer`, límites/velocidad/reparto de `HeadController`),
+  `verify_glb.py` (max delta de cadena ≤25°/frame), comprobación en Chromium
+  con puntero en la esquina (cuello/cabeza acotados, sin acumulación ni
+  errores), renders de Blender actualizados; `?debugRig=1` expone yaw/pitch/
+  roll en `data-rig-*`. 109 tests frontend verdes, typecheck y build limpios;
+  GLB 9,28 MB (skins 1, animaciones 21, 22 morphs).

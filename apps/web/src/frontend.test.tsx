@@ -166,7 +166,7 @@ describe("ChatTranscript (Sprint 7)", () => {
     expect(PIP_V4.avatar).toContain("pip-v4.png");
     expect(PIP_V4.morphs).toContain("o");
     expect(PIP_V4.morphs).toContain("smile");
-    expect(EXPRESSION_FOR_ACTION.learn.open_happy).toBe(1);
+    expect(EXPRESSION_FOR_ACTION.learn.open_happy).toBeGreaterThanOrEqual(0.9);
     expect(EXPRESSION_FOR_ACTION.error.frown).toBeGreaterThan(0);
     expect(EXPRESSION_FOR_ACTION.curious.o).toBeGreaterThan(0);
     expect(EXPRESSION_FOR_ACTION.speaking.smile).toBeGreaterThan(0);

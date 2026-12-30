@@ -26,7 +26,7 @@ export function ChatTranscript({ messages, emptyText, label }: ChatTranscriptPro
   }, [messages]);
 
   return (
-    <section className="panel" aria-label={label}>
+    <section className="panel transcript-panel" aria-label={label}>
       <ol ref={listRef} className="transcript" aria-live="polite">
         {messages.length === 0 ? (
           <li className="transcript-empty">{emptyText}</li>

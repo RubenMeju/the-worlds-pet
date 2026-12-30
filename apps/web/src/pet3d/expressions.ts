@@ -39,6 +39,7 @@ export const RIG_MORPHS = [
   "frown",
   "wavy",
   "tiny",
+  "yawn",
   // cejas
   "brow_up",
   "brow_inner_up",
@@ -54,10 +55,9 @@ export const RIG_MORPHS = [
 ] as const;
 
 /**
- * Morphs del rig facial de Pip V4 (`pip-baby-v4-rig.glb`, generado por
- * `art/mascot-design/pip-baby-v4/add_pip_baby_v4_rig.py`): párpados, cejas,
- * boca y mirada (18 morphs). `perk`/`droop` de cuerpo aún no existen (se
- * omiten solos por capacidades).
+ * Morphs del rig facial y corporal de Pip V4 (`pip-baby-v4-rig.glb`, generado
+ * por `build_pip_v4_character.py`): párpados, cejas, boca, mirada, bostezo y
+ * postura (`joy`, `perk`, `droop`, `yawn` ya existen en el GLB; 22 morphs).
  */
 export const PIP_V4_RIG_MORPHS: readonly string[] = [
   "blink",
@@ -74,6 +74,10 @@ export const PIP_V4_RIG_MORPHS: readonly string[] = [
   "frown",
   "wavy",
   "tiny",
+  "yawn",
+  "joy",
+  "perk",
+  "droop",
   "gaze_left",
   "gaze_right",
   "gaze_up",
@@ -81,13 +85,14 @@ export const PIP_V4_RIG_MORPHS: readonly string[] = [
 ];
 
 /**
- * Única criatura del producto. `?v=2`: cache-busting tras añadir boca/mirada.
+ * Única criatura del producto. `?v=4`: cache-busting tras bajar el pivote de
+ * cuello/cabeza y acotar los clips de la cadena anatómica.
  * El póster `/pet/pip-poster.png` es el fallback 2D y la carga previa.
  */
 export const PIP_V4: PetCreature = {
   id: "pip-v4",
   label: "Meli",
-  url: "/pet/pip-baby-v4-rig.glb?v=2",
+  url: "/pet/pip-baby-v4-rig.glb?v=4",
   avatar: "/pet/avatars/pip-v4.png?v=2",
   morphs: PIP_V4_RIG_MORPHS,
 };
@@ -120,23 +125,33 @@ export interface GestureSpec {
  * apertura de boca la añade la capa de habla (`speechMouth` en `rig.ts`).
  */
 export const GESTURES: Record<PetAction, GestureSpec> = {
-  idle: { face: { smile: 0.25 }, body: {} },
-  listening: { face: { perk: 0.7, o: 0.6, smile: 0.15 }, body: {} },
-  thinking: {
-    face: { half: 0.55, wavy: 0.7, droop: 0.25, gaze_up: 0.5, gaze_left: 0.3 },
+  idle: { face: { smile: 0.22, joy: 0.08 }, body: {} },
+  listening: {
+    face: { perk: 0.65, brow_up: 0.25, o: 0.28, smile: 0.2, joy: 0.12 },
     body: {},
   },
-  speaking: { face: { smile: 0.3 }, body: {} },
+  thinking: {
+    face: {
+      half: 0.55,
+      wavy: 0.7,
+      brow_inner_up: 0.25,
+      droop: 0.25,
+      gaze_up: 0.5,
+      gaze_left: 0.3,
+    },
+    body: {},
+  },
+  speaking: { face: { smile: 0.32, joy: 0.1, perk: 0.15 }, body: {} },
   happy: {
-    face: { open_happy: 0.85, smile: 0.4, joy: 0.8, perk: 0.4 },
+    face: { open_happy: 0.82, smile: 0.48, joy: 0.9, perk: 0.55 },
     body: { hop: 0.045 },
   },
   learn: {
-    face: { open_happy: 1, smile: 0.4, joy: 0.9, perk: 0.8 },
+    face: { open_happy: 0.95, smile: 0.45, joy: 0.95, perk: 0.8, brow_up: 0.3 },
     body: { hop: 0.045 },
   },
   curious: {
-    face: { o: 0.75, perk: 0.6, smile: 0.2, gaze_up: 0.25 },
+    face: { o: 0.7, perk: 0.6, smile: 0.2, joy: 0.1, brow_up: 0.3, gaze_up: 0.25 },
     body: { tilt: -0.05 },
   },
   // Duda por conocimiento disputado/ambiguo/desconocido (no es un fallo
@@ -147,34 +162,87 @@ export const GESTURES: Record<PetAction, GestureSpec> = {
       half: 0.45,
       wavy: 0.85,
       brow_inner_up: 0.7,
-      o: 0.3,
-      droop: 0.2,
+      brow_down: 0.15,
+      o: 0.28,
+      droop: 0.35,
       gaze_right: 0.35,
       gaze_down: 0.1,
     },
     body: { tilt: 0.035 },
   },
   eat: {
-    face: { o: 0.55, smile: 0.45, joy: 0.25 },
+    face: { o: 0.5, smile: 0.48, joy: 0.35, perk: 0.2 },
     body: { hop: 0.01 },
   },
   play: {
-    face: { open_happy: 0.85, smile: 0.5, joy: 0.75 },
+    face: { open_happy: 0.85, smile: 0.5, joy: 0.8, perk: 0.4 },
     body: { hop: 0.055 },
   },
   affection: {
-    face: { joy: 0.9, smile: 0.6, open_happy: 0.45, brow_up: 0.25 },
+    face: { joy: 0.95, smile: 0.65, open_happy: 0.35, brow_up: 0.2, perk: 0.3 },
     body: { hop: 0.03 },
   },
   sleep: {
-    face: { sleepy: 0.95, half: 0.15, smile: 0.05, gaze_down: 0.35 },
+    face: { sleepy: 0.95, half: 0.15, droop: 0.3, smile: 0.05, gaze_down: 0.35 },
     body: {},
   },
   error: {
-    face: { frown: 0.8, sad: 0.7, droop: 0.7, tiny: 0.3, gaze_down: 0.25 },
+    face: {
+      frown: 0.8,
+      sad: 0.7,
+      droop: 0.75,
+      brow_inner_up: 0.25,
+      tiny: 0.3,
+      gaze_down: 0.25,
+    },
     body: {},
   },
 };
+
+/**
+ * Capa vital sobre la cara base: el estado real de la mascota (mood/energy del
+ * backend) modula postura y expresión sin sustituir el gesto. Pura y acotada.
+ */
+export interface VitalState {
+  moodKey?: string | null;
+  energy?: number;
+}
+
+export function vitalFace(
+  base: Readonly<Record<string, number>>,
+  action: PetAction,
+  vital: VitalState = {},
+): Record<string, number> {
+  const out: Record<string, number> = { ...base };
+  if (action === "sleep" || action === "error") return out;
+  const energy =
+    typeof vital.energy === "number" && Number.isFinite(vital.energy)
+      ? Math.max(0, Math.min(100, vital.energy))
+      : 100;
+  const tired = energy < 35 ? 1 - energy / 35 : 0;
+  const add = (name: string, value: number) => {
+    out[name] = Math.min(1, Math.max(0, (out[name] ?? 0) + value));
+  };
+  if (tired > 0) {
+    add("droop", 0.18 * tired);
+    add("sleepy", 0.22 * tired);
+    if (out.smile) out.smile = Math.max(0, out.smile - 0.12 * tired);
+  }
+  if (vital.moodKey === "sleepy") {
+    add("sleepy", 0.22);
+    add("droop", 0.12);
+    add("gaze_down", 0.08);
+  } else if (vital.moodKey === "happy") {
+    add("smile", 0.12);
+    add("joy", 0.12);
+    add("perk", 0.15);
+  } else if (vital.moodKey === "sad") {
+    add("sad", 0.2);
+    add("droop", 0.15);
+    add("brow_inner_up", 0.15);
+  }
+  return out;
+}
 
 /**
  * Pesos faciales por estado (forma histórica). Derivado de `GESTURES` para

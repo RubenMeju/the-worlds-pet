@@ -691,7 +691,7 @@ export function App() {
       : messages;
 
   return (
-    <main className="app">
+    <main className={route === "home" ? "app app-home" : "app"}>
       <NightSky />
       <header className="app-header">
         <div className="brand">
@@ -702,37 +702,100 @@ export function App() {
           </div>
         </div>
 
-        <div className="account-bar">
-          <label>
-            {strings.uiLanguage}{" "}
-            <select
-              aria-label={strings.uiLanguage}
-              value={locale}
-              disabled={sessionResolving}
-              onChange={(event) =>
-                handleUiLanguageChange(event.target.value as UiLocale)
-              }
-            >
-              {SUPPORTED_UI_LANGUAGES.map((lang) => (
-                <option key={lang} value={lang}>
-                  {LANGUAGE_NAMES[lang]}
-                </option>
-              ))}
-            </select>
-          </label>
-          {me ? (
-            <button type="button" onClick={() => navigate("/account")}>
-              {strings.account}
-            </button>
-          ) : (
-            <>
-              <button type="button" onClick={() => navigate("/login")}>
-                {strings.login}
+        <div className="header-tools">
+          <div className="account-bar">
+            <label>
+              <span className="account-lang-label">{strings.uiLanguage}</span>{" "}
+              <select
+                aria-label={strings.uiLanguage}
+                value={locale}
+                disabled={sessionResolving}
+                onChange={(event) =>
+                  handleUiLanguageChange(event.target.value as UiLocale)
+                }
+              >
+                {SUPPORTED_UI_LANGUAGES.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {LANGUAGE_NAMES[lang]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {me ? (
+              <button type="button" onClick={() => navigate("/account")}>
+                {strings.account}
               </button>
-              <button type="button" onClick={() => navigate("/register")}>
-                {strings.register}
-              </button>
-            </>
+            ) : (
+              <>
+                <button type="button" onClick={() => navigate("/login")}>
+                  {strings.login}
+                </button>
+                <button type="button" onClick={() => navigate("/register")}>
+                  {strings.register}
+                </button>
+              </>
+            )}
+          </div>
+
+          {route === "home" && pet && (
+            <details className="info-menu">
+              <summary
+                aria-label={strings.howItWorks}
+                title={strings.howItWorks}
+              >
+                <span aria-hidden="true">ⓘ</span>
+              </summary>
+              <div className="info-panel panel">
+                <p className="for-everyone">
+                  <span aria-hidden="true">♥</span> {strings.sharedPet}{" "}
+                  <span aria-hidden="true">🌍</span>
+                </p>
+                <p className="panel-hint">{strings.sharedPetHint}</p>
+                <h3>{strings.howItWorks}</h3>
+                <p className="info-copy">{strings.howItWorksBody}</p>
+                <p className="panel-hint">{strings.composerHint}</p>
+                <p className="panel-hint">{strings.contentLanguageHint}</p>
+                <p className="panel-hint">{strings.privateHistoryNotice}</p>
+                <details className="personality-panel">
+                  <summary className="panel-summary">{strings.personality}</summary>
+                  <ul className="traits">
+                    {TRAIT_KEYS.map((trait) => (
+                      <li key={trait}>
+                        <span>{strings[trait]}</span>
+                        <progress value={pet.personality[trait]} max={100} />
+                        <span>{pet.personality[trait]}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+                {!failed && (
+                  <details className="status-details">
+                    <summary>
+                      {strings.backend}: {health ? strings.ok : strings.loading}
+                    </summary>
+                    <ul className="status-list">
+                      <li>
+                        {strings.backend}:{" "}
+                        <strong>{health ? strings.ok : strings.loading}</strong>
+                      </li>
+                      <li>
+                        {strings.database}:{" "}
+                        <strong>
+                          {health
+                            ? health.database === "ok"
+                              ? strings.ok
+                              : strings.errorShort
+                            : "…"}
+                        </strong>
+                      </li>
+                      <li>
+                        {strings.aiProvider}: <strong>{health?.ai_provider ?? "…"}</strong>
+                      </li>
+                    </ul>
+                  </details>
+                )}
+              </div>
+            </details>
           )}
         </div>
 
@@ -788,238 +851,217 @@ export function App() {
           onDeleted={clearAccountState}
         />
       ) : pet && (
-        <>
-          <PetViewport
-            name={pet.name}
-            mood={moodLabel}
-            energy={pet.energy}
-            action={action}
-            personality={personalityBands(pet.personality)}
-            placeholderNote={strings.placeholderNote}
-            pet3dLoading={strings.pet3dLoading}
-            pet3dError={strings.pet3dError}
-            greetingTitle={strings.petGreetingTitle}
-            greetingBody={strings.petGreetingBody.replace("{name}", pet.name)}
-          />
+        <div className="home-layout">
+          <div className="pet-column">
+            <PetViewport
+              name={pet.name}
+              mood={moodLabel}
+              moodKey={pet.current_mood}
+              energy={pet.energy}
+              action={action}
+              personality={personalityBands(pet.personality)}
+              speechText={speaking?.text ?? null}
+              placeholderNote={strings.placeholderNote}
+              pet3dLoading={strings.pet3dLoading}
+              pet3dError={strings.pet3dError}
+              greetingTitle={strings.petGreetingTitle}
+              greetingBody={strings.petGreetingBody.replace("{name}", pet.name)}
+            />
 
-          <section className="panel care-panel" aria-label={strings.careLabel}>
-            <div className="mode-toggle" role="group" aria-label={strings.careLabel}>
-              <button
-                type="button"
-                disabled={!me || careBusy}
-                onClick={() => void handleCare("feed")}
-              >
-                {strings.careFeed}
-              </button>
-              <button
-                type="button"
-                disabled={!me || careBusy}
-                onClick={() => void handleCare("pet")}
-              >
-                {strings.carePet}
-              </button>
-              <button
-                type="button"
-                disabled={!me || careBusy}
-                onClick={() => void handleCare("play")}
-              >
-                {strings.carePlay}
-              </button>
-            </div>
-            <p className="panel-hint">
-              {me ? strings.careHint : strings.careLoginRequired}
-            </p>
-          </section>
+            <section className="panel care-panel" aria-label={strings.careLabel}>
+              <div className="mode-toggle" role="group" aria-label={strings.careLabel}>
+                <button
+                  type="button"
+                  disabled={!me || careBusy}
+                  onClick={() => void handleCare("feed")}
+                >
+                  <span aria-hidden="true">🍎</span> {strings.careFeed}
+                </button>
+                <button
+                  type="button"
+                  disabled={!me || careBusy}
+                  onClick={() => void handleCare("pet")}
+                >
+                  <span aria-hidden="true">🤚</span> {strings.carePet}
+                </button>
+                <button
+                  type="button"
+                  disabled={!me || careBusy}
+                  onClick={() => void handleCare("play")}
+                >
+                  <span aria-hidden="true">🎾</span> {strings.carePlay}
+                </button>
+              </div>
+              <p className="panel-hint">
+                {me ? strings.careHint : strings.careLoginRequired}
+              </p>
+            </section>
+          </div>
 
-          {me && (
-            <section className="panel" aria-label={strings.conversations}>
-              <h2>{strings.conversations}</h2>
-              {conversations.length === 0 ? (
-                <p>{strings.noConversations}</p>
-              ) : (
-                <label>
-                  {strings.conversations}{" "}
-                  <select
-                    aria-label={strings.conversations}
-                    value={activeConversationId ?? ""}
-                    onChange={(event) => void selectConversation(event.target.value)}
-                  >
-                    {conversations.map((conv) => (
-                      <option key={conv.id} value={conv.id}>
-                        {conv.title || strings.untitledConversation}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <div className="mode-toggle">
-                <button type="button" onClick={() => void handleNewConversation()}>
-                  {strings.newConversation}
-                </button>
-                <button
-                  type="button"
-                  disabled={!activeConversationId}
-                  onClick={() => void handleRenameConversation()}
-                >
-                  {strings.editTitle}
-                </button>
-                <button
-                  type="button"
-                  disabled={!activeConversationId}
-                  onClick={() => void handleArchiveConversation()}
-                >
-                  {strings.archiveConversation}
-                </button>
-                <button
-                  type="button"
-                  disabled={!activeConversationId}
-                  onClick={() => void handleDeleteConversation()}
-                >
-                  {strings.deleteConversation}
-                </button>
-                {hasOlderMessages && (
+          <div className="chat-column">
+            {me && (
+              <section
+                className="panel conversations-panel"
+                aria-label={strings.conversations}
+              >
+                <div className="conv-toolbar">
+                  {conversations.length === 0 ? (
+                    <p className="conv-empty">{strings.noConversations}</p>
+                  ) : (
+                    <select
+                      className="conv-select"
+                      aria-label={strings.conversations}
+                      value={activeConversationId ?? ""}
+                      onChange={(event) => void selectConversation(event.target.value)}
+                    >
+                      {conversations.map((conv) => (
+                        <option key={conv.id} value={conv.id}>
+                          {conv.title || strings.untitledConversation}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <button
                     type="button"
-                    onClick={() =>
-                      activeConversationId &&
-                      void loadMessages(activeConversationId, messages.length).catch(() => {})
-                    }
+                    className="conv-new"
+                    aria-label={strings.newConversation}
+                    title={strings.newConversation}
+                    onClick={() => void handleNewConversation()}
                   >
-                    {strings.loadOlderMessages}
+                    <span aria-hidden="true">＋</span>{" "}
+                    <span className="conv-new-label">{strings.newConversation}</span>
+                  </button>
+                  <details className="conv-menu">
+                    <summary
+                      aria-label={strings.conversations}
+                      title={strings.conversations}
+                    >
+                      <span aria-hidden="true">⋯</span>
+                    </summary>
+                    <div className="conv-menu-body">
+                      <button
+                        type="button"
+                        disabled={!activeConversationId}
+                        onClick={() => void handleRenameConversation()}
+                      >
+                        {strings.editTitle}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!activeConversationId}
+                        onClick={() => void handleArchiveConversation()}
+                      >
+                        {strings.archiveConversation}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!activeConversationId}
+                        onClick={() => void handleDeleteConversation()}
+                      >
+                        {strings.deleteConversation}
+                      </button>
+                      {hasOlderMessages && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            activeConversationId &&
+                            void loadMessages(activeConversationId, messages.length).catch(
+                              () => {},
+                            )
+                          }
+                        >
+                          {strings.loadOlderMessages}
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                </div>
+                <p className="panel-hint conv-private-hint">
+                  {strings.privateHistoryNotice}
+                </p>
+              </section>
+            )}
+
+            <ChatTranscript
+              messages={displayMessages}
+              emptyText={strings.transcriptEmpty}
+              label={strings.conversation}
+            />
+
+            <section className="panel composer-panel" aria-label={strings.conversation}>
+              <form onSubmit={handleSubmit} className="interaction-form">
+                <div className="composer-top">
+                  <label>
+                    {strings.contentLanguage}
+                    <select
+                      aria-label={strings.contentLanguage}
+                      value={contentLanguage}
+                      onChange={(event) =>
+                        handleContentLanguageChange(
+                          event.target.value as ContentLanguage,
+                        )
+                      }
+                    >
+                      {SUPPORTED_CONTENT_LANGUAGES.map((lang) => (
+                        <option key={lang} value={lang}>
+                          {LANGUAGE_NAMES[lang]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                {!me && (
+                  <AuthNotice
+                    message={strings.loginRequired}
+                    actions={[
+                      { label: strings.login, onClick: () => navigate("/login") },
+                      { label: strings.register, onClick: () => navigate("/register") },
+                    ]}
+                  />
+                )}
+                <div className="composer-box">
+                  <span className="composer-sparkle" aria-hidden="true">
+                    ✦
+                  </span>
+                  <textarea
+                    dir={directionForLanguage(contentLanguage)}
+                    disabled={!me}
+                    title={!me ? strings.loginRequired : undefined}
+                    value={composerText}
+                    onChange={(event) => setComposerText(event.target.value)}
+                    onFocus={() => dispatchDirector({ type: "focus" })}
+                    onBlur={() => dispatchDirector({ type: "blur" })}
+                    placeholder={strings.composerPlaceholder}
+                    maxLength={1000}
+                    rows={1}
+                  />
+                  <button
+                    type="submit"
+                    className="composer-submit"
+                    aria-label={busy ? strings.sending : strings.sendButton}
+                    title={busy ? strings.sending : strings.sendButton}
+                    disabled={busy || !composerText.trim() || !me}
+                  >
+                    <span aria-hidden="true">➤</span>
+                    <span className="sr-only">
+                      {busy ? strings.sending : strings.sendButton}
+                    </span>
+                  </button>
+                </div>
+                {sendFailed && pendingAttempt && (
+                  <button
+                    type="button"
+                    className="composer-retry"
+                    disabled={busy}
+                    onClick={() => void performSend(pendingAttempt)}
+                  >
+                    {strings.retrySend}
                   </button>
                 )}
-              </div>
-              <p className="panel-hint">{strings.privateHistoryNotice}</p>
+              </form>
             </section>
-          )}
-
-          <ChatTranscript
-            messages={displayMessages}
-            emptyText={strings.transcriptEmpty}
-            label={strings.conversation}
-          />
-
-          <section className="panel" aria-label={strings.conversation}>
-            <form onSubmit={handleSubmit} className="interaction-form">
-              <div className="mode-toggle" role="group" aria-label={strings.conversation}>
-                <label>
-                  {strings.contentLanguage}
-                  <select
-                    aria-label={strings.contentLanguage}
-                    value={contentLanguage}
-                    onChange={(event) =>
-                      handleContentLanguageChange(
-                        event.target.value as ContentLanguage,
-                      )
-                    }
-                  >
-                    {SUPPORTED_CONTENT_LANGUAGES.map((lang) => (
-                      <option key={lang} value={lang}>
-                        {LANGUAGE_NAMES[lang]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <p className="panel-hint">{strings.composerHint}</p>
-              <p className="panel-hint">{strings.contentLanguageHint}</p>
-              {!me && (
-                <AuthNotice
-                  message={strings.loginRequired}
-                  actions={[
-                    { label: strings.login, onClick: () => navigate("/login") },
-                    { label: strings.register, onClick: () => navigate("/register") },
-                  ]}
-                />
-              )}
-              <div className="composer-box">
-                <span className="composer-sparkle" aria-hidden="true">
-                  ✦
-                </span>
-                <textarea
-                  dir={directionForLanguage(contentLanguage)}
-                  disabled={!me}
-                  title={!me ? strings.loginRequired : undefined}
-                  value={composerText}
-                  onChange={(event) => setComposerText(event.target.value)}
-                  onFocus={() => dispatchDirector({ type: "focus" })}
-                  onBlur={() => dispatchDirector({ type: "blur" })}
-                  placeholder={strings.composerPlaceholder}
-                  maxLength={1000}
-                  rows={1}
-                />
-                <button
-                  type="submit"
-                  className="composer-submit"
-                  aria-label={busy ? strings.sending : strings.sendButton}
-                  title={busy ? strings.sending : strings.sendButton}
-                  disabled={busy || !composerText.trim() || !me}
-                >
-                  <span aria-hidden="true">➤</span>
-                  <span className="sr-only">
-                    {busy ? strings.sending : strings.sendButton}
-                  </span>
-                </button>
-              </div>
-              {sendFailed && pendingAttempt && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void performSend(pendingAttempt)}
-                >
-                  {strings.retrySend}
-                </button>
-              )}
-            </form>
-          </section>
-
-          <details className="panel personality-panel">
-            <summary className="panel-summary">{strings.personality}</summary>
-            <ul className="traits">
-              {TRAIT_KEYS.map((trait) => (
-                <li key={trait}>
-                  <span>{strings[trait]}</span>
-                  <progress value={pet.personality[trait]} max={100} />
-                  <span>{pet.personality[trait]}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-
-          <footer className="app-footer">
-            <details className="how-it-works">
-              <summary>ⓘ {strings.howItWorks}</summary>
-              <p>{strings.howItWorksBody}</p>
-              <p className="shared-pet-hint">{strings.sharedPetHint}</p>
-            </details>
-            <p className="for-everyone">
-              <span aria-hidden="true">♥</span> {strings.sharedPet}{" "}
-              <span aria-hidden="true">🌍</span>
-            </p>
-            {!failed && (
-              <details className="status-details">
-                <summary>
-                  {strings.backend}: {health ? strings.ok : strings.loading}
-                </summary>
-                <ul className="status-list">
-                  <li>
-                    {strings.backend}:{" "}
-                    <strong>{health ? strings.ok : strings.loading}</strong>
-                  </li>
-                  <li>
-                    {strings.database}:{" "}
-                    <strong>
-                      {health ? (health.database === "ok" ? strings.ok : strings.errorShort) : "…"}
-                    </strong>
-                  </li>
-                  <li>
-                    {strings.aiProvider}: <strong>{health?.ai_provider ?? "…"}</strong>
-                  </li>
-                </ul>
-              </details>
-            )}
-          </footer>
-        </>
+          </div>
+        </div>
       )}
     </main>
   );

@@ -60,13 +60,13 @@ const PRIORITY: Record<PetAction, number> = {
 };
 
 export const DIRECTOR_REACTION_MS: Readonly<Record<string, number>> = {
-  learn: 1800,
-  happy: 1300,
-  curious: 1600,
-  confused: 1700,
-  eat: 1800,
-  play: 2000,
-  affection: 1800,
+  learn: 2400,
+  happy: 1600,
+  curious: 2200,
+  confused: 2400,
+  eat: 2000,
+  play: 2600,
+  affection: 2800,
   idle: 0,
   sleep: 0,
 };
@@ -227,8 +227,10 @@ export class PetDirector {
     }
     if (this.speaking || this.audioPlaying) return "speaking";
     if (this.thinking || this.transcribing) return "thinking";
-    if (this.micActive || this.focused) return "listening";
+    // Dormir por inactividad tiene prioridad sobre el foco del composer: si
+    // el usuario deja el campo enfocado y no interactúa, Meli se duerme.
     if (now - this.lastInteraction >= this.sleepAfterMs) return "sleep";
+    if (this.micActive || this.focused) return "listening";
     return "idle";
   }
 

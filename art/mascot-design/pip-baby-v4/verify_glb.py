@@ -29,6 +29,10 @@ RIG_REQUIRED_MORPHS = (
     "frown",
     "wavy",
     "tiny",
+    "yawn",
+    "joy",
+    "perk",
+    "droop",
     "gaze_left",
     "gaze_right",
     "gaze_up",
@@ -92,6 +96,7 @@ summary = {
     "tris": tris,
     "attributes": sorted(attrs),
     "extensionsUsed": j.get("extensionsUsed", []),
+    "skins": len(j.get("skins", [])),
     "animations": len(j.get("animations", [])),
     "cameras": len(j.get("cameras", [])),
     "has_lights": "KHR_lights_punctual" in j.get("extensionsUsed", []),
@@ -115,6 +120,54 @@ for im in j.get("images", []):
     if raw[:2] == b"\xff\xd8" and b"ICC_PROFILE" in raw:
         icc_ok = False
 summary["images_without_icc"] = icc_ok
+
+
+def _read_floats(gltf, binary, acc_idx, ncomp):
+    import struct
+
+    acc = gltf["accessors"][acc_idx]
+    bv = gltf["bufferViews"][acc["bufferView"]]
+    if acc.get("componentType") != 5126:
+        return []
+    start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    stride = bv.get("byteStride", 4 * ncomp)
+    return [
+        struct.unpack_from("<" + "f" * ncomp, binary, start + i * stride)
+        for i in range(acc["count"])
+    ]
+
+
+def _angle_deg(q1, q2):
+    import math
+
+    dot = abs(sum(a * b for a, b in zip(q1, q2)))
+    dot = min(1.0, max(-1.0, dot))
+    return math.degrees(2.0 * math.acos(dot))
+
+
+max_delta_by_bone = {}
+for anim in j.get("animations", []):
+    for ch in anim.get("channels", []):
+        target = ch.get("target", {})
+        if target.get("path") != "rotation":
+            continue
+        name = nodes[target.get("node", 0)].get("name", "")
+        if name not in ("head", "neck", "chest", "spine", "hips", "root"):
+            continue
+        sampler = anim["samplers"][ch["sampler"]]
+        vals = _read_floats(j, bin_data, sampler["output"], 4)
+        if len(vals) < 2:
+            continue
+        delta = max(_angle_deg(vals[i - 1], vals[i]) for i in range(1, len(vals)))
+        max_delta_by_bone[name] = max(max_delta_by_bone.get(name, 0.0), delta)
+summary["max_rotation_delta_deg_by_bone"] = {
+    k: round(v, 2) for k, v in sorted(max_delta_by_bone.items())
+}
+animation_sanity_ok = all(v <= 25.0 for v in max_delta_by_bone.values())
+summary["animation_sanity_ok"] = animation_sanity_ok
+rig_animation_ok = "rig" not in os.path.basename(path).lower() or (
+    summary["skins"] >= 1 and summary["animations"] >= 1
+)
 summary["valid"] = (
     summary["meshes"] > 0
     and summary["textures"] == 5
@@ -124,6 +177,8 @@ summary["valid"] = (
     and not summary["has_lights"]
     and icc_ok
     and not missing_required
+    and rig_animation_ok
+    and animation_sanity_ok
 )
 print(json.dumps(summary, indent=2, ensure_ascii=False))
 sys.exit(0 if summary["valid"] else 1)

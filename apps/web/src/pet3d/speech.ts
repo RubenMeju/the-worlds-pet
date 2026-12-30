@@ -133,6 +133,62 @@ export function speechProgress(text: string, elapsedMs: number): SpeechProgress 
   return { revealed, total, done, level };
 }
 
+/** Perfil de boca para un instante del habla (lip-sync v2, modo texto). */
+export interface SpeechMouthShape {
+  /** Apertura 0..1. */
+  level: number;
+  /** Apertura de vocales abiertas (a/e) 0..1. */
+  openness: number;
+  /** Redondeo de vocales redondas (o/u) 0..1. */
+  roundness: number;
+}
+
+const OPEN_VOWELS = new Set(Array.from("aeiouAEIOUáéíóúàèìòùâêîôûäëïöü"));
+const OPEN_A = new Set(Array.from("aeAEáéàèâêäë"));
+const ROUND_O = new Set(Array.from("ouOUóúòùôûöü"));
+
+function vowelShape(char: string): { open: number; round: number } {
+  if (OPEN_A.has(char)) return { open: 1, round: 0 };
+  if (ROUND_O.has(char)) return { open: 0.25, round: 1 };
+  if (OPEN_VOWELS.has(char)) return { open: 0.4, round: 0.2 };
+  const cp = char.codePointAt(0) ?? 0;
+  // Scripts no latinos (CJK, árabe, cirílico, índicas…): variación genérica
+  // determinista por code point, sin asumir alfabeto ni espacios.
+  if (cp > 0x024f) return { open: 0.45 + ((cp % 5) * 0.1), round: (cp % 3) * 0.25 };
+  return { open: 0.25, round: 0.15 };
+}
+
+/**
+ * Forma de boca sincronizada con el texto real: sílabas, pausas y vocales.
+ * Pura y determinista. `elapsedMs` desde el inicio de la frase.
+ */
+export function speechMouthShape(text: string, elapsedMs: number): SpeechMouthShape {
+  const zeros: SpeechMouthShape = { level: 0, openness: 0, roundness: 0 };
+  if (!text) return zeros;
+  const timeline = buildTimeline(text);
+  const elapsed = Math.max(0, elapsedMs);
+  if (elapsed >= timeline.totalMs) return zeros;
+  const current = timeline.steps.find(
+    (step) => elapsed >= step.startMs && elapsed < step.endMs,
+  );
+  if (!current || !current.speech) return zeros;
+  const envelope =
+    Math.min(1, elapsed / ATTACK_MS) *
+    Math.min(1, (timeline.totalMs - elapsed) / RELEASE_MS);
+  const index = timeline.steps.indexOf(current);
+  const shape = vowelShape(current.char);
+  const phase = (Array.from(current.char).reduce((a, c) => a + (c.codePointAt(0) ?? 0), 0) % 7) * 0.45;
+  const syllable =
+    0.32 +
+    0.68 * (0.5 + 0.5 * Math.sin(2 * Math.PI * SPEECH_HZ * (elapsed / 1000) + phase + index * 0.01));
+  const level = clamp01(syllable * clamp01(envelope) * (0.55 + 0.45 * Math.max(shape.open, shape.round)));
+  return {
+    level,
+    openness: clamp01(shape.open * level),
+    roundness: clamp01(shape.round * level),
+  };
+}
+
 /**
  * Nivel oscilante 0..1 para la capa de boca durante `speaking` (modo texto o
  * sin audio). `tSeconds` es el tiempo desde que empezó la acción. Con
