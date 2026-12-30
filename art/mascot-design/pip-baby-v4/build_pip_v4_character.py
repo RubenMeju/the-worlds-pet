@@ -96,6 +96,9 @@ BONE_DEFS = [
     ("arm_R_1", (-0.115, -0.040, 0.50), (-0.115, -0.110, 0.30), "chest", False),
     ("arm_R_2", (-0.115, -0.110, 0.30), (-0.115, -0.170, 0.04), "arm_R_1", True),
     ("hand_R", (-0.115, -0.170, 0.04), (-0.115, -0.270, 0.03), "arm_R_2", True),
+    # Twist/roll helpers de hombro (hijos del mismo padre, media rotación)
+    ("arm_L_twist", (0.115, -0.040, 0.50), (0.115, -0.110, 0.30), "chest", False),
+    ("arm_R_twist", (-0.115, -0.040, 0.50), (-0.115, -0.110, 0.30), "chest", False),
     # Patas traseras bípedas (S4e): muslo + caña + pie/tobillo.
     ("leg_L_1", (0.20, 0.05, 0.18), (0.21, -0.09, 0.11), "hips", False),
     ("leg_L_2", (0.21, -0.09, 0.11), (0.21, -0.20, 0.045), "leg_L_1", True),
@@ -105,7 +108,18 @@ BONE_DEFS = [
     ("leg_R_2", (-0.21, -0.09, 0.11), (-0.21, -0.20, 0.045), "leg_R_1", True),
     ("foot_R", (-0.21, -0.20, 0.045), (-0.21, -0.32, 0.035), "leg_R_2", True),
     ("toe_R", (-0.21, -0.32, 0.035), (-0.21, -0.365, 0.025), "foot_R", True),
+    # Twist/roll helpers de cadera
+    ("leg_L_twist", (0.20, 0.05, 0.18), (0.21, -0.09, 0.11), "hips", False),
+    ("leg_R_twist", (-0.20, 0.05, 0.18), (-0.21, -0.09, 0.11), "hips", False),
 ]
+
+# Twist helpers: hueso -> (hueso fuente, fracción de rotación heredada)
+TWIST_DEFS = {
+    "arm_L_twist": ("arm_L_1", 0.50),
+    "arm_R_twist": ("arm_R_1", 0.50),
+    "leg_L_twist": ("leg_L_1", 0.50),
+    "leg_R_twist": ("leg_R_1", 0.50),
+}
 
 # Piezas rígidas a hueso (el resto va por cadena/gradiente)
 RIGID_TO_HEAD = [
@@ -357,6 +371,377 @@ def build_extra_morphs():
 
 
 # ---------------------------------------------------------------------------
+# Fase 3 — morphs de visemas y mandíbula (se añaden a los 22 existentes)
+# ---------------------------------------------------------------------------
+FASE3_MOUTH_PARAMS = {
+    # Visemas: bocas claramente distintas para el lip-sync v3.
+    "viseme_a": dict(
+        sx=1.09,
+        sz=1.52,
+        corner=0.004,
+        wave=0.0,
+        slant=0.0,
+        dy=-0.004,
+        ts=0.85,
+        ty=0.012,
+        lip_dz=-0.014,
+    ),
+    "viseme_e": dict(
+        sx=1.06,
+        sz=1.22,
+        corner=0.008,
+        wave=0.0,
+        slant=0.0,
+        dy=-0.002,
+        ts=0.65,
+        ty=0.010,
+        lip_dz=-0.008,
+    ),
+    "viseme_i": dict(
+        sx=1.15,
+        sz=0.58,
+        corner=0.010,
+        wave=0.0,
+        slant=0.0,
+        dy=0.0,
+        ts=0.25,
+        ty=0.015,
+        lip_dz=0.0,
+    ),
+    "viseme_o": dict(
+        sx=0.58,
+        sz=1.08,
+        corner=0.0,
+        wave=0.0,
+        slant=0.0,
+        dy=-0.008,
+        ts=0.40,
+        ty=0.020,
+        lip_dz=-0.004,
+    ),
+    "viseme_u": dict(
+        sx=0.40,
+        sz=0.74,
+        corner=0.0,
+        wave=0.0,
+        slant=0.0,
+        dy=-0.014,
+        ts=0.25,
+        ty=0.024,
+        lip_dz=0.004,
+    ),
+    "viseme_m": dict(
+        sx=0.86,
+        sz=0.18,
+        corner=0.002,
+        wave=0.0,
+        slant=0.0,
+        dy=-0.004,
+        ts=0.20,
+        ty=0.020,
+        lip_dz=0.004,
+    ),
+    "viseme_fv": dict(
+        sx=0.94,
+        sz=0.52,
+        corner=0.004,
+        wave=0.0,
+        slant=0.0,
+        dy=-0.006,
+        ts=0.30,
+        ty=0.018,
+        lip_dz=0.006,
+    ),
+    # Apertura de mandíbula (acompaña bostezos y vocales abiertas).
+    "jaw_open": dict(
+        sx=0.92,
+        sz=1.55,
+        corner=0.0,
+        wave=0.0,
+        slant=0.0,
+        dy=-0.004,
+        ts=0.60,
+        ty=0.015,
+        lip_dz=-0.012,
+    ),
+}
+
+
+def f3_head_jaw(v):
+    """Baja el tercio inferior frontal de la cabeza (mentón/mandíbula) sin
+    tocar frente, ojos, mejillas altas ni nuca oculta por la bufanda."""
+    front = smoothstep(-0.02, -0.16, v.y)
+    lower = 1.0 - smoothstep(0.61, 0.70, v.z)
+    neck = smoothstep(0.50, 0.57, v.z)
+    w = front * lower * neck
+    return Vector((v.x, v.y + 0.005 * w, v.z - 0.034 * w))
+
+
+def build_fase3_morphs():
+    """Añade visemas reales y mandíbula sobre Mouth/LowerLip/Tongue/Head."""
+    mouth = creature_object("Mouth")
+    lower_lip = creature_object("LowerLip")
+    tongue = creature_object("Tongue")
+    head = creature_object("Head")
+    for name, params in FASE3_MOUTH_PARAMS.items():
+        write_shape_key(mouth, name, lambda v, p=params: rigmod.mouth_transform(v, p))
+        write_shape_key(
+            lower_lip,
+            name,
+            lambda v, p=params: rigmod.mouth_transform(
+                v, p, extra_dz=p.get("lip_dz", 0.0)
+            ),
+        )
+        write_shape_key(
+            tongue,
+            name,
+            lambda v, p=params: mouth_tongue_f3(v, p),
+        )
+    write_shape_key(head, "jaw_open", f3_head_jaw)
+    names = sorted(
+        {
+            k.name
+            for ob in story_meshes()
+            if ob.data.shape_keys
+            for k in ob.data.shape_keys.key_blocks[1:]
+        }
+    )
+    print("FASE3 MORPHS:", len(names), names)
+
+
+def mouth_tongue_f3(v, params):
+    shrunk = rigmod.TONGUE_CENTER + (v - rigmod.TONGUE_CENTER) * params["ts"]
+    moved = rigmod.mouth_transform(shrunk, params)
+    return Vector((moved.x, moved.y + params["ty"], moved.z))
+
+
+# ---------------------------------------------------------------------------
+# Fase 3 — librería portable de clips faciales (morph weights en el GLB)
+# ---------------------------------------------------------------------------
+F3_FACIAL_PRESETS = {
+    "idle": {"smile": 0.22, "joy": 0.08},
+    "listening": {"perk": 0.65, "brow_up": 0.25, "o": 0.28, "smile": 0.2, "joy": 0.12},
+    "thinking": {
+        "half": 0.55, "wavy": 0.7, "brow_inner_up": 0.25, "droop": 0.25,
+        "gaze_up": 0.5, "gaze_left": 0.3,
+    },
+    "speaking": {"smile": 0.32, "joy": 0.1, "perk": 0.15},
+    "happy": {"open_happy": 0.82, "smile": 0.48, "joy": 0.9, "perk": 0.55},
+    "learn": {"open_happy": 0.95, "smile": 0.45, "joy": 0.95, "perk": 0.8, "brow_up": 0.3},
+    "curious": {
+        "o": 0.7, "perk": 0.6, "smile": 0.2, "joy": 0.1, "brow_up": 0.3, "gaze_up": 0.25,
+    },
+    "confused": {
+        "half": 0.45, "wavy": 0.85, "brow_inner_up": 0.7, "brow_down": 0.15, "o": 0.28,
+        "droop": 0.35, "gaze_right": 0.35, "gaze_down": 0.1,
+    },
+    "eat": {"o": 0.5, "smile": 0.48, "joy": 0.35, "perk": 0.2},
+    "play": {"open_happy": 0.85, "smile": 0.5, "joy": 0.8, "perk": 0.4},
+    "affection": {
+        "joy": 0.95, "smile": 0.65, "open_happy": 0.35, "brow_up": 0.2, "perk": 0.3,
+    },
+    "sleep": {"sleepy": 0.95, "half": 0.15, "droop": 0.3, "smile": 0.05, "gaze_down": 0.35},
+    "error": {
+        "frown": 0.8, "sad": 0.7, "droop": 0.75, "brow_inner_up": 0.25, "tiny": 0.3,
+        "gaze_down": 0.25,
+    },
+    "surprise": {"brow_up": 1.0, "lid_raise": 0.7, "o": 0.9},
+    "delight": {"open_happy": 0.7, "joy": 0.6, "brow_up": 0.35},
+    "yawn": {
+        "yawn": 0.82, "half": 0.3, "sleepy": 0.25, "brow_up": 0.12,
+        "smile": 0.22, "joy": 0.08,
+    },
+}
+F3_VISEME_PRESETS = ["viseme_a", "viseme_e", "viseme_i", "viseme_o", "viseme_u", "viseme_m", "viseme_fv"]
+
+
+def f3_resolve_weights(base, visemes=None):
+    """Espejo en Python de las reglas de colisión de `resolveFacialPose`
+    (rig.ts) para las poses portables del GLB. Mantener sincronizado."""
+    out = {k: max(0.0, min(1.0, float(v))) for k, v in base.items() if v}
+    # cejas
+    up, down = out.get("brow_up", 0.0), out.get("brow_down", 0.0)
+    c = min(up, down)
+    if c > 0:
+        out["brow_up"] = up - c
+        out["brow_down"] = down - c
+    lift = out.get("brow_up", 0.0) + out.get("brow_inner_up", 0.0)
+    if lift > 1:
+        k = 1.0 / lift
+        for n in ("brow_up", "brow_inner_up"):
+            if n in out:
+                out[n] *= k
+    # sonrisa/ceño
+    c = min(out.get("smile", 0.0), out.get("frown", 0.0))
+    if c > 0:
+        out["smile"] -= c
+        out["frown"] -= c
+    # cuerpo
+    c = min(out.get("perk", 0.0), out.get("droop", 0.0))
+    if c > 0:
+        out["perk"] -= c
+        out["droop"] -= c
+    bs = out.get("perk", 0.0) + out.get("droop", 0.0)
+    if bs > 1:
+        for n in ("perk", "droop"):
+            if n in out:
+                out[n] /= bs
+    # visemas
+    vt = 0.0
+    for n in F3_VISEME_PRESETS:
+        v = max(0.0, min(1.0, float((visemes or {}).get(n, 0.0))))
+        if v:
+            out[n] = v
+            vt += v
+    if vt > 1:
+        k = 1.0 / vt
+        for n in F3_VISEME_PRESETS:
+            if n in out:
+                out[n] *= k
+        vt = 1.0
+    if vt > 0:
+        fade = 1.0 - 0.85 * vt
+        for n in ("o", "open_happy", "tiny", "yawn", "wavy"):
+            if n in out:
+                out[n] *= fade
+    opens = ("o", "open_happy", "tiny", "yawn")
+    os_ = vt + sum(out.get(n, 0.0) for n in opens)
+    if os_ > 1:
+        k = 1.0 / os_
+        for n in opens:
+            if n in out:
+                out[n] *= k
+        for n in F3_VISEME_PRESETS:
+            if n in out:
+                out[n] *= k
+        vt *= k
+    auto_jaw = (
+        0.5 * out.get("yawn", 0.0)
+        + 0.28 * out.get("open_happy", 0.0)
+        + 0.12 * out.get("o", 0.0)
+        + 0.12 * vt
+        + 0.2 * out.get("viseme_a", 0.0)
+        + 0.08 * out.get("viseme_o", 0.0)
+        + 0.04 * out.get("viseme_e", 0.0)
+        + 0.03 * out.get("viseme_fv", 0.0)
+        + 0.02 * out.get("viseme_u", 0.0)
+    )
+    out["jaw_open"] = max(out.get("jaw_open", 0.0), min(1.0, auto_jaw))
+    # párpados
+    closes = ("half", "sleepy", "sad")
+    cs = sum(out.get(n, 0.0) for n in closes)
+    if cs > 1:
+        for n in closes:
+            if n in out:
+                out[n] /= cs
+    closure = min(1.0, cs)
+    if "lid_raise" in out:
+        out["lid_raise"] *= 1.0 - 0.8 * closure
+    # mirada
+    c = min(out.get("gaze_left", 0.0), out.get("gaze_right", 0.0))
+    if c > 0:
+        out["gaze_left"] -= c
+        out["gaze_right"] -= c
+    c = min(out.get("gaze_up", 0.0), out.get("gaze_down", 0.0))
+    if c > 0:
+        out["gaze_up"] -= c
+        out["gaze_down"] -= c
+    gs = sum(out.get(n, 0.0) for n in ("gaze_left", "gaze_right", "gaze_up", "gaze_down"))
+    if gs > 1:
+        for n in ("gaze_left", "gaze_right", "gaze_up", "gaze_down"):
+            if n in out:
+                out[n] /= gs
+    return {k: round(max(0.0, min(1.0, v)), 5) for k, v in out.items() if v > 0.0005}
+
+
+def add_portable_facial_clips(path):
+    """Añade clips faciales portables `face_*` y `viseme_*` al GLB exportado
+    (canales `weights` sobre las mallas con morphs). El runtime actual los
+    ignora; cualquier motor glTF puede reproducirlos."""
+    import json
+    import struct
+
+    data = open(path, "rb").read()
+    magic, version, _length = struct.unpack("<4sII", data[:12])
+    if magic != b"glTF" or version != 2:
+        raise RuntimeError("GLB inválido para clips faciales")
+    off = 12
+    chunks = []
+    while off < len(data):
+        clen, ctype = struct.unpack("<I4s", data[off : off + 8])
+        chunks.append([ctype, bytearray(data[off + 8 : off + 8 + clen])])
+        off += 8 + clen
+    j = json.loads(bytes(chunks[0][1]))
+    bin_data = chunks[1][1]
+    nodes = j["nodes"]
+    # nodos con morphs y sus nombres de target
+    morph_nodes = []
+    for ni, n in enumerate(nodes):
+        if "mesh" not in n:
+            continue
+        mesh = j["meshes"][n["mesh"]]
+        names = mesh.get("extras", {}).get("targetNames", [])
+        has_targets = any(pr.get("targets") for pr in mesh["primitives"])
+        if names and has_targets:
+            morph_nodes.append((ni, names))
+
+    def add_view(raw_bytes, target=None):
+        while len(bin_data) % 4:
+            bin_data.append(0)
+        view = {"buffer": 0, "byteOffset": len(bin_data), "byteLength": len(raw_bytes)}
+        if target is not None:
+            view["target"] = target
+        j["bufferViews"].append(view)
+        bin_data.extend(raw_bytes)
+        return len(j["bufferViews"]) - 1
+
+    def add_accessor(acc):
+        j["accessors"].append(acc)
+        return len(j["accessors"]) - 1
+
+    def add_clip(name, weights):
+        times = struct.pack("<2f", 0.0, 0.1)
+        tview = add_view(times)
+        tacc = add_accessor(
+            {"bufferView": tview, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0.0], "max": [0.1]}
+        )
+        anim = {"name": name, "channels": [], "samplers": []}
+        for ni, names in morph_nodes:
+            vals = [max(0.0, min(1.0, float(weights.get(n, 0.0)))) for n in names]
+            if not any(v > 0.0005 for v in vals):
+                continue
+            raw = struct.pack("<" + "f" * (len(vals) * 2), *(vals + vals))
+            oview = add_view(raw)
+            oacc = add_accessor(
+                {"bufferView": oview, "componentType": 5126, "count": len(vals) * 2, "type": "SCALAR"}
+            )
+            anim["samplers"].append({"input": tacc, "output": oacc, "interpolation": "LINEAR"})
+            anim["channels"].append({"sampler": len(anim["samplers"]) - 1, "target": {"node": ni, "path": "weights"}})
+        if anim["channels"]:
+            j.setdefault("animations", []).append(anim)
+
+    for pname, raw_weights in F3_FACIAL_PRESETS.items():
+        add_clip("face_" + pname, f3_resolve_weights(raw_weights))
+    for vid in F3_VISEME_PRESETS:
+        add_clip(vid, f3_resolve_weights({"smile": 0.15}, visemes={vid: 0.85}))
+
+    j["buffers"][0]["byteLength"] = len(bin_data)
+    # serializar chunks con alineación de 4 bytes
+    jbytes = bytearray(json.dumps(j, separators=(",", ":")).encode("utf-8"))
+    while len(jbytes) % 4:
+        jbytes.append(0x20)
+    while len(bin_data) % 4:
+        bin_data.append(0)
+    total = 12 + 8 + len(jbytes) + 8 + len(bin_data)
+    out = bytearray()
+    out += struct.pack("<4sII", b"glTF", 2, total)
+    out += struct.pack("<I4s", len(jbytes), b"JSON") + jbytes
+    out += struct.pack("<I4s", len(bin_data), b"BIN\x00") + bin_data
+    open(path, "wb").write(out)
+    print("PORTABLE FACIAL CLIPS:", len(j["animations"]), "animations total")
+
+
+# ---------------------------------------------------------------------------
 # Esqueleto y pesos
 # ---------------------------------------------------------------------------
 def create_armature():
@@ -434,9 +819,50 @@ def assign_weights(ob, weights_by_vertex):
             vg.add([i], w / total, "REPLACE")
 
 
-def chain_weights(ob, rig, bones, power=2.5, base_bone=None, base_fn=None):
+def _vertex_neighbors(ob):
+    adj = [[] for _ in ob.data.vertices]
+    for e in ob.data.edges:
+        a, b = e.vertices
+        adj[a].append(b)
+        adj[b].append(a)
+    return adj
+
+
+def smooth_weight_maps(ob, maps, iterations=2, factor=0.45):
+    """Suaviza pesos por vecindad de malla (Laplaciano) sin perder anclajes."""
+    if iterations <= 0 or factor <= 0.0:
+        return maps
+    adj = _vertex_neighbors(ob)
+    for _ in range(iterations):
+        nxt = []
+        for i, mi in enumerate(maps):
+            nb = adj[i]
+            if not nb:
+                nxt.append(dict(mi))
+                continue
+            acc = {b: w * (1.0 - factor) for b, w in mi.items()}
+            share = factor / len(nb)
+            for j in nb:
+                for b, w in maps[j].items():
+                    acc[b] = acc.get(b, 0.0) + w * share
+            nxt.append(acc)
+        maps = nxt
+    return maps
+
+
+def chain_weights(
+    ob,
+    rig,
+    bones,
+    power=2.25,
+    base_bone=None,
+    base_fn=None,
+    smooth=2,
+    smooth_factor=0.45,
+    twist_split=None,
+):
     segs = bone_segments(rig)
-    out = []
+    maps = []
     for v in ob.data.vertices:
         p = Vector(v.co)
         base_w = 0.0
@@ -453,8 +879,23 @@ def chain_weights(ob, rig, bones, power=2.5, base_bone=None, base_fn=None):
         total = sum(raw.values()) or 1.0
         for name, val in raw.items():
             wmap[name] = wmap.get(name, 0.0) + (1.0 - base_w) * (val / total)
-        out.append(wmap)
-    assign_weights(ob, out)
+        maps.append(wmap)
+    if twist_split is not None:
+        twist_bone, src, factor = twist_split
+        a, b = segs[src]
+        ab = b - a
+        l2 = max(ab.length_squared, 1e-9)
+        for v, wmap in zip(ob.data.vertices, maps):
+            if src not in wmap:
+                continue
+            t = max(0.0, min(1.0, (Vector(v.co) - a).dot(ab) / l2))
+            frac = factor * (1.0 - smoothstep(0.0, 0.92, t))
+            moved = wmap[src] * frac
+            wmap[src] -= moved
+            wmap[twist_bone] = wmap.get(twist_bone, 0.0) + moved
+    maps = smooth_weight_maps(ob, maps, smooth, smooth_factor)
+    assign_weights(ob, maps)
+    return maps
 
 
 def torso_weights(ob):
@@ -469,19 +910,20 @@ def torso_weights(ob):
 
 
 def body_weights(ob, rig):
-    """Torso por altura + cadena trasera de 3 huesos (muslo/caña/pie) en los
-    bloques laterales bajos de Body. El pie queda separado de la caña para
-    que la planta pueda quedarse plana y apoyada con IK."""
+    """Torso + cadera + piernas traseras con transición suave por zonas y
+    helper de twist en la cadera; todo normalizado y máx. 4 influencias."""
     bdefs = {name: (Vector(h), Vector(t)) for name, h, t, _p, _c in BONE_DEFS}
-    out = []
+    maps = []
     for v in ob.data.vertices:
         p = v.co
         z = p.z
-        hips = 1.0 - smoothstep(0.22, 0.36, z)
-        chest = smoothstep(0.38, 0.50, z)
+        hips = 1.0 - smoothstep(0.24, 0.38, z)
+        chest = smoothstep(0.39, 0.51, z)
         spine = max(0.0, 1.0 - hips - chest)
         base = {"hips": hips, "spine": spine, "chest": chest}
-        side = smoothstep(0.10, 0.17, abs(p.x)) * (1.0 - smoothstep(0.21, 0.31, z))
+        side = smoothstep(0.075, 0.155, abs(p.x)) * (
+            1.0 - smoothstep(0.205, 0.30, z)
+        )
         if side > 0.001:
             tag = "L" if p.x > 0 else "R"
             chain_names = [
@@ -499,22 +941,51 @@ def body_weights(ob, rig):
             wmap = {b: w * (1.0 - side) for b, w in base.items()}
             for bname, val in raw.items():
                 wmap[bname] = wmap.get(bname, 0.0) + side * (val / total)
-            out.append(wmap)
+            # Helper de twist de cadera: se lleva parte del muslo proximal.
+            leg1 = f"leg_{tag}_1"
+            a, b = bdefs[leg1]
+            ab = b - a
+            l2 = max(ab.length_squared, 1e-9)
+            t = max(0.0, min(1.0, (p - a).dot(ab) / l2))
+            frac = 0.50 * (1.0 - smoothstep(0.02, 0.95, t))
+            moved = wmap.get(leg1, 0.0) * frac
+            wmap[leg1] = wmap.get(leg1, 0.0) - moved
+            tw = f"leg_{tag}_twist"
+            wmap[tw] = wmap.get(tw, 0.0) + moved
+            maps.append(wmap)
         else:
-            out.append(base)
-    assign_weights(ob, out)
+            maps.append(base)
+    maps = smooth_weight_maps(ob, maps, 2, 0.40)
+    assign_weights(ob, maps)
+    return maps
 
 
 def head_base_weights(ob):
-    """Cabeza rígida al hueso head salvo el borde inferior (oculto en la
-    bufanda), que comparte un poco con neck para que el giro no parezca que
-    el cráneo rota sobre un eje metido en la cara."""
-    out = []
+    """Cabeza al hueso head con borde inferior suave hacia neck (oculto por
+    la bufanda)."""
+    maps = []
     for v in ob.data.vertices:
         z = v.co.z
         w_neck = (1.0 - smoothstep(0.49, 0.60, z)) * 0.55
-        out.append({"head": 1.0 - w_neck, "neck": w_neck})
-    assign_weights(ob, out)
+        maps.append({"head": 1.0 - w_neck, "neck": w_neck})
+    maps = smooth_weight_maps(ob, maps, 1, 0.35)
+    assign_weights(ob, maps)
+
+
+def scarf_loop_weights(ob):
+    """Bucles de bufanda: gradiente por vértice entre pecho (parte baja y
+    delantera) y cuello (parte alta), en vez de un peso uniforme rígido."""
+    zs = [v.co.z for v in ob.data.vertices]
+    zmin, zmax = min(zs), max(zs)
+    span = max(zmax - zmin, 1e-6)
+    maps = []
+    for v in ob.data.vertices:
+        t = smoothstep(0.0, 1.0, (v.co.z - zmin) / span)
+        neck = 0.18 + 0.34 * t
+        maps.append({"chest": 1.0 - neck, "neck": neck})
+    maps = smooth_weight_maps(ob, maps, 1, 0.5)
+    assign_weights(ob, maps)
+    return maps
 
 
 def bind_meshes(rig):
@@ -528,18 +999,23 @@ def bind_meshes(rig):
     head_base_weights(by_name[PREFIX + "Head"])
     body_weights(by_name[PREFIX + "Body"], rig)
 
-    # Bufanda: vueltas al cuello/pecho, extremo y flecos a cadena
+    # Bufanda: bucles con gradiente pecho/cuello; extremo y flecos a cadena
     for suffix in ("ScarfLoopLow", "ScarfLoopUp"):
         ob = by_name[PREFIX + suffix]
-        assign_weights(ob, [{"chest": 0.72, "neck": 0.28} for _ in ob.data.vertices])
+        scarf_loop_weights(ob)
     chain_weights(
-        by_name[PREFIX + "ScarfEnd"], rig, ["scarf_1", "scarf_2", "scarf_3"], power=2.4
+        by_name[PREFIX + "ScarfEnd"],
+        rig,
+        ["scarf_1", "scarf_2", "scarf_3"],
+        power=2.3,
+        smooth=2,
     )
     chain_weights(
         by_name[PREFIX + "ScarfFringe"],
         rig,
         ["scarf_1", "scarf_2", "scarf_3"],
-        power=2.4,
+        power=2.3,
+        smooth=2,
     )
 
     # Orejas: base anclada a la cabeza para que no se despegue
@@ -549,9 +1025,11 @@ def bind_meshes(rig):
             ear,
             rig,
             ["ear_%s_1" % tag, "ear_%s_2" % tag],
-            power=2.6,
+            power=2.35,
             base_bone="head",
             base_fn=lambda p: 1.0 - smoothstep(0.20, 0.31, abs(p.x)),
+            smooth=2,
+            smooth_factor=0.45,
         )
 
     # Cola: raíz anclada a hips (oculta dentro de la grupa)
@@ -560,9 +1038,11 @@ def bind_meshes(rig):
         by_name[PREFIX + "Tail"],
         rig,
         ["tail_1", "tail_2", "tail_3"],
-        power=2.4,
+        power=2.3,
         base_bone="hips",
         base_fn=lambda p: 1.0 - smoothstep(0.04, 0.14, (p - tail_root).length),
+        smooth=2,
+        smooth_factor=0.45,
     )
 
     # Antena: base anclada a head
@@ -571,9 +1051,11 @@ def bind_meshes(rig):
         by_name[PREFIX + "Antenna"],
         rig,
         ["antenna_1", "antenna_2", "antenna_3"],
-        power=2.4,
+        power=2.3,
         base_bone="head",
         base_fn=lambda p: 1.0 - smoothstep(0.02, 0.09, (p - ant_base).length),
+        smooth=2,
+        smooth_factor=0.45,
     )
 
     # Brazos (hombro-codo-mano) para que la pata delantera tenga muñeca
@@ -583,9 +1065,12 @@ def bind_meshes(rig):
             leg,
             rig,
             ["arm_%s_1" % tag, "arm_%s_2" % tag, "hand_%s" % tag],
-            power=2.4,
+            power=2.25,
             base_bone="chest",
             base_fn=lambda p: smoothstep(0.47, 0.57, p.z) * 0.65,
+            smooth=2,
+            smooth_factor=0.45,
+            twist_split=("arm_%s_twist" % tag, "arm_%s_1" % tag, 0.55),
         )
 
     # Modificador armature + parenting
@@ -688,6 +1173,16 @@ def apply_pose(rig, pose):
         elif key in rig.pose.bones:
             pb = rig.pose.bones[key]
             pb.rotation_quaternion = world_rot_to_local_quat(key, *val)
+    # Twist helpers: heredan la mitad de la rotación del hueso fuente para
+    # repartir la torsión del hombro/cadera y conservar volumen.
+    for tbone, (src, frac) in TWIST_DEFS.items():
+        val = pose.get(src)
+        if val is None:
+            continue
+        q_world = Euler(val, "XYZ").to_quaternion()
+        q_half = Quaternion((1.0, 0.0, 0.0, 0.0)).slerp(q_world, frac)
+        rest = REST_QUAT[tbone]
+        rig.pose.bones[tbone].rotation_quaternion = rest.inverted() @ q_half @ rest
 
 
 def action_fcurves(action):
@@ -778,6 +1273,8 @@ def create_clip(rig, name, keys, fps=FPS, loop=False):
             elif k in rig.pose.bones:
                 anim_bones.add(k)
     anim_bones.add("root")
+    for tbone in TWIST_DEFS:
+        anim_bones.add(tbone)
     for t, pose in keys:
         frame = round(t * fps)
         apply_pose(rig, pose)
@@ -850,7 +1347,7 @@ def define_clips(rig):
 
     # --- pose de dormir compartida (sleep_enter termina aquí, sleep_loop vive aquí) ---
     sleep_pose = p(
-        root_loc=(0.0, 0.0, -0.012),
+        root_loc=(0.0, 0.0, 0.001),
         root_scale=(1.02, 1.02, 0.97),
         hips=(0.04, 0.0, 0.0),
         spine=(0.06, 0.0, 0.0),
@@ -1422,8 +1919,8 @@ def define_clips(rig):
                     ear_L_2=(0.0, -0.40, 0.0),
                     ear_R_1=(0.0, 0.30, 0.0),
                     ear_R_2=(0.0, 0.40, 0.0),
-                    arm_L_1=(-2.2, 0.92, 0.05),
-                    arm_L_2=(-0.25, 0.0, 0.0),
+                    arm_L_1=(-1.55, -0.05, 0.85),
+                    arm_L_2=(-0.55, 0.0, 0.35),
                     arm_R_1=(0.12, -0.06, 0.0),
                     tail_1=(0.0, 0.10, -0.16),
                     tail_2=(0.0, 0.14, -0.26),
@@ -1447,8 +1944,8 @@ def define_clips(rig):
                     ear_L_2=(0.0, -0.34, 0.0),
                     ear_R_1=(0.0, 0.26, 0.0),
                     ear_R_2=(0.0, 0.34, 0.0),
-                    arm_L_1=(-2.2, 0.72, 0.25),
-                    arm_L_2=(-0.24, 0.0, 0.20),
+                    arm_L_1=(-1.45, 0.10, 0.62),
+                    arm_L_2=(-0.42, 0.0, 0.22),
                     arm_R_1=(0.12, -0.06, 0.0),
                     tail_1=(0.0, 0.10, 0.18),
                     tail_2=(0.0, 0.14, 0.30),
@@ -1472,8 +1969,8 @@ def define_clips(rig):
                     ear_L_2=(0.0, -0.36, 0.0),
                     ear_R_1=(0.0, 0.28, 0.0),
                     ear_R_2=(0.0, 0.36, 0.0),
-                    arm_L_1=(-2.2, 0.94, -0.22),
-                    arm_L_2=(-0.25, 0.0, -0.20),
+                    arm_L_1=(-1.58, -0.05, 0.88),
+                    arm_L_2=(-0.56, 0.0, 0.36),
                     arm_R_1=(0.12, -0.06, 0.0),
                     tail_1=(0.0, 0.10, -0.18),
                     tail_2=(0.0, 0.14, -0.30),
@@ -1497,8 +1994,8 @@ def define_clips(rig):
                     ear_L_2=(0.0, -0.26, 0.0),
                     ear_R_1=(0.0, 0.20, 0.0),
                     ear_R_2=(0.0, 0.26, 0.0),
-                    arm_L_1=(-2.0, 0.78, 0.14),
-                    arm_L_2=(-0.22, 0.0, 0.10),
+                    arm_L_1=(-1.35, 0.02, 0.68),
+                    arm_L_2=(-0.45, 0.0, 0.25),
                     arm_R_1=(0.06, -0.04, 0.0),
                     tail_1=(0.0, 0.08, 0.14),
                     tail_2=(0.0, 0.10, 0.22),
@@ -1521,8 +2018,8 @@ def define_clips(rig):
                     ear_L_2=(0.0, -0.08, 0.0),
                     ear_R_1=(0.0, 0.06, 0.0),
                     ear_R_2=(0.0, 0.08, 0.0),
-                    arm_L_1=(-0.30, 0.10, 0.0),
-                    arm_L_2=(-0.10, 0.0, 0.0),
+                    arm_L_1=(-0.28, -0.04, 0.08),
+                    arm_L_2=(-0.10, 0.0, 0.02),
                     arm_R_1=(0.02, -0.02, 0.0),
                     tail_1=(0.0, 0.03, -0.06),
                     tail_2=(0.0, 0.04, -0.10),
@@ -2425,7 +2922,7 @@ def define_clips(rig):
             (
                 0.6,
                 p(
-                    root_loc=(0.0, 0.0, -0.005),
+                    root_loc=(0.0, 0.0, 0.001),
                     root_scale=(1.005, 1.005, 0.995),
                     hips=(0.02, 0.0, 0.0),
                     spine=(0.03, 0.0, 0.0),
@@ -2465,7 +2962,7 @@ def define_clips(rig):
         return merge(
             sleep_pose,
             dict(
-                root_loc=(0.0, 0.0, -0.012 + dz),
+                root_loc=(0.0, 0.0, 0.001 + dz),
                 root_scale=(1.02, 1.02, 0.97 + dz * 2.2),
                 spine=(0.06 + chest_extra, 0.0, 0.0),
                 chest=(0.05 + chest_extra * 1.2, 0.0, 0.0),
@@ -3655,6 +4152,1313 @@ def define_locomotion_clips(rig):
     return clips
 
 
+def define_fase2_upgrades(clips):
+    """Fase 2 — mejora de animación corporal (solo clips aprobados).
+
+    Reemplaza de forma explícita las entradas de los clips del alcance; el resto
+    de clips se conservan exactamente igual que en `define_clips()`. Todas las
+    poses usan los helpers existentes (`biped_pose`, `solve_leg`, `p`) para no
+    alterar el pipeline ni el formato del GLB.
+    """
+    base = stand_pose()
+    idle_pose = clips["idle_breath"][1][0][1]
+    sleep_pose = clips["sleep_pose"]
+
+    def f2_biped(root_z, feet, root_scale=(1.0, 1.0, 1.0), root_x=0.0, **kw):
+        pose = biped_pose(root_z, feet[0], feet[1], **kw)
+        pose["root_scale"] = tuple(root_scale)
+        if root_x:
+            rl = pose.get("root_loc", (0.0, 0.0, root_z))
+            pose["root_loc"] = (root_x, rl[1], rl[2])
+        return pose
+
+    def flat(y, lift=0.0, pitch=0.0):
+        return (y, ANKLE_Z + lift, pitch)
+
+    # --- Fase 2A: sit_to_stand / stand_to_sit -----------------------------
+    # 1,10 s con anticipación, empuje, overshoot y asentamiento. Los tobillos
+    # permanecen en el suelo (ANKLE_Z, planta plana) y el IK los recoloca bajo
+    # el cuerpo mientras sube la raíz; nunca hay penetración de suelo.
+    rest = p(root_loc=(0.0, 0.0, 0.0), root_scale=(1.0, 1.0, 1.0))
+    clips["sit_to_stand"] = (
+        dict(loop=False),
+        [
+            (0.0, rest),
+            # Anticipación: se inclina al frente y las patitas se preparan.
+            (
+                0.14,
+                f2_biped(
+                    0.002,
+                    (flat(-0.192), flat(-0.192)),
+                    root_scale=(0.992, 1.0, 0.992),
+                    root_y=-0.004,
+                    spine=(0.13, 0.02, 0.0),
+                    chest=(0.065, 0.01, 0.0),
+                    neck=(-0.04, -0.01, 0.0),
+                    head=(-0.05, -0.02, 0.02),
+                    arm_swing_l=-0.34,
+                    arm_swing_r=-0.31,
+                    arm_out_l=0.03,
+                    arm_out_r=0.03,
+                    elbow_l=-0.30,
+                    elbow_r=-0.27,
+                    hand_l=-0.12,
+                    hand_r=-0.11,
+                    tail1=(0.0, 0.04, 0.04),
+                    tail2=(0.0, 0.05, 0.06),
+                    tail3=(0.0, 0.04, 0.07),
+                    ear_l=(0.01, -0.03, 0.0),
+                    ear_r=(0.01, 0.03, 0.0),
+                    scarf1=(0.01, 0.0, 0.0),
+                    scarf2=(0.015, 0.0, 0.0),
+                    antenna1=(0.0, -0.02, 0.0),
+                    antenna2=(0.0, -0.03, 0.0),
+                ),
+            ),
+            # Empuje: la cadera sube, los pies se recogen por el suelo y el
+            # torso se incorpora con las orejas y la bufanda con retardo.
+            (
+                0.34,
+                f2_biped(
+                    0.018,
+                    (flat(-0.140), flat(-0.140)),
+                    root_scale=(0.985, 1.0, 1.025),
+                    root_y=-0.006,
+                    spine=(0.155, 0.01, 0.0),
+                    chest=(0.08, 0.005, -0.005),
+                    neck=(-0.075, 0.0, 0.0),
+                    head=(-0.095, 0.0, 0.0),
+                    arm_swing_l=-0.48,
+                    arm_swing_r=-0.48,
+                    arm_out_l=0.025,
+                    arm_out_r=0.025,
+                    elbow_l=-0.34,
+                    elbow_r=-0.34,
+                    hand_l=-0.12,
+                    hand_r=-0.12,
+                    tail1=(0.0, 0.07, 0.05),
+                    tail2=(0.0, 0.10, 0.08),
+                    tail3=(0.0, 0.08, 0.10),
+                    ear_l=(-0.015, -0.05, 0.0),
+                    ear_r=(-0.015, 0.05, 0.0),
+                    scarf1=(-0.03, 0.0, 0.0),
+                    scarf2=(-0.05, 0.0, 0.0),
+                    antenna1=(0.0, -0.05, 0.0),
+                    antenna2=(0.0, -0.08, 0.0),
+                ),
+            ),
+            # Paso intermedio: se sueltan las patitas y el peso pasa al centro.
+            (
+                0.52,
+                f2_biped(
+                    0.035,
+                    (flat(-0.078), flat(-0.078)),
+                    root_scale=(0.992, 1.0, 1.012),
+                    root_y=-0.007,
+                    spine=(0.095, 0.01, 0.01),
+                    chest=(0.04, 0.005, 0.0),
+                    neck=(-0.045, 0.0, 0.0),
+                    head=(-0.06, 0.0, -0.01),
+                    arm_swing_l=-0.22,
+                    arm_swing_r=-0.20,
+                    arm_out_l=0.06,
+                    arm_out_r=0.055,
+                    elbow_l=-0.26,
+                    elbow_r=-0.24,
+                    hand_l=-0.08,
+                    hand_r=-0.08,
+                    tail1=(0.0, 0.03, -0.03),
+                    tail2=(0.0, 0.04, -0.05),
+                    tail3=(0.0, 0.03, -0.06),
+                    ear_l=(0.02, 0.02, 0.0),
+                    ear_r=(0.02, -0.02, 0.0),
+                    scarf1=(0.04, 0.0, 0.0),
+                    scarf2=(0.065, 0.0, 0.0),
+                    antenna1=(0.0, 0.06, 0.0),
+                    antenna2=(0.0, 0.09, 0.0),
+                ),
+            ),
+            # Overshoot: se yergue un pelín de más; brazos y orejas rebotan.
+            (
+                0.70,
+                f2_biped(
+                    0.054,
+                    (flat(0.014), flat(0.014)),
+                    root_scale=(1.012, 0.995, 1.012),
+                    root_y=-0.002,
+                    spine=(0.028, 0.0, -0.01),
+                    chest=(0.006, 0.0, 0.005),
+                    neck=(-0.03, 0.0, 0.005),
+                    head=(-0.055, 0.0, 0.01),
+                    arm_swing_l=0.10,
+                    arm_swing_r=0.08,
+                    arm_out_l=0.075,
+                    arm_out_r=0.075,
+                    elbow_l=-0.17,
+                    elbow_r=-0.16,
+                    hand_l=-0.06,
+                    hand_r=-0.06,
+                    tail1=(0.0, -0.03, 0.06),
+                    tail2=(0.0, -0.04, 0.09),
+                    tail3=(0.0, -0.03, 0.11),
+                    ear_l=(-0.02, -0.05, 0.0),
+                    ear_r=(-0.02, 0.05, 0.0),
+                    scarf1=(-0.03, 0.0, 0.0),
+                    scarf2=(-0.05, 0.0, 0.0),
+                    antenna1=(0.0, -0.04, 0.0),
+                    antenna2=(0.0, -0.07, 0.0),
+                ),
+            ),
+            # Asentamiento con micro-rebote.
+            (
+                0.88,
+                f2_biped(
+                    0.048,
+                    (flat(0.035), flat(0.035)),
+                    root_scale=(0.996, 1.0, 0.995),
+                    root_y=0.0,
+                    spine=(0.048, 0.0, 0.005),
+                    chest=(0.02, 0.0, 0.0),
+                    neck=(-0.012, 0.0, 0.0),
+                    head=(-0.02, 0.0, 0.005),
+                    arm_swing_l=-0.015,
+                    arm_swing_r=-0.015,
+                    arm_out_l=0.075,
+                    arm_out_r=0.075,
+                    elbow_l=-0.15,
+                    elbow_r=-0.15,
+                    hand_l=-0.08,
+                    hand_r=-0.08,
+                    tail1=(0.0, 0.0, 0.03),
+                    tail2=(0.0, 0.0, 0.05),
+                    tail3=(0.0, 0.0, 0.06),
+                    ear_l=(0.01, -0.02, 0.0),
+                    ear_r=(0.01, 0.02, 0.0),
+                    scarf1=(0.015, 0.0, 0.0),
+                    scarf2=(0.025, 0.0, 0.0),
+                    antenna1=(0.0, 0.02, 0.0),
+                    antenna2=(0.0, 0.03, 0.0),
+                ),
+            ),
+            (1.10, base),
+        ],
+    )
+    clips["stand_to_sit"] = (
+        dict(loop=False),
+        [
+            (0.0, base),
+            # Anticipación: pequeño impulso hacia arriba y mirada al frente.
+            (
+                0.12,
+                f2_biped(
+                    0.053,
+                    (flat(0.035), flat(0.035)),
+                    root_scale=(0.996, 1.0, 1.004),
+                    root_y=-0.002,
+                    spine=(0.055, 0.0, -0.005),
+                    chest=(0.028, 0.0, 0.0),
+                    neck=(-0.02, 0.0, 0.0),
+                    head=(-0.04, 0.0, 0.01),
+                    arm_swing_l=-0.08,
+                    arm_swing_r=-0.08,
+                    arm_out_l=0.06,
+                    arm_out_r=0.06,
+                    elbow_l=-0.20,
+                    elbow_r=-0.20,
+                    hand_l=-0.07,
+                    hand_r=-0.07,
+                    tail1=(0.0, -0.02, 0.04),
+                    tail2=(0.0, -0.03, 0.06),
+                    tail3=(0.0, -0.02, 0.07),
+                    ear_l=(0.0, 0.01, 0.0),
+                    ear_r=(0.0, -0.01, 0.0),
+                    scarf1=(-0.015, 0.0, 0.0),
+                    scarf2=(-0.025, 0.0, 0.0),
+                    antenna1=(0.0, -0.02, 0.0),
+                    antenna2=(0.0, -0.03, 0.0),
+                ),
+            ),
+            # Flexiona y adelanta los brazos para acompañar la bajada.
+            (
+                0.30,
+                f2_biped(
+                    0.036,
+                    (flat(0.012, 0.001), flat(0.012, 0.001)),
+                    root_scale=(1.004, 1.0, 0.996),
+                    root_y=0.001,
+                    spine=(0.075, 0.0, 0.005),
+                    chest=(0.04, 0.0, 0.0),
+                    neck=(-0.03, 0.0, 0.0),
+                    head=(-0.02, 0.0, -0.01),
+                    arm_swing_l=-0.25,
+                    arm_swing_r=-0.25,
+                    arm_out_l=0.05,
+                    arm_out_r=0.05,
+                    elbow_l=-0.30,
+                    elbow_r=-0.30,
+                    hand_l=-0.10,
+                    hand_r=-0.10,
+                    tail1=(0.0, 0.03, -0.03),
+                    tail2=(0.0, 0.04, -0.05),
+                    tail3=(0.0, 0.03, -0.06),
+                    ear_l=(-0.015, -0.04, 0.0),
+                    ear_r=(-0.015, 0.04, 0.0),
+                    scarf1=(0.025, 0.0, 0.0),
+                    scarf2=(0.04, 0.0, 0.0),
+                    antenna1=(0.0, 0.04, 0.0),
+                    antenna2=(0.0, 0.06, 0.0),
+                ),
+            ),
+            # Baja la grupa; los pies se deslizan al frente por el suelo.
+            (
+                0.48,
+                f2_biped(
+                    0.017,
+                    (flat(-0.075, 0.008), flat(-0.075, 0.008)),
+                    root_scale=(1.008, 1.0, 0.992),
+                    root_y=0.004,
+                    spine=(0.11, 0.0, -0.005),
+                    chest=(0.06, 0.0, 0.0),
+                    neck=(-0.03, 0.0, 0.0),
+                    head=(0.005, 0.0, 0.01),
+                    arm_swing_l=-0.36,
+                    arm_swing_r=-0.36,
+                    arm_out_l=0.04,
+                    arm_out_r=0.04,
+                    elbow_l=-0.42,
+                    elbow_r=-0.42,
+                    hand_l=-0.12,
+                    hand_r=-0.12,
+                    tail1=(0.0, 0.06, -0.04),
+                    tail2=(0.0, 0.08, -0.06),
+                    tail3=(0.0, 0.06, -0.08),
+                    ear_l=(-0.03, -0.05, 0.0),
+                    ear_r=(-0.03, 0.05, 0.0),
+                    scarf1=(0.06, 0.0, 0.0),
+                    scarf2=(0.09, 0.0, 0.0),
+                    antenna1=(0.0, 0.07, 0.0),
+                    antenna2=(0.0, 0.10, 0.0),
+                ),
+            ),
+            # Contacto con el suelo: pequeño squash y rebote de orejas.
+            (
+                0.66,
+                f2_biped(
+                    0.002,
+                    (flat(-0.158, 0.006), flat(-0.158, 0.006)),
+                    root_scale=(1.011, 1.0, 0.986),
+                    root_y=0.003,
+                    spine=(0.13, 0.0, 0.0),
+                    chest=(0.07, 0.0, 0.0),
+                    neck=(-0.02, 0.0, 0.0),
+                    head=(0.035, 0.0, -0.01),
+                    arm_swing_l=-0.30,
+                    arm_swing_r=-0.30,
+                    arm_out_l=0.03,
+                    arm_out_r=0.03,
+                    elbow_l=-0.36,
+                    elbow_r=-0.36,
+                    hand_l=-0.12,
+                    hand_r=-0.12,
+                    tail1=(0.0, 0.08, 0.02),
+                    tail2=(0.0, 0.11, 0.03),
+                    tail3=(0.0, 0.08, 0.04),
+                    ear_l=(0.025, -0.02, 0.0),
+                    ear_r=(0.025, 0.02, 0.0),
+                    scarf1=(0.09, 0.0, 0.0),
+                    scarf2=(0.13, 0.0, 0.0),
+                    antenna1=(0.0, 0.11, 0.0),
+                    antenna2=(0.0, 0.15, 0.0),
+                ),
+            ),
+            # Asentamiento: patitas delanteras vuelven al reposo y la cola
+            # se acomoda con un vaivén suave.
+            (
+                0.82,
+                f2_biped(
+                    0.0,
+                    (flat(-0.20), flat(-0.20)),
+                    root_scale=(1.007, 1.0, 0.993),
+                    root_y=0.0,
+                    spine=(0.022, 0.0, 0.0),
+                    chest=(0.006, 0.0, 0.0),
+                    neck=(-0.005, 0.0, 0.0),
+                    head=(-0.015, 0.0, 0.0),
+                    arm_swing_l=-0.245,
+                    arm_swing_r=-0.245,
+                    arm_out_l=0.01,
+                    arm_out_r=0.01,
+                    elbow_l=-0.10,
+                    elbow_r=-0.10,
+                    hand_l=-0.04,
+                    hand_r=-0.04,
+                    tail1=(0.0, 0.02, 0.08),
+                    tail2=(0.0, 0.03, 0.12),
+                    tail3=(0.0, 0.02, 0.15),
+                    ear_l=(-0.015, -0.03, 0.0),
+                    ear_r=(-0.015, 0.03, 0.0),
+                    scarf1=(0.015, 0.0, 0.0),
+                    scarf2=(0.025, 0.0, 0.0),
+                    antenna1=(0.0, -0.02, 0.0),
+                    antenna2=(0.0, -0.03, 0.0),
+                ),
+            ),
+            (1.10, rest),
+        ],
+    )
+
+    # --- Fase 2B: turn_left / turn_right ----------------------------------
+    # Más desplazamiento de peso, contragiro de hombros/cadera, cabeza
+    # adelantándose al giro y cola/orejas con retardo. Sin yaw en root: el
+    # rumbo sigue siendo responsabilidad del gaitRoot del runtime.
+    def f2_turn_keys(dir_sign):
+        keys = []
+        for i in range(9):
+            t = 0.8 * i / 8.0
+            u = i / 8.0
+            w = 2.0 * math.pi * u
+            s = math.sin(w)
+            c = math.cos(w)
+            lift_l = max(0.0, c)
+            lift_r = max(0.0, -c)
+            lift = max(lift_l, lift_r)
+            left = (
+                FOOT_BASE_Y + dir_sign * (0.020 * (1.0 - lift_l) - 0.022 * lift_l),
+                ANKLE_Z + 0.062 * lift_l,
+                -0.12 * lift_l,
+            )
+            right = (
+                FOOT_BASE_Y - dir_sign * (0.020 * (1.0 - lift_r) - 0.022 * lift_r),
+                ANKLE_Z + 0.062 * lift_r,
+                -0.12 * lift_r,
+            )
+            root_x = 0.014 * lift_r - 0.014 * lift_l
+            pose = f2_biped(
+                STAND_ROOT_Z - 0.006 * lift + 0.0015 * math.sin(2.0 * w),
+                (left, right),
+                root_x=root_x,
+                spine=(
+                    0.052 + 0.006 * c,
+                    0.045 * dir_sign + 0.020 * s,
+                    0.060 * dir_sign + 0.025 * s,
+                ),
+                chest=(
+                    0.020,
+                    0.035 * dir_sign + 0.015 * s,
+                    0.090 * dir_sign + 0.035 * s,
+                ),
+                neck=(-0.02, -0.015 * dir_sign, 0.03 * dir_sign),
+                head=(
+                    -0.03 + 0.010 * c,
+                    -0.025 * dir_sign + 0.020 * math.sin(w - 0.3),
+                    0.14 * dir_sign + 0.04 * math.sin(w - 0.4),
+                ),
+                arm_swing_l=0.26 * s,
+                arm_swing_r=-0.26 * s,
+                arm_out_l=ARM_OUT + 0.10,
+                arm_out_r=ARM_OUT + 0.10,
+                elbow_l=-0.26 + 0.08 * s,
+                elbow_r=-0.26 - 0.08 * s,
+                toe_l=0.18 * lift_l,
+                toe_r=0.18 * lift_r,
+                tail1=(
+                    0.0,
+                    0.05 * dir_sign,
+                    0.13 * dir_sign + 0.05 * math.sin(w - 0.6),
+                ),
+                tail2=(
+                    0.0,
+                    0.03 * dir_sign,
+                    0.10 * dir_sign + 0.06 * math.sin(w - 0.8),
+                ),
+                tail3=(
+                    0.0,
+                    0.02 * dir_sign,
+                    0.12 * dir_sign + 0.08 * math.sin(w - 1.0),
+                ),
+                ear_l=(0.025 * math.sin(w - 0.3), -0.04, -0.03 * dir_sign),
+                ear_r=(0.025 * math.sin(w - 0.3), 0.04, -0.03 * dir_sign),
+                scarf1=(0.02 * math.sin(w - 0.5), -0.02 * dir_sign, 0.0),
+                scarf2=(0.03 * math.sin(w - 0.7), -0.03 * dir_sign, 0.0),
+                antenna1=(0.015 * math.sin(w - 0.4), 0.03, -0.03 * dir_sign),
+                antenna2=(0.02 * math.sin(w - 0.6), 0.04, -0.05 * dir_sign),
+            )
+            keys.append((t, pose))
+        return keys
+
+    clips["turn_left"] = (dict(loop=True), f2_turn_keys(-1.0))
+    clips["turn_right"] = (dict(loop=True), f2_turn_keys(1.0))
+
+    # --- Fase 2C: think_paw ------------------------------------------------
+    # Bucle de 2,8 s con la patita descansando bajo el mentón (sin tapar la
+    # boca) y dos toquecitos de "estoy pensando". Respiración, cabeza, orejas
+    # y cola acompañan con desfases distintos para que no sea mecánico.
+    think_base = p(
+        root_scale=(1.0, 1.0, 1.0),
+        spine=(-0.02, -0.03, 0.03),
+        chest=(-0.02, -0.02, 0.04),
+        neck=(-0.03, -0.02, 0.08),
+        head=(-0.14, -0.10, 0.14),
+        ear_L_1=(0.0, -0.24, 0.06),
+        ear_L_2=(0.0, -0.30, 0.10),
+        ear_R_1=(0.0, 0.06, 0.02),
+        ear_R_2=(0.0, 0.12, 0.04),
+        arm_L_1=(-0.92, 0.34, 0.10),
+        arm_L_2=(-0.55, 0.0, 0.0),
+        arm_R_1=(0.06, -0.06, 0.0),
+        arm_R_2=(0.02, 0.0, 0.0),
+        tail_1=(0.0, 0.04, 0.06),
+        tail_2=(0.0, 0.06, 0.10),
+        tail_3=(0.0, 0.05, 0.14),
+        antenna_1=(0.0, -0.06, 0.04),
+        antenna_2=(0.0, -0.10, 0.06),
+        scarf_1=(0.0, -0.02, 0.0),
+        scarf_2=(0.0, -0.03, 0.0),
+    )
+    clips["think_paw"] = (
+        dict(loop=True),
+        [
+            (0.0, think_base),
+            # Inhala y ladea un poco más la cabeza.
+            (
+                0.36,
+                merge(
+                    think_base,
+                    dict(
+                        root_scale=(0.998, 1.0, 1.002),
+                        spine=(-0.025, -0.03, 0.03),
+                        chest=(-0.028, -0.02, 0.04),
+                        neck=(-0.035, -0.02, 0.085),
+                        head=(-0.17, -0.11, 0.15),
+                        arm_L_1=(-0.90, 0.34, 0.10),
+                        arm_L_2=(-0.50, 0.0, 0.0),
+                        ear_L_1=(0.0, -0.26, 0.06),
+                        ear_L_2=(0.0, -0.33, 0.10),
+                        ear_R_1=(0.0, 0.07, 0.02),
+                        ear_R_2=(0.0, 0.13, 0.04),
+                        tail_1=(0.0, 0.04, -0.04),
+                        tail_2=(0.0, 0.06, -0.07),
+                        tail_3=(0.0, 0.05, -0.10),
+                        antenna_1=(0.0, -0.07, 0.04),
+                        antenna_2=(0.0, -0.11, 0.06),
+                    ),
+                ),
+            ),
+            # Primer toquecito: la patita sube al mentón, la cabeza asiente.
+            (
+                0.74,
+                merge(
+                    think_base,
+                    dict(
+                        root_scale=(1.002, 1.0, 0.996),
+                        spine=(-0.018, -0.03, 0.03),
+                        chest=(-0.018, -0.02, 0.04),
+                        neck=(-0.025, -0.025, 0.085),
+                        head=(-0.105, -0.115, 0.16),
+                        arm_L_1=(-0.975, 0.36, 0.09),
+                        arm_L_2=(-0.74, 0.0, 0.0),
+                        ear_L_1=(0.0, -0.22, 0.06),
+                        ear_L_2=(0.0, -0.27, 0.10),
+                        ear_R_1=(0.0, 0.05, 0.02),
+                        ear_R_2=(0.0, 0.10, 0.04),
+                        tail_1=(0.0, 0.04, 0.10),
+                        tail_2=(0.0, 0.06, 0.16),
+                        tail_3=(0.0, 0.05, 0.20),
+                        antenna_1=(0.0, -0.04, 0.04),
+                        antenna_2=(0.0, -0.07, 0.06),
+                    ),
+                ),
+            ),
+            # Suelta con un pequeño rebote.
+            (
+                1.04,
+                merge(
+                    think_base,
+                    dict(
+                        root_scale=(0.998, 1.0, 1.001),
+                        neck=(-0.032, -0.02, 0.08),
+                        head=(-0.15, -0.095, 0.135),
+                        arm_L_1=(-0.905, 0.33, 0.11),
+                        arm_L_2=(-0.52, 0.0, 0.0),
+                        ear_L_1=(0.0, -0.25, 0.06),
+                        ear_L_2=(0.0, -0.32, 0.10),
+                        ear_R_1=(0.0, 0.065, 0.02),
+                        ear_R_2=(0.0, 0.125, 0.04),
+                        tail_1=(0.0, 0.04, -0.01),
+                        tail_2=(0.0, 0.06, -0.02),
+                        tail_3=(0.0, 0.05, -0.03),
+                        antenna_1=(0.0, -0.055, 0.04),
+                        antenna_2=(0.0, -0.09, 0.06),
+                    ),
+                ),
+            ),
+            # Segundo pensamiento: ladea al otro lado y toca más suave.
+            (
+                1.46,
+                merge(
+                    think_base,
+                    dict(
+                        root_scale=(0.999, 1.0, 1.001),
+                        spine=(-0.022, -0.025, 0.02),
+                        chest=(-0.022, -0.015, 0.03),
+                        neck=(-0.03, -0.015, 0.07),
+                        head=(-0.16, -0.055, 0.12),
+                        arm_L_1=(-0.93, 0.35, 0.10),
+                        arm_L_2=(-0.51, 0.0, 0.0),
+                        ear_L_1=(0.0, -0.25, 0.05),
+                        ear_L_2=(0.0, -0.32, 0.09),
+                        ear_R_1=(0.0, 0.07, 0.02),
+                        ear_R_2=(0.0, 0.14, 0.04),
+                        tail_1=(0.0, 0.04, -0.07),
+                        tail_2=(0.0, 0.06, -0.11),
+                        tail_3=(0.0, 0.05, -0.15),
+                        antenna_1=(0.0, -0.065, 0.03),
+                        antenna_2=(0.0, -0.105, 0.05),
+                    ),
+                ),
+            ),
+            (
+                1.80,
+                merge(
+                    think_base,
+                    dict(
+                        root_scale=(1.001, 1.0, 0.998),
+                        spine=(-0.02, -0.028, 0.028),
+                        chest=(-0.02, -0.018, 0.038),
+                        neck=(-0.026, -0.02, 0.08),
+                        head=(-0.12, -0.075, 0.15),
+                        arm_L_1=(-0.955, 0.355, 0.095),
+                        arm_L_2=(-0.70, 0.0, 0.0),
+                        ear_L_1=(0.0, -0.23, 0.05),
+                        ear_L_2=(0.0, -0.29, 0.09),
+                        ear_R_1=(0.0, 0.06, 0.02),
+                        ear_R_2=(0.0, 0.12, 0.04),
+                        tail_1=(0.0, 0.04, 0.03),
+                        tail_2=(0.0, 0.06, 0.05),
+                        tail_3=(0.0, 0.05, 0.07),
+                        antenna_1=(0.0, -0.05, 0.04),
+                        antenna_2=(0.0, -0.08, 0.06),
+                    ),
+                ),
+            ),
+            (
+                2.12,
+                merge(
+                    think_base,
+                    dict(
+                        root_scale=(0.998, 1.0, 1.001),
+                        head=(-0.145, -0.085, 0.135),
+                        arm_L_1=(-0.91, 0.335, 0.105),
+                        arm_L_2=(-0.54, 0.0, 0.0),
+                        ear_L_1=(0.0, -0.245, 0.06),
+                        ear_L_2=(0.0, -0.31, 0.10),
+                        tail_1=(0.0, 0.04, 0.10),
+                        tail_2=(0.0, 0.06, 0.16),
+                        tail_3=(0.0, 0.05, 0.21),
+                        antenna_1=(0.0, -0.06, 0.04),
+                        antenna_2=(0.0, -0.10, 0.06),
+                    ),
+                ),
+            ),
+            (
+                2.46,
+                merge(
+                    think_base,
+                    dict(
+                        root_scale=(1.0, 1.0, 0.999),
+                        head=(-0.135, -0.10, 0.145),
+                        tail_1=(0.0, 0.04, 0.02),
+                        tail_2=(0.0, 0.06, 0.04),
+                        tail_3=(0.0, 0.05, 0.05),
+                    ),
+                ),
+            ),
+            (2.80, think_base),
+        ],
+    )
+
+    # --- Fase 2D: sleep_loop ----------------------------------------------
+    # Dos respiraciones lentas y ligeramente distintas (sin simetría
+    # mecánica), con pecho/espalda, cabeza, orejas, patitas, cola y antena
+    # siguiendo con retardos. Empieza y termina exactamente en `sleep_pose`.
+    def f2_sleep_breath(
+        dz=0.0,
+        chest_extra=0.0,
+        head_extra=0.0,
+        sway=0.0,
+        ear_extra=0.0,
+        tail_extra=0.0,
+        arm_extra=0.0,
+        scarf_extra=0.0,
+    ):
+        return merge(
+            sleep_pose,
+            dict(
+                root_loc=(0.0, 0.0, 0.001 + dz),
+                root_scale=(1.02, 1.02, 0.97 + dz * 1.8),
+                hips=(sleep_pose["hips"][0] + chest_extra * 0.22, 0.0, sway * 0.25),
+                spine=(sleep_pose["spine"][0] + chest_extra, 0.0, sway * 0.5),
+                chest=(
+                    sleep_pose["chest"][0] + chest_extra * 1.25,
+                    0.0,
+                    sway * 0.4,
+                ),
+                neck=(
+                    sleep_pose["neck"][0] - head_extra * 0.35,
+                    sway * 0.3,
+                    sway * 0.2,
+                ),
+                head=(
+                    sleep_pose["head"][0] + head_extra,
+                    sleep_pose["head"][1] + sway,
+                    sleep_pose["head"][2],
+                ),
+                ear_L_1=(0.0, sleep_pose["ear_L_1"][1] + ear_extra, 0.0),
+                ear_L_2=(0.0, sleep_pose["ear_L_2"][1] + ear_extra * 1.6, 0.0),
+                ear_R_1=(0.0, sleep_pose["ear_R_1"][1] - ear_extra, 0.0),
+                ear_R_2=(0.0, sleep_pose["ear_R_2"][1] - ear_extra * 1.6, 0.0),
+                arm_L_1=(sleep_pose["arm_L_1"][0] + arm_extra, 0.04, 0.0),
+                arm_R_1=(sleep_pose["arm_R_1"][0] + arm_extra, -0.04, 0.0),
+                arm_L_2=(sleep_pose["arm_L_2"][0] - arm_extra * 0.4, 0.0, 0.0),
+                arm_R_2=(sleep_pose["arm_R_2"][0] - arm_extra * 0.4, 0.0, 0.0),
+                tail_1=(0.0, sleep_pose["tail_1"][1], tail_extra * 0.4),
+                tail_2=(0.0, sleep_pose["tail_2"][1], tail_extra * 0.8),
+                tail_3=(0.0, sleep_pose["tail_3"][1], tail_extra),
+                antenna_1=(
+                    0.0,
+                    sleep_pose["antenna_1"][1] - ear_extra * 0.8,
+                    0.02 * sway,
+                ),
+                antenna_2=(
+                    0.0,
+                    sleep_pose["antenna_2"][1] - ear_extra * 1.3,
+                    0.03 * sway,
+                ),
+                antenna_3=(
+                    sleep_pose.get("antenna_3", (0.0, 0.0, 0.0))[0],
+                    sleep_pose.get("antenna_3", (0.0, 0.0, 0.0))[1] - ear_extra * 1.0,
+                    0.03 * sway,
+                ),
+                scarf_1=(sleep_pose["scarf_1"][0] + scarf_extra * 0.5, 0.0, 0.0),
+                scarf_2=(sleep_pose["scarf_2"][0] + scarf_extra, 0.0, 0.0),
+            ),
+        )
+
+    clips["sleep_loop"] = (
+        dict(loop=True, hold=True),
+        [
+            (0.0, sleep_pose),
+            # Primera inspiración.
+            (
+                0.55,
+                f2_sleep_breath(
+                    0.0022, 0.016, -0.006, 0.004, 0.005, 0.008, 0.006, 0.004
+                ),
+            ),
+            (
+                1.25,
+                f2_sleep_breath(
+                    0.0068, 0.046, -0.022, 0.008, 0.013, 0.020, 0.015, 0.011
+                ),
+            ),
+            # Al soltar el aire la cabeza se le vence un pelín y las orejas
+            # y la antena llegan tarde.
+            (
+                1.95,
+                f2_sleep_breath(
+                    0.0030, 0.016, 0.009, 0.002, -0.004, -0.008, 0.004, 0.002
+                ),
+            ),
+            (
+                2.60,
+                f2_sleep_breath(
+                    0.0005, -0.003, 0.004, -0.003, -0.003, -0.010, -0.002, -0.002
+                ),
+            ),
+            # Segunda inspiración (un poco más corta y con balanceo opuesto).
+            (
+                3.05,
+                f2_sleep_breath(
+                    0.0020, 0.014, -0.004, -0.004, 0.005, -0.006, 0.005, 0.004
+                ),
+            ),
+            (
+                3.80,
+                f2_sleep_breath(
+                    0.0062, 0.042, -0.018, -0.007, 0.011, -0.016, 0.013, 0.010
+                ),
+            ),
+            (
+                4.38,
+                f2_sleep_breath(
+                    0.0028, 0.014, 0.008, -0.002, -0.004, 0.006, 0.003, 0.002
+                ),
+            ),
+            (
+                4.88,
+                f2_sleep_breath(
+                    0.0004, -0.002, 0.003, 0.002, -0.002, 0.008, -0.001, -0.001
+                ),
+            ),
+            (5.20, sleep_pose),
+        ],
+    )
+
+    # --- Fase 2E: eat_chew ------------------------------------------------
+    # Bucle de 1,6 s: sujeta un bocadito con las dos patitas a la altura del
+    # pecho y da dos mordiscos con cabeceo, squash suave, orejas y cola con
+    # retardo. La cara (morphs) la superpone el runtime.
+    eat_base = p(
+        root_scale=(1.0, 1.0, 1.0),
+        spine=(0.055, 0.0, 0.0),
+        chest=(0.043, 0.0, 0.0),
+        neck=(0.05, 0.0, 0.0),
+        head=(0.10, 0.0, -0.02),
+        ear_L_1=(0.0, -0.05, 0.0),
+        ear_L_2=(0.0, -0.08, 0.0),
+        ear_R_1=(0.0, 0.05, 0.0),
+        ear_R_2=(0.0, 0.08, 0.0),
+        arm_L_1=(-0.82, 0.34, 0.10),
+        arm_L_2=(-0.95, 0.0, 0.0),
+        arm_R_1=(-0.82, -0.34, -0.10),
+        arm_R_2=(-0.95, 0.0, 0.0),
+        tail_1=(0.0, 0.08, 0.08),
+        tail_2=(0.0, 0.10, 0.12),
+        tail_3=(0.0, 0.08, 0.14),
+        antenna_1=(0.0, 0.04, 0.0),
+        antenna_2=(0.0, 0.06, 0.0),
+        scarf_1=(0.02, 0.0, 0.0),
+        scarf_2=(0.03, 0.0, 0.0),
+    )
+
+    def f2_eat(bite=0.0, lift=0.0, tilt=0.0, sway=0.0, ear=0.0, scarf=0.0, ant=0.0):
+        return merge(
+            eat_base,
+            dict(
+                root_scale=(
+                    1.0 + 0.007 * max(0.0, bite),
+                    1.0 + 0.005 * max(0.0, bite),
+                    1.0 - 0.011 * max(0.0, bite) + 0.005 * max(0.0, -bite),
+                ),
+                spine=(0.055 + 0.032 * bite, 0.0, sway * 0.008),
+                chest=(0.043 + 0.024 * bite, 0.0, sway * 0.006),
+                neck=(0.05 + 0.050 * bite, tilt * 0.015, sway * 0.012),
+                head=(0.10 + 0.135 * bite, tilt * 0.05, -0.02 + tilt * 0.035),
+                ear_L_1=(0.0, -0.05 + ear, 0.0),
+                ear_L_2=(0.0, -0.08 + ear * 1.5, 0.0),
+                ear_R_1=(0.0, 0.05 - ear, 0.0),
+                ear_R_2=(0.0, 0.08 - ear * 1.5, 0.0),
+                arm_L_1=(-0.82 - 0.12 * lift, 0.34 + 0.045 * lift, 0.10 - 0.02 * lift),
+                arm_L_2=(-0.95 + 0.10 * lift, 0.0, 0.0),
+                arm_R_1=(
+                    -0.82 - 0.12 * lift,
+                    -0.34 - 0.045 * lift,
+                    -0.10 + 0.02 * lift,
+                ),
+                arm_R_2=(-0.95 + 0.10 * lift, 0.0, 0.0),
+                tail_1=(0.0, 0.08 + 0.01 * sway, 0.08 + 0.07 * sway),
+                tail_2=(0.0, 0.10 + 0.015 * sway, 0.12 + 0.10 * sway),
+                tail_3=(0.0, 0.08 + 0.01 * sway, 0.14 + 0.13 * sway),
+                antenna_1=(0.0, 0.04 + ant, 0.0),
+                antenna_2=(0.0, 0.06 + ant * 1.4, 0.0),
+                scarf_1=(0.02 + scarf * 0.5, 0.0, 0.0),
+                scarf_2=(0.03 + scarf, 0.0, 0.0),
+            ),
+        )
+
+    clips["eat_chew"] = (
+        dict(loop=True),
+        [
+            (0.0, f2_eat(0.0, 0.0, 0.0, 0.8, 0.0, 0.0, 0.0)),
+            # Anticipación: levanta la vista y las patitas, orejas atentas.
+            (0.18, f2_eat(-0.18, 0.70, -0.2, 0.2, 0.035, -0.01, -0.015)),
+            # Mordisco 1 (ladeado a un lado).
+            (0.38, f2_eat(1.0, 1.0, -0.6, -1.0, -0.05, 0.04, 0.05)),
+            (0.56, f2_eat(0.15, 0.55, -0.1, -0.4, 0.03, -0.02, 0.02)),
+            # Anticipación 2 (más corta, leve ladeo al otro lado).
+            (0.72, f2_eat(-0.12, 0.75, 0.2, 0.1, 0.025, -0.008, -0.01)),
+            # Mordisco 2.
+            (0.92, f2_eat(0.9, 1.0, 0.5, 1.0, -0.04, 0.035, 0.045)),
+            (1.10, f2_eat(0.12, 0.50, 0.1, 0.5, 0.025, -0.015, 0.018)),
+            # Rebote y asentamiento antes de cerrar el bucle.
+            (1.28, f2_eat(-0.08, 0.25, 0.0, 0.2, 0.012, -0.005, -0.008)),
+            (1.44, f2_eat(0.05, 0.08, 0.0, 0.5, -0.005, 0.004, 0.006)),
+            (1.60, f2_eat(0.0, 0.0, 0.0, 0.8, 0.0, 0.0, 0.0)),
+        ],
+    )
+
+    # --- Fase 2F: idle_yawn / idle_stretch / wake_stretch -----------------
+    # Los brazos suben abiertos en V (nunca cruzados delante de la cara).
+    clips["idle_yawn"] = (
+        dict(loop=False),
+        [
+            (0.0, idle_pose),
+            # Anticipación: inhala y empieza a subir la patita izquierda.
+            (
+                0.42,
+                merge(
+                    idle_pose,
+                    dict(
+                        root_scale=(0.995, 1.0, 1.004),
+                        spine=(-0.02, 0.0, 0.0),
+                        chest=(-0.025, 0.0, 0.0),
+                        neck=(-0.045, 0.0, 0.0),
+                        head=(-0.07, 0.02, 0.02),
+                        ear_L_1=(0.0, -0.015, 0.0),
+                        ear_L_2=(0.0, -0.02, 0.0),
+                        ear_R_1=(0.0, 0.015, 0.0),
+                        ear_R_2=(0.0, 0.02, 0.0),
+                        arm_L_1=(-0.42, 0.22, 0.05),
+                        arm_L_2=(-0.28, 0.0, 0.0),
+                        arm_R_1=(0.02, -0.04, 0.0),
+                        arm_R_2=(-0.02, 0.0, 0.0),
+                        tail_1=(0.0, 0.0, 0.02),
+                        tail_2=(0.0, 0.01, 0.03),
+                        tail_3=(0.0, 0.0, 0.04),
+                        antenna_1=(0.0, -0.01, 0.0),
+                        antenna_2=(0.0, -0.02, 0.0),
+                        scarf_1=(-0.01, 0.0, 0.0),
+                        scarf_2=(-0.015, 0.0, 0.0),
+                    ),
+                ),
+            ),
+            # Bostezo: cabeza atrás, pecho abierto y patita tímida junto al
+            # hocico (sin tapar la boca del todo).
+            (
+                0.95,
+                p(
+                    root_scale=(0.982, 0.995, 1.03),
+                    hips=(-0.02, 0.0, 0.0),
+                    spine=(-0.065, 0.0, 0.0),
+                    chest=(-0.075, 0.0, 0.0),
+                    neck=(-0.13, 0.01, 0.0),
+                    head=(-0.24, 0.05, -0.02),
+                    ear_L_1=(0.0, 0.08, 0.0),
+                    ear_L_2=(0.0, 0.16, 0.0),
+                    ear_R_1=(0.0, -0.08, 0.0),
+                    ear_R_2=(0.0, -0.16, 0.0),
+                    arm_L_1=(-0.95, 0.36, 0.12),
+                    arm_L_2=(-0.75, 0.0, 0.0),
+                    arm_R_1=(0.05, -0.04, 0.0),
+                    arm_R_2=(-0.07, 0.0, 0.0),
+                    tail_1=(0.0, -0.04, 0.0),
+                    tail_2=(0.0, -0.08, 0.02),
+                    tail_3=(0.0, -0.08, 0.03),
+                    antenna_1=(0.0, 0.10, 0.0),
+                    antenna_2=(0.0, 0.15, 0.0),
+                    scarf_1=(0.03, 0.0, 0.0),
+                    scarf_2=(0.05, 0.0, 0.0),
+                ),
+            ),
+            (
+                1.35,
+                p(
+                    root_scale=(0.98, 0.995, 1.035),
+                    hips=(-0.022, 0.0, 0.0),
+                    spine=(-0.075, 0.0, 0.0),
+                    chest=(-0.085, 0.0, 0.0),
+                    neck=(-0.15, 0.012, 0.0),
+                    head=(-0.30, 0.07, 0.02),
+                    ear_L_1=(0.0, 0.10, 0.0),
+                    ear_L_2=(0.0, 0.21, 0.0),
+                    ear_R_1=(0.0, -0.10, 0.0),
+                    ear_R_2=(0.0, -0.21, 0.0),
+                    arm_L_1=(-0.99, 0.37, 0.12),
+                    arm_L_2=(-0.80, 0.0, 0.02),
+                    arm_R_1=(0.07, -0.07, 0.0),
+                    arm_R_2=(-0.09, 0.0, 0.0),
+                    tail_1=(0.0, -0.06, 0.0),
+                    tail_2=(0.0, -0.11, 0.03),
+                    tail_3=(0.0, -0.13, 0.05),
+                    antenna_1=(0.0, 0.15, 0.01),
+                    antenna_2=(0.0, 0.22, 0.02),
+                    scarf_1=(0.05, 0.0, 0.0),
+                    scarf_2=(0.08, 0.0, 0.0),
+                ),
+            ),
+            # Suelta el aire y baja la patita con un pequeño rebote.
+            (
+                1.72,
+                p(
+                    root_scale=(1.008, 1.0, 0.994),
+                    spine=(0.02, 0.0, 0.0),
+                    chest=(0.025, 0.0, 0.0),
+                    neck=(0.03, 0.0, 0.0),
+                    head=(0.05, 0.0, -0.04),
+                    ear_L_1=(0.0, 0.03, 0.0),
+                    ear_L_2=(0.0, 0.06, 0.0),
+                    ear_R_1=(0.0, -0.03, 0.0),
+                    ear_R_2=(0.0, -0.06, 0.0),
+                    arm_L_1=(-0.38, 0.05, 0.11),
+                    arm_L_2=(-0.24, 0.0, 0.04),
+                    arm_R_1=(-0.02, -0.03, 0.0),
+                    arm_R_2=(-0.01, 0.0, 0.0),
+                    tail_1=(0.0, 0.02, -0.04),
+                    tail_2=(0.0, 0.03, -0.06),
+                    tail_3=(0.0, 0.02, -0.07),
+                    antenna_1=(0.0, -0.04, 0.0),
+                    antenna_2=(0.0, -0.06, 0.0),
+                    scarf_1=(-0.02, 0.0, 0.0),
+                    scarf_2=(-0.03, 0.0, 0.0),
+                ),
+            ),
+            (
+                2.08,
+                merge(
+                    idle_pose,
+                    dict(
+                        root_scale=(1.001, 1.0, 0.999),
+                        head=(0.0, 0.02, 0.02),
+                        ear_L_1=(0.0, -0.01, 0.0),
+                        ear_L_2=(0.0, -0.015, 0.0),
+                        ear_R_1=(0.0, 0.01, 0.0),
+                        ear_R_2=(0.0, 0.015, 0.0),
+                        arm_L_1=(-0.015, 0.02, 0.0),
+                        arm_L_2=(-0.01, 0.0, 0.0),
+                        arm_R_1=(-0.01, -0.02, 0.0),
+                        arm_R_2=(-0.005, 0.0, 0.0),
+                        tail_1=(0.0, 0.025, 0.065),
+                        tail_2=(0.0, 0.035, 0.095),
+                        tail_3=(0.0, 0.025, 0.115),
+                        antenna_1=(0.0, 0.035, 0.0),
+                        antenna_2=(0.0, 0.045, 0.0),
+                    ),
+                ),
+            ),
+            (2.40, idle_pose),
+        ],
+    )
+
+    clips["idle_stretch"] = (
+        dict(loop=False),
+        [
+            (0.0, idle_pose),
+            # Anticipación: encoge un poco los hombros mientras abre los brazos.
+            (
+                0.55,
+                merge(
+                    idle_pose,
+                    dict(
+                        root_scale=(0.995, 1.0, 1.003),
+                        spine=(-0.03, 0.0, 0.0),
+                        chest=(-0.035, 0.0, 0.0),
+                        neck=(-0.05, 0.01, 0.0),
+                        head=(-0.09, 0.03, -0.04),
+                        ear_L_1=(0.0, 0.02, 0.0),
+                        ear_L_2=(0.0, 0.05, 0.0),
+                        ear_R_1=(0.0, -0.02, 0.0),
+                        ear_R_2=(0.0, -0.05, 0.0),
+                        arm_L_1=(-0.78, -0.10, 0.36),
+                        arm_L_2=(-0.50, 0.0, 0.15),
+                        arm_R_1=(-0.66, 0.09, -0.30),
+                        arm_R_2=(-0.42, 0.0, -0.12),
+                        tail_1=(0.0, 0.02, -0.02),
+                        tail_2=(0.0, 0.03, -0.03),
+                        tail_3=(0.0, 0.02, -0.04),
+                        antenna_1=(0.0, 0.06, 0.0),
+                        antenna_2=(0.0, 0.09, 0.0),
+                        scarf_1=(0.02, 0.0, 0.0),
+                        scarf_2=(0.03, 0.0, 0.0),
+                    ),
+                ),
+            ),
+            # Estiramiento en V: pecho abierto, cabeza atrás y cola arriba.
+            (
+                1.20,
+                p(
+                    root_scale=(0.978, 1.0, 1.035),
+                    hips=(-0.02, 0.0, 0.0),
+                    spine=(-0.085, 0.0, 0.02),
+                    chest=(-0.085, 0.0, 0.01),
+                    neck=(-0.11, 0.0, -0.02),
+                    head=(-0.20, 0.05, -0.08),
+                    ear_L_1=(0.0, -0.06, 0.0),
+                    ear_L_2=(0.0, -0.08, 0.0),
+                    ear_R_1=(0.0, 0.06, 0.0),
+                    ear_R_2=(0.0, 0.08, 0.0),
+                    arm_L_1=(-1.40, -0.12, 0.60),
+                    arm_L_2=(-0.40, 0.0, 0.24),
+                    arm_R_1=(-1.42, 0.12, -0.62),
+                    arm_R_2=(-0.38, 0.0, -0.22),
+                    tail_1=(0.0, 0.10, 0.08),
+                    tail_2=(0.0, 0.15, 0.12),
+                    tail_3=(0.0, 0.14, 0.15),
+                    antenna_1=(0.0, 0.14, -0.04),
+                    antenna_2=(0.0, 0.21, -0.06),
+                    scarf_1=(0.06, -0.03, 0.0),
+                    scarf_2=(0.10, -0.05, 0.0),
+                ),
+            ),
+            # Micro-impulso extra con la cabeza ladeándose al otro lado.
+            (
+                1.62,
+                p(
+                    root_scale=(0.975, 1.0, 1.038),
+                    hips=(-0.022, 0.0, 0.0),
+                    spine=(-0.09, 0.0, -0.01),
+                    chest=(-0.088, 0.0, 0.0),
+                    neck=(-0.12, 0.0, 0.02),
+                    head=(-0.22, 0.02, 0.05),
+                    ear_L_1=(0.0, -0.075, 0.0),
+                    ear_L_2=(0.0, -0.10, 0.0),
+                    ear_R_1=(0.0, 0.075, 0.0),
+                    ear_R_2=(0.0, 0.10, 0.0),
+                    arm_L_1=(-1.44, -0.13, 0.64),
+                    arm_L_2=(-0.35, 0.0, 0.26),
+                    arm_R_1=(-1.40, 0.12, -0.60),
+                    arm_R_2=(-0.36, 0.0, -0.23),
+                    tail_1=(0.0, 0.11, 0.02),
+                    tail_2=(0.0, 0.16, 0.03),
+                    tail_3=(0.0, 0.16, 0.04),
+                    antenna_1=(0.0, 0.16, -0.02),
+                    antenna_2=(0.0, 0.24, -0.03),
+                    scarf_1=(0.07, -0.015, 0.0),
+                    scarf_2=(0.12, -0.025, 0.0),
+                ),
+            ),
+            # Suelta con rebote hacia delante y brazos que bajan con retardo.
+            (
+                2.02,
+                p(
+                    root_scale=(1.006, 1.0, 0.996),
+                    spine=(0.025, 0.02, 0.0),
+                    chest=(0.02, 0.01, 0.0),
+                    neck=(0.01, 0.02, -0.02),
+                    head=(0.06, 0.06, 0.08),
+                    ear_L_1=(0.0, 0.03, 0.0),
+                    ear_L_2=(0.0, 0.06, 0.0),
+                    ear_R_1=(0.0, -0.03, 0.0),
+                    ear_R_2=(0.0, -0.06, 0.0),
+                    arm_L_1=(-0.42, -0.02, 0.22),
+                    arm_L_2=(-0.22, 0.0, 0.08),
+                    arm_R_1=(-0.38, 0.02, -0.20),
+                    arm_R_2=(-0.20, 0.0, -0.07),
+                    tail_1=(0.0, 0.04, -0.08),
+                    tail_2=(0.0, 0.06, -0.12),
+                    tail_3=(0.0, 0.05, -0.15),
+                    antenna_1=(0.0, -0.04, 0.03),
+                    antenna_2=(0.0, -0.06, 0.05),
+                    scarf_1=(-0.03, 0.02, 0.0),
+                    scarf_2=(-0.05, 0.03, 0.0),
+                ),
+            ),
+            # Asentamiento con micro-rebote.
+            (
+                2.40,
+                merge(
+                    idle_pose,
+                    dict(
+                        root_scale=(0.999, 1.0, 1.001),
+                        spine=(-0.01, 0.01, 0.0),
+                        chest=(-0.008, 0.0, 0.0),
+                        head=(-0.02, 0.03, 0.02),
+                        ear_L_1=(0.0, -0.01, 0.0),
+                        ear_L_2=(0.0, -0.015, 0.0),
+                        ear_R_1=(0.0, 0.01, 0.0),
+                        ear_R_2=(0.0, 0.015, 0.0),
+                        arm_L_1=(-0.12, 0.02, 0.04),
+                        arm_L_2=(-0.05, 0.0, 0.01),
+                        arm_R_1=(-0.10, -0.02, -0.035),
+                        arm_R_2=(-0.045, 0.0, -0.01),
+                        tail_1=(0.0, 0.025, 0.065),
+                        tail_2=(0.0, 0.035, 0.095),
+                        tail_3=(0.0, 0.025, 0.115),
+                        antenna_1=(0.0, 0.035, 0.0),
+                        antenna_2=(0.0, 0.045, 0.0),
+                    ),
+                ),
+            ),
+            (2.80, idle_pose),
+        ],
+    )
+
+    clips["wake_stretch"] = (
+        dict(loop=False),
+        [
+            (0.0, sleep_pose),
+            # Se despereza: levanta la cabeza y entreabre las orejitas.
+            (
+                0.42,
+                merge(
+                    sleep_pose,
+                    dict(
+                        root_loc=(0.0, 0.0, 0.003),
+                        root_scale=(1.012, 1.01, 0.985),
+                        spine=(0.045, 0.0, 0.0),
+                        chest=(0.035, 0.0, 0.0),
+                        neck=(0.055, 0.0, 0.02),
+                        head=(0.11, 0.07, 0.08),
+                        ear_L_1=(0.0, -0.08, 0.0),
+                        ear_L_2=(0.0, -0.12, 0.0),
+                        ear_R_1=(0.0, 0.08, 0.0),
+                        ear_R_2=(0.0, 0.12, 0.0),
+                        arm_L_1=(0.02, 0.02, 0.0),
+                        arm_R_1=(0.04, -0.03, 0.0),
+                        tail_1=(0.0, -0.02, 0.03),
+                        tail_2=(0.0, -0.04, 0.05),
+                        tail_3=(0.0, -0.05, 0.06),
+                        antenna_1=(0.0, 0.06, 0.02),
+                        antenna_2=(0.0, 0.09, 0.03),
+                        scarf_1=(0.005, 0.0, 0.0),
+                        scarf_2=(0.01, 0.0, 0.0),
+                    ),
+                ),
+            ),
+            # Empieza a abrir los brazos hacia los lados.
+            (
+                0.92,
+                p(
+                    root_loc=(0.0, 0.0, 0.004),
+                    root_scale=(0.988, 1.0, 1.025),
+                    spine=(-0.055, 0.0, 0.01),
+                    chest=(-0.06, 0.0, 0.0),
+                    neck=(-0.09, 0.0, 0.0),
+                    head=(-0.16, 0.05, -0.04),
+                    ear_L_1=(0.0, -0.07, 0.0),
+                    ear_L_2=(0.0, -0.10, 0.0),
+                    ear_R_1=(0.0, 0.07, 0.0),
+                    ear_R_2=(0.0, 0.10, 0.0),
+                    arm_L_1=(-0.82, -0.12, 0.42),
+                    arm_L_2=(-0.48, 0.0, 0.16),
+                    arm_R_1=(-0.76, 0.11, -0.38),
+                    arm_R_2=(-0.42, 0.0, -0.14),
+                    tail_1=(0.0, 0.05, 0.05),
+                    tail_2=(0.0, 0.08, 0.07),
+                    tail_3=(0.0, 0.07, 0.09),
+                    antenna_1=(0.0, 0.06, -0.02),
+                    antenna_2=(0.0, 0.09, -0.03),
+                    scarf_1=(0.01, -0.01, 0.0),
+                    scarf_2=(0.015, -0.02, 0.0),
+                ),
+            ),
+            # Gran estiramiento en V.
+            (
+                1.36,
+                p(
+                    root_loc=(0.0, 0.0, 0.0),
+                    root_scale=(0.975, 0.995, 1.04),
+                    spine=(-0.085, 0.0, 0.015),
+                    chest=(-0.085, 0.0, 0.0),
+                    neck=(-0.13, 0.0, 0.0),
+                    head=(-0.26, -0.04, 0.06),
+                    ear_L_1=(0.0, -0.08, 0.0),
+                    ear_L_2=(0.0, -0.12, 0.0),
+                    ear_R_1=(0.0, 0.08, 0.0),
+                    ear_R_2=(0.0, 0.12, 0.0),
+                    arm_L_1=(-1.46, -0.13, 0.64),
+                    arm_L_2=(-0.34, 0.0, 0.24),
+                    arm_R_1=(-1.44, 0.12, -0.61),
+                    arm_R_2=(-0.36, 0.0, -0.22),
+                    tail_1=(0.0, 0.12, 0.06),
+                    tail_2=(0.0, 0.18, 0.09),
+                    tail_3=(0.0, 0.16, 0.11),
+                    antenna_1=(0.0, 0.16, 0.03),
+                    antenna_2=(0.0, 0.24, 0.05),
+                    scarf_1=(0.07, 0.03, 0.0),
+                    scarf_2=(0.11, 0.05, 0.0),
+                ),
+            ),
+            # Sostiene el estiramiento con la cabeza ladeándose (bostezo).
+            (
+                1.58,
+                p(
+                    root_loc=(0.0, 0.0, 0.0),
+                    root_scale=(0.97, 0.995, 1.045),
+                    spine=(-0.095, 0.0, 0.0),
+                    chest=(-0.09, 0.0, 0.0),
+                    neck=(-0.15, 0.0, 0.01),
+                    head=(-0.30, 0.06, 0.02),
+                    ear_L_1=(0.0, -0.10, 0.0),
+                    ear_L_2=(0.0, -0.15, 0.0),
+                    ear_R_1=(0.0, 0.10, 0.0),
+                    ear_R_2=(0.0, 0.15, 0.0),
+                    arm_L_1=(-1.48, -0.12, 0.66),
+                    arm_L_2=(-0.30, 0.0, 0.26),
+                    arm_R_1=(-1.42, 0.13, -0.59),
+                    arm_R_2=(-0.38, 0.0, -0.20),
+                    tail_1=(0.0, 0.13, 0.02),
+                    tail_2=(0.0, 0.19, 0.03),
+                    tail_3=(0.0, 0.17, 0.04),
+                    antenna_1=(0.0, 0.18, -0.02),
+                    antenna_2=(0.0, 0.26, -0.03),
+                    scarf_1=(0.08, -0.015, 0.0),
+                    scarf_2=(0.13, -0.025, 0.0),
+                ),
+            ),
+            # Baja los brazos con rebote hacia delante y mirada curiosa.
+            (
+                1.94,
+                p(
+                    root_scale=(1.008, 1.0, 0.994),
+                    spine=(0.03, 0.015, 0.0),
+                    chest=(0.02, 0.01, 0.0),
+                    neck=(0.02, 0.0, -0.02),
+                    head=(0.05, 0.07, -0.10),
+                    ear_L_1=(0.0, 0.02, 0.0),
+                    ear_L_2=(0.0, 0.06, 0.0),
+                    ear_R_1=(0.0, -0.02, 0.0),
+                    ear_R_2=(0.0, -0.06, 0.0),
+                    arm_L_1=(-0.48, -0.03, 0.24),
+                    arm_L_2=(-0.22, 0.0, 0.08),
+                    arm_R_1=(-0.44, 0.03, -0.22),
+                    arm_R_2=(-0.20, 0.0, -0.07),
+                    tail_1=(0.0, 0.04, -0.08),
+                    tail_2=(0.0, 0.06, -0.12),
+                    tail_3=(0.0, 0.05, -0.15),
+                    antenna_1=(0.0, -0.04, 0.03),
+                    antenna_2=(0.0, -0.06, 0.05),
+                    scarf_1=(-0.03, 0.02, 0.0),
+                    scarf_2=(-0.05, 0.03, 0.0),
+                ),
+            ),
+            # Asentamiento con ladeo curioso antes de volver al reposo.
+            (
+                2.24,
+                merge(
+                    idle_pose,
+                    dict(
+                        root_scale=(0.998, 1.0, 1.002),
+                        spine=(-0.012, 0.01, 0.0),
+                        chest=(-0.008, 0.005, 0.0),
+                        neck=(-0.01, 0.0, 0.02),
+                        head=(-0.04, -0.06, 0.07),
+                        ear_L_1=(0.0, -0.01, 0.0),
+                        ear_L_2=(0.0, -0.015, 0.0),
+                        ear_R_1=(0.0, 0.01, 0.0),
+                        ear_R_2=(0.0, 0.015, 0.0),
+                        arm_L_1=(-0.10, 0.03, 0.04),
+                        arm_L_2=(-0.04, 0.0, 0.01),
+                        arm_R_1=(-0.07, -0.04, -0.03),
+                        arm_R_2=(-0.03, 0.0, -0.01),
+                        tail_1=(0.0, 0.025, 0.065),
+                        tail_2=(0.0, 0.035, 0.095),
+                        tail_3=(0.0, 0.025, 0.115),
+                        antenna_1=(0.0, 0.035, 0.0),
+                        antenna_2=(0.0, 0.045, 0.0),
+                    ),
+                ),
+            ),
+            (
+                2.46,
+                merge(
+                    idle_pose,
+                    dict(
+                        root_scale=(1.001, 1.0, 0.999),
+                        head=(0.005, 0.02, -0.015),
+                        arm_L_1=(0.01, 0.02, 0.0),
+                        arm_L_2=(0.005, 0.0, 0.0),
+                        arm_R_1=(0.01, -0.02, 0.0),
+                        arm_R_2=(0.005, 0.0, 0.0),
+                    ),
+                ),
+            ),
+            (2.70, idle_pose),
+        ],
+    )
+
+    return clips
+
+
 def build_animations(rig, clips):
     recalc_rest(rig)
     # quitar NLA previas y acciones viejas
@@ -3696,16 +5500,106 @@ def build_animations(rig, clips):
     return exported
 
 
+# ---------------------------------------------------------------------------
+# Fase 6 — fusión de mallas solo para exportar (mismo material y morphs)
+# ---------------------------------------------------------------------------
+F6_MERGE_GROUPS = [
+    (("PipV4_Brow_L", "PipV4_Brow_R"), "PipV4_F6_Brows"),
+    (("PipV4_Eye_L", "PipV4_Eye_R"), "PipV4_F6_Eyes"),
+    (("PipV4_GlintMain_L", "PipV4_GlintMain_R"), "PipV4_F6_GlintMain"),
+    (("PipV4_GlintSmall_L", "PipV4_GlintSmall_R"), "PipV4_F6_GlintSmall"),
+    (("PipV4_UpperLid_L", "PipV4_UpperLid_R"), "PipV4_F6_UpperLids"),
+    (("PipV4_UpperLidFold_L", "PipV4_UpperLidFold_R"), "PipV4_F6_UpperLidFolds"),
+    (("PipV4_LowerLid_L", "PipV4_LowerLid_R"), "PipV4_F6_LowerLids"),
+    (("PipV4_Ear_L", "PipV4_Ear_R"), "PipV4_F6_Ears"),
+    (
+        ("PipV4_CrownTuft0", "PipV4_CrownTuft1", "PipV4_CrownTuft2", "PipV4_CrownTuft3"),
+        "PipV4_F6_CrownTufts",
+    ),
+    (
+        ("PipV4_ScarfEnd", "PipV4_ScarfLoopLow", "PipV4_ScarfLoopUp"),
+        "PipV4_F6_ScarfKnit",
+    ),
+]
+
+
+def f6_prepare_export_meshes():
+    """Duplica y une grupos compatibles solo en memoria para exportar.
+    El .blend guardado conserva las mallas originales (editables)."""
+    story = {ob.name: ob for ob in story_meshes()}
+    merged_list = []
+    temp_objs = []
+    exclude = set()
+    for names, new_name in F6_MERGE_GROUPS:
+        objs = [story[n] for n in names if n in story]
+        if len(objs) < 2:
+            continue
+        key_sets = [
+            tuple(k.name for k in o.data.shape_keys.key_blocks[1:])
+            if o.data.shape_keys
+            else ()
+            for o in objs
+        ]
+        mats = [tuple(m.name if m else "" for m in o.data.materials) for o in objs]
+        if len(set(key_sets)) != 1 or len(set(mats)) != 1:
+            print("F6 MERGE SKIP (incompatible):", names, set(key_sets), set(mats))
+            continue
+        copies = []
+        for o in objs:
+            c = o.copy()
+            c.data = o.data.copy()
+            c.name = "F6TMP_" + o.name
+            bpy.context.scene.collection.objects.link(c)
+            copies.append(c)
+            temp_objs.append(c)
+        bpy.ops.object.select_all(action="DESELECT")
+        for c in copies:
+            c.select_set(True)
+        bpy.context.view_layer.objects.active = copies[0]
+        bpy.ops.object.join()
+        merged = copies[0]
+        merged.name = new_name
+        merged.data.name = new_name + "_Mesh"
+        merged_list.append(merged)
+        exclude.update(names)
+        print("F6 MERGED:", new_name, "<-", names)
+    export_meshes = merged_list + [
+        ob for ob in story_meshes() if ob.name not in exclude and ob not in merged_list
+    ]
+    return export_meshes, temp_objs
+
+
+def f6_cleanup_export_meshes(temp_objs, export_meshes):
+    seen = set()
+    for ob in list(temp_objs) + list(export_meshes):
+        try:
+            name = ob.name
+        except Exception:
+            continue
+        if name in seen or name not in bpy.data.objects:
+            continue
+        if not (name.startswith("F6TMP_") or name.startswith("PipV4_F6_")):
+            continue
+        seen.add(name)
+        try:
+            data = ob.data
+            bpy.data.objects.remove(ob, do_unlink=True)
+            if data is not None and data.users == 0:
+                bpy.data.meshes.remove(data)
+        except Exception:
+            pass
+
 def export_glb(path=OUT_GLB):
     scene = bpy.context.scene
     rig = bpy.data.objects["PipV4_Rig"]
     apply_pose(rig, {})
     if rig.animation_data is not None:
         rig.animation_data.action = None
-    # seleccionar criatura + armature (sin estudio)
-    creature = story_meshes()
+    # seleccionar criatura + armature (sin estudio). Fase 6: los grupos de
+    # mallas compatibles se fusionan en copias temporales solo para exportar.
+    export_meshes, temp_objs = f6_prepare_export_meshes()
     bpy.ops.object.select_all(action="DESELECT")
-    for ob in creature:
+    for ob in export_meshes:
         ob.select_set(True)
     rig.select_set(True)
     bpy.context.view_layer.objects.active = rig
@@ -3734,7 +5628,11 @@ def export_glb(path=OUT_GLB):
         export_reset_pose_bones=True,
         export_anim_slide_to_zero=True,
     )
-    bpy.ops.export_scene.gltf(**opts)
+    try:
+        bpy.ops.export_scene.gltf(**opts)
+    finally:
+        f6_cleanup_export_meshes(temp_objs, export_meshes)
+    add_portable_facial_clips(path)
     print("GLB CHARACTER:", path, os.path.getsize(path), "bytes")
     return path
 
@@ -3866,15 +5764,235 @@ def render_verification(rig=None):
     rigmod.point_at(cam, rigmod.VIEWS["three_quarter"][1])
 
 
+# ---------------------------------------------------------------------------
+# Fase 4 — rig de control IK/FK (solo autoría en Blender; no se exporta al GLB)
+# ---------------------------------------------------------------------------
+CONTROL_BONE_DEFS = [
+    # nombre, head, tail, padre
+    ("CTRL_root", (0.0, 0.0, 0.0), (0.0, 0.0, 0.18), None),
+    ("IK_foot_L", (0.21, -0.20, 0.045), (0.21, -0.32, 0.035), "CTRL_root"),
+    ("IK_foot_R", (-0.21, -0.20, 0.045), (-0.21, -0.32, 0.035), "CTRL_root"),
+    ("POLE_knee_L", (0.21, -0.55, 0.20), (0.21, -0.55, 0.30), "CTRL_root"),
+    ("POLE_knee_R", (-0.21, -0.55, 0.20), (-0.21, -0.55, 0.30), "CTRL_root"),
+    ("IK_hand_L", (0.115, -0.17, 0.04), (0.115, -0.27, 0.03), "CTRL_root"),
+    ("IK_hand_R", (-0.115, -0.17, 0.04), (-0.115, -0.27, 0.03), "CTRL_root"),
+    ("POLE_elbow_L", (0.30, 0.30, 0.30), (0.30, 0.30, 0.40), "CTRL_root"),
+    ("POLE_elbow_R", (-0.30, 0.30, 0.30), (-0.30, 0.30, 0.40), "CTRL_root"),
+]
+CONTROL_PROPS = ("ik_leg_L", "ik_leg_R", "ik_arm_L", "ik_arm_R", "ctrl_root")
+
+
+def _f4_driver(owner_path_owner, prop_name, ctrl_rig, target_attr="influence"):
+    """Añade un driver simple: influencia = ctrl_rig["prop"]."""
+    fc = owner_path_owner.driver_add(target_attr)
+    drv = fc.driver
+    drv.type = "SCRIPTED"
+    drv.expression = "var"
+    var = drv.variables.new()
+    var.name = "var"
+    var.type = "SINGLE_PROP"
+    tgt = var.targets[0]
+    tgt.id = ctrl_rig
+    tgt.data_path = '["%s"]' % prop_name
+    return fc
+
+
+def build_control_rig(rig):
+    """Crea PipV4_ControlRig (no exportado) con IK de pies/manos, polos y
+    conmutadores IK/FK por propiedad. En modo FK (por defecto 0) los huesos
+    de deformación siguen funcionando con sus acciones existentes."""
+    old_obj = bpy.data.objects.get("PipV4_ControlRig")
+    if old_obj is not None:
+        old_arm = old_obj.data
+        bpy.data.objects.remove(old_obj, do_unlink=True)
+        if old_arm.users == 0:
+            bpy.data.armatures.remove(old_arm)
+    # limpiar constraints F4 previas del rig de deformación
+    for pb in rig.pose.bones:
+        for con in list(pb.constraints):
+            if con.name.startswith("F4_"):
+                pb.constraints.remove(con)
+
+    col = bpy.data.collections.get("05_CONTROLS")
+    if col is None:
+        col = bpy.data.collections.new("05_CONTROLS")
+        bpy.context.scene.collection.children.link(col)
+    arm = bpy.data.armatures.new("PipV4_ControlRig_Arm")
+    ctrl = bpy.data.objects.new("PipV4_ControlRig", arm)
+    col.objects.link(ctrl)
+    ctrl.show_in_front = True
+    ctrl.display_type = "WIRE"
+    arm.display_type = "STICK"
+
+    prev_active = bpy.context.view_layer.objects.active
+    bpy.context.view_layer.objects.active = ctrl
+    ctrl.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    created = {}
+    for name, head, tail, parent in CONTROL_BONE_DEFS:
+        eb = arm.edit_bones.new(name)
+        eb.head = Vector(head)
+        eb.tail = Vector(tail)
+        eb.roll = 0.0
+        eb.use_deform = False
+        if parent:
+            eb.parent = created[parent]
+            eb.use_connect = False
+        created[name] = eb
+    bpy.ops.object.mode_set(mode="OBJECT")
+    ctrl.select_set(False)
+    if prev_active is not None:
+        bpy.context.view_layer.objects.active = prev_active
+
+    for prop in CONTROL_PROPS:
+        ctrl[prop] = 0.0
+        try:
+            ctrl.id_properties_ui(prop).update(
+                min=0.0,
+                max=1.0,
+                soft_min=0.0,
+                soft_max=1.0,
+                description="Fase 4: 0 = FK (acciones), 1 = IK con este control",
+            )
+        except Exception:
+            pass
+
+    def add_ik(pb_name, target_bone, pole_bone, prop, pole_angle):
+        pb = rig.pose.bones[pb_name]
+        con = pb.constraints.new("IK")
+        con.name = "F4_IK_" + pb_name
+        con.target = ctrl
+        con.subtarget = target_bone
+        con.chain_count = 2
+        con.use_stretch = False
+        con.pole_target = ctrl
+        con.pole_subtarget = pole_bone
+        con.pole_angle = pole_angle
+        con.influence = 0.0
+        _f4_driver(con, prop, ctrl)
+
+    def add_copy_rot(pb_name, target_bone, prop):
+        pb = rig.pose.bones[pb_name]
+        con = pb.constraints.new("COPY_ROTATION")
+        con.name = "F4_ROT_" + pb_name
+        con.target = ctrl
+        con.subtarget = target_bone
+        con.owner_space = "WORLD"
+        con.target_space = "WORLD"
+        con.influence = 0.0
+        _f4_driver(con, prop, ctrl)
+
+    add_ik("leg_L_2", "IK_foot_L", "POLE_knee_L", "ik_leg_L", math.radians(-30.0))
+    add_ik("leg_R_2", "IK_foot_R", "POLE_knee_R", "ik_leg_R", math.radians(-30.0))
+    add_copy_rot("foot_L", "IK_foot_L", "ik_leg_L")
+    add_copy_rot("foot_R", "IK_foot_R", "ik_leg_R")
+    add_ik("arm_L_2", "IK_hand_L", "POLE_elbow_L", "ik_arm_L", math.radians(60.0))
+    add_ik("arm_R_2", "IK_hand_R", "POLE_elbow_R", "ik_arm_R", math.radians(60.0))
+    add_copy_rot("hand_L", "IK_hand_L", "ik_arm_L")
+    add_copy_rot("hand_R", "IK_hand_R", "ik_arm_R")
+
+    pb = rig.pose.bones["root"]
+    con = pb.constraints.new("COPY_TRANSFORMS")
+    con.name = "F4_CTRL_root"
+    con.target = ctrl
+    con.subtarget = "CTRL_root"
+    con.target_space = "WORLD"
+    con.owner_space = "WORLD"
+    con.influence = 0.0
+    _f4_driver(con, "ctrl_root", ctrl)
+    print("CONTROL RIG: PipV4_ControlRig (IK/FK en .blend, no exportado)")
+    return ctrl
+
+
+# ---------------------------------------------------------------------------
+# Fase 6 — optimización de geometría (decimación base idempotente)
+# ---------------------------------------------------------------------------
+F6_DECIMATE_RATIOS = {
+    "PipV4_Body": 0.50,
+    "PipV4_Head": 0.47,
+    "PipV4_Ear_L": 0.58,
+    "PipV4_Ear_R": 0.58,
+    "PipV4_Eye_L": 0.14,
+    "PipV4_Eye_R": 0.14,
+    "PipV4_FrontLeg_L": 0.50,
+    "PipV4_FrontLeg_R": 0.50,
+    "PipV4_Antenna": 0.32,
+    "PipV4_Tail": 0.42,
+    "PipV4_ScarfEnd": 0.40,
+    "PipV4_ScarfLoopLow": 0.38,
+    "PipV4_ScarfLoopUp": 0.38,
+    "PipV4_ScarfFringe": 0.42,
+    "PipV4_Brow_L": 0.55,
+    "PipV4_Brow_R": 0.55,
+    "PipV4_CrownTuft0": 0.42,
+    "PipV4_CrownTuft1": 0.42,
+    "PipV4_CrownTuft2": 0.42,
+    "PipV4_CrownTuft3": 0.42,
+    "PipV4_GlintMain_L": 0.32,
+    "PipV4_GlintMain_R": 0.32,
+    "PipV4_GlintSmall_L": 0.32,
+    "PipV4_GlintSmall_R": 0.32,
+    "PipV4_LowerLid_L": 0.52,
+    "PipV4_LowerLid_R": 0.52,
+    "PipV4_LowerLip": 0.54,
+    "PipV4_Mouth": 0.52,
+    "PipV4_Nose": 0.46,
+    "PipV4_Orb": 0.42,
+    "PipV4_Tongue": 0.52,
+    "PipV4_UpperLid_L": 0.42,
+    "PipV4_UpperLid_R": 0.42,
+    "PipV4_UpperLidFold_L": 0.42,
+    "PipV4_UpperLidFold_R": 0.42,
+}
+
+
+def decimate_base_meshes():
+    """Decima la geometría base antes de reconstruir morphs, rig y pesos.
+    Idempotente por flag en los datos de malla (no vuelve a decimar)."""
+    for ob in story_meshes():
+        if ob.data.get("f6_decimated"):
+            continue
+        ratio = F6_DECIMATE_RATIOS.get(ob.name)
+        if ratio is None or ratio >= 1.0:
+            continue
+        if ob.data.shape_keys is not None:
+            ob.shape_key_clear()
+        if ob.data.users > 1:
+            ob.data = ob.data.copy()
+        for mod in list(ob.modifiers):
+            if mod.type == "ARMATURE":
+                ob.modifiers.remove(mod)
+        mod = ob.modifiers.new("F6_Decimate", "DECIMATE")
+        mod.decimate_type = "COLLAPSE"
+        mod.ratio = ratio
+        mod.use_collapse_triangulate = True
+        bpy.ops.object.select_all(action="DESELECT")
+        ob.select_set(True)
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+        ob.data["f6_decimated"] = True
+        ob.data["f6_decimate_ratio"] = float(ratio)
+        ob.select_set(False)
+    total = 0
+    for ob in story_meshes():
+        ob.data.calc_loop_triangles()
+        total += len(ob.data.loop_triangles)
+    print("F6 DECIMATED TOTAL TRIS:", total)
+
+
 def build(save=True, export=True):
     bpy.context.scene.render.fps = FPS
     bpy.context.scene.render.fps_base = 1.0
+    decimate_base_meshes()
     rigmod.apply_rig()  # rehace los 18 morphs base (idempotente)
     build_extra_morphs()
+    build_fase3_morphs()
     rig = create_armature()
     bind_meshes(rig)
     clips = define_clips(rig)
+    clips = define_fase2_upgrades(clips)
     build_animations(rig, clips)
+    build_control_rig(rig)
     if save:
         save_blend()
     if export:

@@ -96,6 +96,18 @@ jobs:
           pnpm --filter @worldspet/web exec openapi-typescript /tmp/openapi.yaml -o /tmp/schema.d.ts
           diff -u apps/web/src/api/schema.d.ts /tmp/schema.d.ts
 
+  asset-qa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate GLB asset contract
+        run: python3 art/mascot-design/pip-baby-v4/verify_glb.py apps/web/public/pet/pip-baby-v4-rig.glb
+      - name: Validator negative tests
+        run: python3 art/mascot-design/pip-baby-v4/test_verify_glb.py
+
   docs-i18n:
     runs-on: ubuntu-latest
     steps:

@@ -5,10 +5,12 @@ Etiquetas: **[DECIDIDO]** = vigente en código o spec · **[RECOMENDADO]** = pro
 
 > **Nota v0.7 (30 dic 2026 — rig de producción + animación híbrida):** Pip V4
 > (`pip-baby-v4-rig.glb`) pasa de 35 mallas rígidas + 18 morphs faciales a un
-> **personaje de producción**: esqueleto de 33 huesos con pesos (incluye
+> **personaje de producción**: esqueleto de 37 huesos con pesos (33 + 4 twist helpers de Fase 4; incluye
 > `leg_L/R_1/2` + `foot_L/R` + `toe_L/R` en piernas y `hand_L/R` en brazos),
-> **22 morphs** (`joy`, `perk`, `droop`, `yawn` nuevos; `smile` también mueve
-> el párpado inferior; mirada ±18°/±13°) y **28 clips** en el GLB (21 de
+> **30 morphs** (`joy`, `perk`, `droop`, `yawn`; `smile` también mueve
+> el párpado inferior; mirada ±18°/±13°; y en Fase 3: 7 visemas
+> `viseme_a/e/i/o/u/m/fv` + `jaw_open`) y **28 clips** corporales + 23 clips
+> faciales portables `face_*`/`viseme_*` en el GLB (21 de
 > actuación + 7 de locomoción bípeda).
 > El runtime de Three.js sigue siendo vanilla y determinista (la IA nunca elige
 > animación): reproduce el clip base con `AnimationMixer` y **superpone capas
@@ -29,9 +31,9 @@ Evento/interacción ──► Estado + Reacción ──► Director + IdleSchedu
   (`surprise`, `delight`). **[DECIDIDO]**
 - **Gesto:** dato declarativo `{ face: pesos de morph, body: { tilt, hop } }`.
   La parte facial se conserva; el cuerpo lo aportan los clips. **[DECIDIDO]**
-- **Rig:** 33 huesos (`root/hips/spine/chest/neck/head`, orejas ×2, antena/orbe
+- **Rig:** 37 huesos (`root/hips/spine/chest/neck/head`, orejas ×2, antena/orbe
   ×3, cola ×3, bufanda ×3, brazos ×3 por lado con hombro/codo/mano, piernas ×4
-  por lado con muslo/caña/pie/puntera) + 22 morphs.
+  por lado con muslo/caña/pie/puntera) + 30 morphs (22 base + 7 visemas + mandíbula).
 - **Quién decide:** la IA nunca elige gestos ni animaciones; `App.tsx` deriva
   el estado de `outcome/status` y `PetDirector` lo convierte en clip/acción.
 - **Personalidad y vitalidad:** bandas `low/medium/high` y `mood/energy` del
@@ -50,6 +52,8 @@ Pip V4 declara `PIP_V4_RIG_MORPHS` (22):
 | Cejas | `brow_up`, `brow_inner_up`, `brow_down` |
 | Mirada | `gaze_left`, `gaze_right`, `gaze_up`, `gaze_down` (±18° horiz / ±13° vert) |
 | Cuerpo/postura | `perk`, `droop` (Body, Head, Ears, Tail) |
+| Visemas (Fase 3) | `viseme_a`, `viseme_e`, `viseme_i`, `viseme_o`, `viseme_u`, `viseme_m`, `viseme_fv` |
+| Mandíbula (Fase 3) | `jaw_open` (Head + Mouth/LowerLip/Tongue) |
 
 `joy` combina párpado inferior + mejillas + entrecierre del ojo; `yawn` abre
 la boca con la lengua recogida y participa en la normalización de apertura.
@@ -108,6 +112,10 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
 | 6 | Voz S5/S6: RMS real del TTS en `speechMouthFrame` | 🔜 cuando exista sidecar |
 | 7 (v0.7) | Locomoción en pantalla: paseo local + excursión tras inactividad, capa DOM separada del rig | ✅ |
 | 8 (v0.7) | Locomoción erguida profesional: patas traseras, 7 clips de marcha/giro/levantarse, rumbo 360° y giro en el sitio | ✅ |
+| 9 (Fase 3) | Facial rig: 7 visemas + `jaw_open`, reglas de colisión (`resolveFacialPose`), lip-sync por visemas, clips portables `face_*`/`viseme_*` | ✅ |
+| 10 (Fase 4) | Rigging/skinning: pesos suavizados, 4 twist helpers (`arm_L/R_twist`, `leg_L/R_twist`), rig de control IK/FK no exportado | ✅ |
+| 11 (Fase 6) | Optimización del GLB: decimación base, fusión de mallas compatibles en exportación, texturas recompresas; GLB 10,2 MB → 4,81 MB | ✅ |
+| 12 (Fase 7) | QA y contrato: `verify_glb.py` completo (presupuestos, skin, morphs, 51 anims, duraciones CLIPS, bucles, weights), tests negativos, QA Blender, contrato GLB↔TS y CI | ✅ |
 
 ## 7. Rig facial de Pip V4
 
@@ -120,7 +128,7 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
 
 ## 8. Esqueleto, pesos y clips
 
-- **Esqueleto (33 huesos):** `root → hips → spine → chest → neck → head`;
+- **Esqueleto (37 huesos):** `root → hips → spine → chest → neck → head`;
   pivote de cuello/cabeza bajado al nacimiento del cuello (z 0.56, oculto por
   la bufanda) y borde inferior de la malla Head con mezcla suave `neck/head`;
   `ear_L_1/2`, `ear_R_1/2`; `antenna_1/2/3` (orbe en `antenna_3`);
@@ -147,7 +155,7 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
   `sleep_enter`, `sleep_loop`, `wake_stretch`, `eat_chew`, `play_jump`,
   `affection_nuzzle`.
 - **7 clips de locomoción bípeda:** `stand_idle` (3,2 s loop), `sit_to_stand`
-  (0,62 s), `stand_to_sit` (0,62 s), `walk_loop` (1,0 s loop), `trot_loop`
+  (1,10 s), `stand_to_sit` (1,10 s), `walk_loop` (1,0 s loop), `trot_loop`
   (0,60 s loop), `turn_left` y `turn_right` (0,8 s loops). Autorados con IK
   analítico de pierna (`solve_leg`): la planta queda plana y a nivel del
   suelo durante todo el apoyo (sin penetración: mínimo del mesh Body
@@ -159,6 +167,47 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
   inicio/fin en los bucles; root en el sitio (el desplazamiento lo hace el
   DOM y el rumbo el `gaitRoot`). `verify_glb.py` exige los 10 huesos nuevos
   y los 7 clips de locomoción.
+- **Fase 2 de animación corporal (v0.7):** `sit_to_stand`/`stand_to_sit` pasan
+  a 1,10 s con anticipación, IK de pies en el suelo sin penetración, overshoot
+  y asentamiento (`CLIPS.durationMs` y `ROAM_STANDUP_MS` = 1100 ms);
+  `think_paw` sostiene la patita bajo el mentón con dos toquecitos;
+  `sleep_loop` respira en dos ciclos asimétricos; `eat_chew` da dos mordiscos
+  sujetando la comida; `idle_yawn` lleva una sola patita junto al hocico y
+  `idle_stretch`/`wake_stretch` abren los brazos en V; `turn_left/right`
+  refuerzan desplazamiento de peso y contragiro sin yaw en root. Los 18 clips
+  restantes no cambian.
+
+## 8.b Fase 3 — Facial rig, visemas y portabilidad
+
+- **Morphs nuevos:** `viseme_a`, `viseme_e`, `viseme_i`, `viseme_o`, `viseme_u`, `viseme_m`, `viseme_fv` sobre `Mouth/LowerLip/Tongue`, y `jaw_open` sobre `Head` (mentón/tercio inferior) + boca/labio/lengua. Los 22 morphs previos se conservan.
+- **Composición:** `resolveFacialPose(base, { visemes, blink })` en `rig.ts`; los tests de `composeMorphWeights` siguen cubriendo la API histórica.
+- **Lip-sync:** `speechVisemeAt` en `speech.ts`; el canvas suaviza la capa de visemas con tasa 26 y la cara base con tasa 7. En `reduced-motion` no hay visemas, parpadeo ni sacudidas.
+- **Portabilidad:** tras exportar, `add_portable_facial_clips()` añade 16 clips `face_<estado/reacción>` + 7 `viseme_*` con canales `weights` (poses estáticas de 2 keys). El runtime actual los carga pero no los reproduce; los 28 clips corporales conservan su huella. Validado con `verify_glb.py` (51 animaciones, `valid: true`).
+- **Pendientes corregidos:** `greet_wave` sin intersección patita-ojo (BVH de rasgos faciales 277 → 0, brazo-brazo 158 → 0); `sleep_pose`/`sleep_enter` sin hundimiento (body min z −0,0122 → +0,0008).
+
+## 8.c Fase 4 — Rigging, skinning y controles IK/FK
+
+- **Pesos (Fase 4):** `chain_weights` usa distancia suavizada + Laplaciano de 2 pasadas; `body_weights` reparte torso/cadera/muslo con twist helper; bucles de bufanda con gradiente por vértice chest/neck (antes uniforme); cabeza/cuello con borde suavizado. Validado: 0 vértices sin peso, normalización 100 %, máx. 4 influencias.
+- **Twist helpers (± rotación del hueso fuente):** `arm_L_twist`/`arm_R_twist` (hijos de chest, 50 % de arm_1) y `leg_L_twist`/`leg_R_twist` (hijos de hips, 50 % de leg_1). Se hornean en los 28 clips (canales nuevos) y viajan en el GLB (37 joints). Los canales originales de los 28 clips y los 23 clips faciales portables conservan su huella.
+- **Rig de control:** `PipV4_ControlRig` (colección `05_CONTROLS`, 9 huesos de control: `CTRL_root`, `IK_foot_L/R`, `POLE_knee_L/R`, `IK_hand_L/R`, `POLE_elbow_L/R`) con constraints IK/Copy Rotation en `PipV4_Rig` desactivados por defecto y conmutadores en propiedades personalizadas del control rig: `ik_leg_L`, `ik_leg_R`, `ik_arm_L`, `ik_arm_R`, `ctrl_root` (0 = FK/acciones, 1 = IK). Es solo de autoría: no se exporta al GLB; el GLB sigue con clips horneados.
+
+## 8.d Fase 6 — Optimización del GLB
+
+- **Geometría:** `decimate_base_meshes()` (en `build_pip_v4_character.py`, idempotente por flag `f6_decimated` en la malla) decima la malla base antes de regenerar morphs/pesos; 114.804 → **49.378 triángulos** y 58.986 → **25.490 vértices**.
+- **Draw calls / mallas:** `f6_prepare_export_meshes()` une en copias temporales **solo para exportar** grupos con mismo material y morphs (`Brows`, `Eyes`, `UpperLids`, `UpperLidFolds`, `LowerLids`, `GlintMain`, `GlintSmall`, `Ears`, `CrownTufts`, `ScarfKnit`): 37 → **23 primitivas**, 35 → **22 mallas**. El `.blend` guardado conserva las 35 mallas originales (decimadas) y editables.
+- **Texturas:** `optimize_fase6.py` (Python del host con Pillow) recompone los 5 JPEG sin cambiar nombres: `scarf_normal` 1024→512, calidades moderadas; 0,81 → **0,32 MB**.
+- **Normales de morphs:** se evaluó quitarlas; no fue necesario (el objetivo de peso se cumple conservándolas) y se mantienen para no arriesgar el sombreado de ojos/párpados/boca.
+- **Contrato:** 37 joints, 30 morphs y 51 animaciones con los mismos nombres; 3.108 canales de hueso de los 28 clips corporales con huella idéntica; 23 clips faciales portables intactos; `verify_glb.py` `valid: true`. Cache-busting `?v=8`. GLB final: **4.810.268 bytes**.
+- Texturas y geometría validadas con hojas antes/después (`renders/fase6/`).
+
+## 8.e Fase 7 — QA y contrato del activo
+
+- **`verify_glb.py`** valida el contrato completo: cabecera/bounds, presupuestos (≤5,5 MB, ≤60k tris, ≤30k vértices, ≤25 mallas/prims, 5 imágenes ≤450 KB sin ICC), 19 materiales, 37 joints exactos (incluidos 4 twist), pesos normalizados y sin vértices sin peso, 30 morphs con comprobaciones por malla crítica, 51 animaciones exactas (28 corporales + 16 `face_*` + 7 `viseme_*`), duraciones contra `CLIPS`, cierre de bucles, cuaterniones normalizados, delta máximo por frame en todos los huesos (≤35°/frame; máximo real 33,03 en `trot_loop`), canales `weights` portables (count = keys × morphs, rango [0,1]), y ausencia de `PipV4_ControlRig`/IK/POLE.
+- **`test_verify_glb.py`**: 13 casos negativos sobre copias mutadas del GLB (morph ausente, hueso renombrado, animación ausente, duración mala, bucle abierto, pesos sin normalizar, visema fuera de rango, bufferView fuera de límites, imagen ausente, nodo de control, ICC, canal de hueso ausente, morph duplicado) + el GLB real válido.
+- **`qa_blender_fase7.py`**: QA en Blender de los 28 clips (delta máximo por frame, duración, bucle, suelo con baseline heredado documentado), colisiones brazos-rostro/brazos-brazos y párpado-ojo en 30 estados faciales; salida `renders/fase7/qa_blender_report.json`.
+- **`assetContract.test.ts`**: contraste GLB público ↔ `PIP_V4_RIG_MORPHS`/`CLIPS`/nombres de clips faciales/`?v=8`.
+- **`qa_runtime_cdp.mjs`**: smoke real en Chromium (carga, paseo con secundaria no nula, `prefers-reduced-motion` sin secundaria, 0 errores de consola).
+- **CI:** job `asset-qa` ejecuta `verify_glb.py` y `test_verify_glb.py`.
 
 ## 9. Runtime por capas (`PetCanvas3D.tsx` + módulos puros)
 
@@ -180,10 +229,17 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
 - **`gaze.ts`:** `GazeSystem` con sacudidas y fijaciones (idle) y contacto
   visual con puntero/usuario (listening/speaking); alimenta morphs `gaze_*` y
   al `HeadController`.
-- **`springs.ts`:** muelles amortiguados en orejas, cola, antena/orbe y
-  bufanda, impulsados por la aceleración de la raíz (squash/salto/giro) con
-  retardo (follow-through/overlap), acotados y reiniciados desde la base.
-- **`speech.ts` + `rig.ts`:** lip-sync v2 por sílabas/vocales/pausas.
+- **`springs.ts` + `secondary.ts` (Fase 5):** muelles amortiguados en orejas,
+  cola, antena/orbe y bufanda. Se alimentan de (a) la aceleración de la raíz
+  del clip (saltos/bobs/squash) y (b) la cinemática real del actor que entrega
+  `PetRoamLayer` en `LocomotionSignal` (`vx`, `vy`, `heading`, `speed`,
+  `active`): `ActorMotionTracker` (puro, determinista) convierte aceleración
+  longitudinal/lateral y yaw-rate en impulsos de inercia + targets de
+  viento/crucero y un muelle de retardo de giro compartido; `SpringTriple`
+  acepta target por eje. En `reduced-motion` no se alimenta el tracker.
+  `?debugRig=1` expone `data-rig-wind-speed`, `data-rig-accel`,
+  `data-rig-accel-side`, `data-rig-yaw-rate`, `data-rig-turn-lag`.
+- **`speech.ts` + `rig.ts`:** visemas reales (Fase 3): `speechVisemeAt(text, elapsed)` mapea grafemas/vocales a `viseme_a/e/i/o/u/m/fv` sobre la línea de tiempo silábica (con fallback determinista para escrituras no latinas); `resolveFacialPose` aplica reglas de colisión (párpados normalizados, cejas opuestas canceladas, `smile`/`frown` y `perk`/`droop` cancelados, apertura + visemas con presupuesto ≤ 1, `jaw_open` derivado, mirada acotada, blink ocluido). `resolveFacialPose` sustituye a `composeMorphWeights` en el canvas; la función antigua se conserva por compatibilidad de tests.
 - **Vitalidad:** `moodKey`/`energy` del backend llegan al canvas y modulan cara,
   clip base de idle, luz/fuego del orbe y planificador.
 - **Transiciones:** `sleep_enter → sleep_loop` al dormir y `wake_stretch` al
