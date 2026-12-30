@@ -1,109 +1,143 @@
-# Contributing to THE WORLD'S PET
+# Contribuir a LA MASCOTA DEL MUNDO
 
-Thank you for helping build the one pet shared by the whole world.
+**Leer en:**
+[Español](./CONTRIBUTING.md) ·
+[English](./CONTRIBUTING.en.md) ·
+[简体中文](./CONTRIBUTING.zh-Hans.md) ·
+[繁體中文](./CONTRIBUTING.zh-Hant.md) ·
+[हिन्दी](./CONTRIBUTING.hi.md) ·
+[العربية](./CONTRIBUTING.ar.md) ·
+[Français](./CONTRIBUTING.fr.md) ·
+[বাংলা](./CONTRIBUTING.bn.md) ·
+[Português](./CONTRIBUTING.pt.md) ·
+[Русский](./CONTRIBUTING.ru.md) ·
+[اردو](./CONTRIBUTING.ur.md) ·
+[Bahasa Indonesia](./CONTRIBUTING.id.md) ·
+[Deutsch](./CONTRIBUTING.de.md) ·
+[日本語](./CONTRIBUTING.ja.md)
 
-There are two independent ways to participate — please don't mix them up:
+> **Idioma principal: español.** Esta es la versión canónica; si alguna
+> traducción difiere, prevalece esta versión.
 
-- **Teaching the pet** will happen *inside the application* in a future phase.
-  It will require **no GitHub account and no Pull Requests**. That feature does
-  not exist yet (Phase 2); today there is nothing to teach the pet with.
-- **Improving the project** (code, documentation, ideas) happens here on
-  GitHub. This guide covers only that.
+Gracias por ayudar a construir la única mascota compartida por todo el mundo.
 
-## Before you start
+Hay dos formas independientes de participar — por favor, no las mezcles:
 
-1. Read [`PROJECT_SPEC.md`](./PROJECT_SPEC.md) (v0.5) — it is the founding
-   document. Its principles (§3), agreed technologies (§4) and development
-   rules (§18) are not up for unilateral change; pending questions are listed
-   in §17 and must not be silently invented.
-2. Read [`docs/implementation-decisions.md`](./docs/implementation-decisions.md)
-   for operational decisions (versions, tooling, layout).
-3. Check the current status honestly: Phase 1 (foundation) is implemented;
-   the learning pipeline, real AI provider, 3D pet and deployment are future
-   phases (see the status table in [`README.md`](./README.md)).
+- **Enseñar a la mascota** ocurre *dentro de la aplicación*, no en GitHub. No
+  requiere cuenta de GitHub ni Pull Requests. El prototipo local ya permite
+  conversar, enseñar y cuidar; la enseñanza pública espera throttling,
+  autenticación y moderación completa.
+- **Mejorar el proyecto** (código, documentación, ideas) ocurre aquí en GitHub.
+  Esta guía cubre solo esa vía.
 
-## Local setup
+## Antes de empezar
 
-Requirements: **Python 3.13** via [uv](https://docs.astral.sh/uv/),
-**Node.js 24 + pnpm**, and **Docker** (PostgreSQL in development).
+1. Lee [`PROJECT_SPEC.md`](./PROJECT_SPEC.md) (v0.6) — es el documento
+   fundacional. Sus principios (§3), tecnologías acordadas (§4) y reglas de
+   desarrollo (§18) no se cambian unilateralmente; las preguntas pendientes
+   están en §17 y no deben inventarse en silencio.
+2. Lee [`docs/implementation-decisions.md`](./docs/implementation-decisions.md)
+   para las decisiones operativas (versiones, tooling, estructura).
+3. Consulta el estado actual con honestidad en la tabla de
+   [`README.md`](./README.md): las fases S0–S4 (cuentas, conversación natural,
+   memoria privada, curiosidad, cuidados, director de animación) están
+   implementadas y probadas en local; la voz autogestionada (S5–S6), la
+   moderación completa y el despliegue siguen pendientes.
+
+## Configuración local
+
+Requisitos: **Python 3.13** mediante [uv](https://docs.astral.sh/uv/),
+**Node.js 24 + pnpm** y **Docker** (PostgreSQL en desarrollo).
+
+Arranque rápido (arranca base de datos, migraciones, semilla, API y web):
 
 ```bash
-cp .env.example .env        # fill in POSTGRES_PASSWORD, DJANGO_SECRET_KEY, DATABASE_URL
-openssl rand -hex 24        # local PostgreSQL password (same value in both variables)
-openssl rand -hex 32        # DJANGO_SECRET_KEY
+cp .env.example .env        # rellena POSTGRES_PASSWORD, DJANGO_SECRET_KEY y DATABASE_URL
 pnpm install
 uv --directory apps/api sync
-docker compose up -d db     # PostgreSQL on 127.0.0.1:5433
-pnpm db:migrate
-pnpm db:seed                # seed the provisional pet (idempotent)
-pnpm dev:api                # terminal 1: Django on 127.0.0.1:8001
-pnpm dev:web                # terminal 2: Vite on localhost:5173
+pnpm dev:local
 ```
 
-Notes:
+O arranque manual:
 
-- AI credentials live only in the backend `.env`, never in the frontend.
-  `AI_PROVIDER=mock` is the default (deterministic, no network, no cost).
-- If port `5433` is taken, change `POSTGRES_PORT` and the port in
-  `DATABASE_URL` together.
+```bash
+openssl rand -hex 24        # contraseña local de PostgreSQL (mismo valor en ambas variables)
+openssl rand -hex 32        # DJANGO_SECRET_KEY
+pnpm db:migrate
+pnpm db:seed                # siembra la mascota provisional (idempotente)
+pnpm dev:api                # terminal 1: Django en 127.0.0.1:8001
+pnpm dev:web                # terminal 2: Vite en localhost:5173
+```
 
-## Making changes
+Notas:
 
-1. Fork the repository and create a topic branch from `main`.
-2. Keep changes consistent with the surrounding code and the spec:
-   - Backend: models/services (domain) stay separate from DRF views;
-     the backend is the only writer of memory; the AI layer
-     (`apps/api/worldpet/ai.py`) must never access the database or assign
-     persistent identities.
-   - Frontend: state flows from the backend into `PetViewport` props; the
-     rendering layer must stay independent of domain logic.
-   - The pet is addressed **always by its fixed identity (`id = 1`)** —
-     never "the first pet" (`first()`/`LIMIT 1` are forbidden by design).
-3. Add or update tests for behaviour changes.
-4. Run the checks before opening a pull request:
+- Las credenciales de IA viven solo en el `.env` del backend, nunca en el
+  frontend. `AI_PROVIDER=mock` es el valor por defecto (determinista, sin red,
+  sin coste). El proveedor real es solo para experimentación local (P-03).
+- Si el puerto `5433` está ocupado, cambia `POSTGRES_PORT` y el puerto de
+  `DATABASE_URL` a la vez.
+
+## Hacer cambios
+
+1. Haz fork del repositorio y crea una rama temática desde `main`.
+2. Mantén los cambios coherentes con el código cercano y con el spec:
+   - Backend: modelos/servicios (dominio) separados de las vistas DRF; el
+     backend es el único escritor de la memoria; la capa de IA
+     (`apps/api/worldpet/ai.py`) nunca debe acceder a la base de datos ni
+     asignar identidades persistentes.
+   - Frontend: el estado fluye del backend a las props de `PetViewport`; la capa
+     de renderizado debe seguir siendo independiente de la lógica de dominio.
+   - La mascota se direcciona **siempre por su identidad fija (`id = 1`)** —
+     nunca «la primera mascota» (`first()`/`LIMIT 1` están prohibidos por
+     diseño).
+3. Añade o actualiza pruebas para los cambios de comportamiento.
+4. Ejecuta las comprobaciones antes de abrir un pull request:
 
    ```bash
-   pnpm test          # Vitest (frontend) + pytest (backend, isolated test DB)
+   pnpm test          # Vitest (frontend) + pytest (backend, BD de test aislada)
    pnpm typecheck     # TypeScript
-   pnpm build         # production frontend build
-   pnpm api:check     # Django system check
+   pnpm build         # build de producción del frontend
+   pnpm api:check     # comprobación de sistema de Django
    ```
 
-5. Open the pull request with a clear description of *what* and *why*.
-   The maintainer reviews; nothing is merged without review.
+5. Abre el pull request con una descripción clara de *qué* y *por qué*. El
+   mantenedor revisa; nada se fusiona sin revisión.
 
-## Contributor License Agreement
+## Acuerdo de Licencia de Colaborador
 
-Code and documentation contributions are intended to be made under the
-project's Contributor License Agreement: you keep your copyright and grant the
-project the permissions needed to use, modify, incorporate, maintain and
-commercially exploit accepted contributions. The current text is a
-**conceptual draft** pending professional legal review:
+Se pretende que las contribuciones de código y documentación se hagan bajo el
+Acuerdo de Licencia de Colaborador del proyecto: conservas tu copyright y
+concedes al proyecto los permisos necesarios para usar, modificar, incorporar,
+mantener y explotar comercialmente las contribuciones aceptadas. El texto
+actual es un **borrador conceptual** pendiente de revisión legal profesional:
 [`docs/legal/CONTRIBUTOR_LICENSE_AGREEMENT.md`](./docs/legal/CONTRIBUTOR_LICENSE_AGREEMENT.md).
 
-Until the definitive CLA text and acceptance mechanism are published,
-contributions are handled case by case by the maintainer — please don't treat
-the draft as already signed, and don't submit work you don't hold rights to.
+Hasta que se publiquen el texto definitivo del CLA y el mecanismo de aceptación,
+las contribuciones se gestionan caso por caso por el mantenedor — no trates el
+borrador como firmado y no envíes trabajo cuyos derechos no poseas.
 
-## Ideas, bugs and discussion
+## Ideas, errores y debate
 
-Open an issue for bugs, proposals and questions about behaviour, personality,
-learning, memory, architecture or evolution. General ideas you share in an
-issue do not become anyone's exclusive property and do not oblige the project
-to implement them.
+Abre un issue para errores, propuestas y preguntas sobre comportamiento,
+personalidad, aprendizaje, memoria, arquitectura o evolución. Las ideas
+generales que compartas en un issue no se convierten en propiedad exclusiva de
+nadie ni obligan al proyecto a implementarlas.
 
-## Hard rules
+## Reglas firmes
 
-- **Never** commit secrets, a real `.env`, database dumps/backups or personal
-  data. `.env.example` contains only safe example values.
-- Do not present the project as OSI open source, and do not reuse its code
-  beyond the [code use terms](./docs/legal/CODE_USE_TERMS.md).
-- Do not claim a pending spec decision (list in `PROJECT_SPEC.md` §17) is
-  settled in code, docs or comments.
-- Follow the [Code of Conduct](./CODE_OF_CONDUCT.md); report security issues
-  through [`SECURITY.md`](./SECURITY.md), never in public issues.
+- **Nunca** subas secretos, un `.env` real, volcados/backups de base de datos ni
+  datos personales. `.env.example` contiene solo valores de ejemplo seguros.
+- No presentes el proyecto como open source OSI ni reutilices su código más
+  allá de los [términos de uso del código](./docs/legal/CODE_USE_TERMS.md).
+- No afirmes que una decisión pendiente del spec (lista en `PROJECT_SPEC.md`
+  §17) está resuelta en código, documentación o comentarios.
+- Sigue el [Código de Conducta](./CODE_OF_CONDUCT.md); informa de problemas de
+  seguridad mediante [`SECURITY.md`](./SECURITY.md), nunca en issues públicos.
+- Si traduces documentación, sigue
+  [`docs/i18n/TRANSLATION_STATUS.md`](./docs/i18n/TRANSLATION_STATUS.md) y
+  mantén los enlaces internos y comandos intactos.
 
-## Governance
+## Gobernanza
 
-How decisions are reviewed and accepted is described in
-[`GOVERNANCE.md`](./GOVERNANCE.md) (interim single-maintainer model).
+Cómo se revisan y aceptan las decisiones se describe en
+[`GOVERNANCE.md`](./GOVERNANCE.md) (modelo interino de mantenedor único).

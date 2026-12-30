@@ -1,296 +1,353 @@
-# THE WORLD'S PET 🐾
+# LA MASCOTA DEL MUNDO 🐾
 
-> **"One world. One pet. A lifetime of collective learning."**
->
-> *Un mundo. Una mascota. Toda una vida de aprendizaje colectivo.*
+> **«Un mundo. Una mascota. Toda una vida de aprendizaje colectivo.»**
 
-THE WORLD'S PET is a single digital creature shared by the whole of humanity.
-There is one pet — one identity, one memory, one history and one personality —
-that grows thanks to the contributions of people everywhere.
+**Leer en:**
+[Español](./README.md) ·
+[English](./README.en.md) ·
+[简体中文](./README.zh-Hans.md) ·
+[繁體中文](./README.zh-Hant.md) ·
+[हिन्दी](./README.hi.md) ·
+[العربية](./README.ar.md) ·
+[Français](./README.fr.md) ·
+[বাংলা](./README.bn.md) ·
+[Português](./README.pt.md) ·
+[Русский](./README.ru.md) ·
+[اردو](./README.ur.md) ·
+[Bahasa Indonesia](./README.id.md) ·
+[Deutsch](./README.de.md) ·
+[日本語](./README.ja.md)
 
-Anyone, anywhere in the world, can help it learn and grow. One person can teach
-it something today, and another person, in a different country and a different
-language, can benefit from that same knowledge. The knowledge the pet validly
-learns becomes part of a single, persistent, global collective memory that
-belongs to the one shared pet — not to any individual user.
+> **Idioma principal: español.** Esta es la versión canónica del README; si
+> alguna traducción difiere, prevalece esta versión.
 
-This repository contains the code, documentation and specifications needed to
-build that creature. Phase 1 (the technical foundation), a local Phase 2
-teach→persist→ask loop, Phase 3 accounts/private conversations and **Meli** (the
-Pip V4 3D pet) are implemented and tested (see
-[Current development status](#current-development-status)). The living product
-vision — natural conversation by text or self-hosted voice, private per-user
-memory, Meli's own curiosity questions and a speaking animated Meli — is
-specified in `PROJECT_SPEC.md` v0.6 and planned in
-[`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md). It is a
-later-phase goal, local only.
+LA MASCOTA DEL MUNDO (*THE WORLD'S PET*) es una única criatura digital
+compartida por toda la humanidad. Hay una sola mascota —una identidad, una
+memoria, una historia y una personalidad— que crece gracias a las aportaciones
+de personas de todo el mundo.
+
+Cualquiera, en cualquier lugar del mundo, puede ayudarla a aprender y crecer.
+Una persona puede enseñarle algo hoy y otra, en un país y un idioma distintos,
+puede beneficiarse del mismo conocimiento. Lo que la mascota aprende de forma
+válida pasa a formar parte de una única memoria colectiva global y persistente
+que pertenece a la mascota compartida, no a ningún usuario individual.
+
+Este repositorio contiene el código, la documentación y las especificaciones
+necesarios para construir esa criatura. Están implementadas y probadas la Fase
+1 (base técnica), el ciclo local de enseñanza → persistencia → pregunta de la
+Fase 2, las cuentas y conversaciones privadas de la Fase 3, **Meli** (la
+mascota 3D Pip V4) y los sprints **S0–S4** del producto vivo: conversación
+natural, memoria privada, curiosidad, cuidados y director de animación (ver
+[Estado actual del desarrollo](#estado-actual-del-desarrollo)). La visión
+restante —voz autogestionada (STT/TTS local), pulido de relación y puerta
+pre-VPS— está especificada en `PROJECT_SPEC.md` v0.6 y planificada en
+[`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md). Sigue
+siendo un prototipo local, no una beta pública.
 
 ---
 
-## Vision and philosophy
+## Visión y filosofía
 
-Most virtual pets belong to one person. THE WORLD'S PET is built on the
-opposite idea:
+Casi todas las mascotas virtuales pertenecen a una sola persona. LA MASCOTA DEL
+MUNDO se basa en la idea contraria:
 
-- **There is exactly one pet for the entire world.** Not one pet per user, not
-  one pet per country, not one pet per language: a single creature with a
-  single identity and a single shared life.
-- **It starts out knowing very little.** It is not a chatbot that already knows
-  everything, and it is not a talking animal skin over a generic assistant. If
-  it has no valid knowledge about something, it should say so honestly:
-  *"I don't know that yet. Will you teach me?"*
-- **It learns from the community, and it remembers.** What people teach it —
-  validated, checked and accepted — becomes part of its lasting memory.
-- **It grows over time.** Its knowledge, its experiences, its understanding of
-  the world and its personality evolve gradually through collective experience.
-- **The memory belongs to the application, not to any AI provider.** Artificial
-  intelligence helps the pet understand and express things; the knowledge itself
-  lives in our own database and survives any change of provider or model.
-- **No owners.** Nobody owns the pet's personality or memory, and nobody can
-  impose knowledge without validation. Accepted knowledge cannot simply be
-  deleted by individual users.
+- **Existe exactamente una mascota para todo el mundo.** No una mascota por
+  usuario, ni por país, ni por idioma: una sola criatura con una única
+  identidad y una única vida compartida.
+- **Empieza sabiendo muy poco.** No es un chatbot que ya lo sabe todo ni una
+  piel de animal parlante sobre un asistente genérico. Si no tiene conocimiento
+  válido sobre algo, debe decirlo con honestidad: *«Todavía no lo sé. ¿Me lo
+  enseñas?»*.
+- **Aprende de la comunidad y recuerda.** Lo que las personas le enseñan —
+  validado, comprobado y aceptado— pasa a formar parte de su memoria duradera.
+- **Crece con el tiempo.** Su conocimiento, sus experiencias, su comprensión
+  del mundo y su personalidad evolucionan poco a poco mediante la experiencia
+  colectiva.
+- **La memoria pertenece a la aplicación, no a un proveedor de IA.** La
+  inteligencia artificial ayuda a la mascota a comprender y expresarse; el
+  conocimiento vive en nuestra propia base de datos y sobrevive a cualquier
+  cambio de proveedor o modelo.
+- **Sin dueños.** Nadie posee la personalidad ni la memoria de la mascota, y
+  nadie puede imponer conocimiento sin validación. El conocimiento aceptado no
+  puede ser borrado simplemente por un usuario individual.
 
-The goal is to prove that a community can raise a digital creature whose
-evolution is worth following: teach it something today, come back tomorrow, and
-discover that it really remembers.
+El objetivo es demostrar que una comunidad puede criar a una criatura digital
+cuya evolución merezca la pena seguir: enséñale algo hoy, vuelve mañana y
+descubre que de verdad lo recuerda.
 
-## What makes THE WORLD'S PET different
+## Qué hace diferente a LA MASCOTA DEL MUNDO
 
-| It is not… | THE WORLD'S PET is… |
+| No es… | LA MASCOTA DEL MUNDO es… |
 |---|---|
-| A pet per user | **One shared pet** for everyone |
-| A collection of independent pets | One identity, one history, one personality |
-| A chatbot with an animal appearance | A creature that must admit what it does not know |
-| Knowledge locked inside an AI model | A collective memory stored in our own database |
-| Knowledge siloed by language | Knowledge that can be retrieved across languages |
+| Una mascota por usuario | **Una mascota compartida** para todos |
+| Una colección de mascotas independientes | Una identidad, una historia y una personalidad |
+| Un chatbot con aspecto de animal | Una criatura que debe admitir lo que no sabe |
+| Conocimiento encerrado en un modelo de IA | Una memoria colectiva guardada en nuestra propia base de datos |
+| Conocimiento aislado por idioma | Conocimiento recuperable entre idiomas |
 
-AI proposes; the backend decides. No message — human or artificial — modifies
-the pet's memory directly. Contributions are interpreted, validated,
-deduplicated, checked for contradictions and only then accepted into memory.
+La IA propone; el backend decide. Ningún mensaje —humano o artificial— modifica
+directamente la memoria de la mascota. Las aportaciones se interpretan, se
+validan, se deduplican, se comprueban contradicciones y solo entonces se
+aceptan en la memoria.
 
-## How the one shared pet works
+## Cómo funciona la mascota compartida
 
-When someone arrives, they meet the pet as the centre of the experience:
+Cuando alguien llega, conoce a la mascota como centro de la experiencia:
 
-- They can **talk** to it and ask it questions.
-- They can **teach** it things: *"An octopus has three hearts"*, *"This is a
-  dog"*, words in their own language, ideas and experiences.
-- In later phases they will be able to **care** for it — feed it, pet it, play
-  with it — simple actions that never require AI.
-- They can see **what it knows**, what it is still discovering and what it does
-  not know yet, and consult its memories and history.
+- Puede **hablar** con ella y hacerle preguntas.
+- Puede **enseñarle** cosas: *«Un pulpo tiene tres corazones»*, *«Esto es un
+  perro»*, palabras de su propio idioma, ideas y experiencias.
+- Puede **cuidarla** —alimentarla, acariciarla, jugar con ella— con acciones
+  sencillas que nunca requieren IA y que cambian su energía, su ánimo y su
+  afectividad.
+- Puede ver **lo que sabe**, lo que todavía está descubriendo y lo que aún no
+  sabe, y consultar sus recuerdos e historia.
 
-Everything it learns can be traced back to its origin: in general terms, it can
-remember what it learned first, in which language it was taught and when —
-without exposing personal data about who taught it.
+Todo lo que aprende puede rastrearse hasta su origen: en términos generales,
+puede recordar qué aprendió primero, en qué idioma se lo enseñaron y cuándo,
+sin exponer datos personales de quien se lo enseñó.
 
-> **Honest status (updated 2026-12-30):** a local teach→persist→ask cycle is
-> implemented and demonstrated manually from the interface (teach in Spanish,
-> reload the page, ask again, get the stored answer). Accounts with verified
-> email, private conversations, private per-user memory with transparency and
-> deletion, account deletion, and **Meli** (the Pip V4 3D creature with a facial
-> rig) are implemented and tested. The unified composer classifies intent and
-> answers greetings, user state and questions about Meli/Valo without AI; the
-> living vision (self-hosted voice, curiosity questions, animation director) is
-> still planned. This is a **single-machine local prototype**, not a public beta
-> and not a deployed multi-user service: production Docker/blocks are being
-> hardened (see
-> [`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md) S0),
-> moderation is a minimal ES/EN first layer, there is no review queue yet, and
-> the real AI provider (OpenCode Go) remains **experimental and not authorised
-> for public production** until its terms of use are verified (P-03). Do not
-> expose it publicly yet.
+> **Estado honesto (actualizado el 30-12-2026):** el ciclo local de
+> enseñanza → persistencia → pregunta está implementado y demostrado
+> manualmente desde la interfaz. También están implementadas y probadas las
+> cuentas con correo verificado, las conversaciones privadas, la memoria
+> privada por usuario con transparencia y borrado, el borrado de cuenta,
+> **Meli** (la criatura Pip V4 con rig facial y boca animada en modo texto), la
+> conversación natural con un único composer, la curiosidad acotada de Meli,
+> los cuidados (alimentar/acariciar/jugar) y el director de animación. El
+> composer unificado clasifica la intención y responde sin IA a saludos, estado
+> del usuario y preguntas sobre Meli/Valo. La voz autogestionada (S5–S6) sigue
+> planificada. Esto es un **prototipo local en una sola máquina**, no una beta
+> pública ni un servicio multiusuario desplegado: la moderación es una primera
+> capa mínima ES/EN, todavía no hay cola de revisión y el proveedor real de IA
+> (OpenCode Go) sigue **experimental y no autorizado para producción pública**
+> hasta verificar sus condiciones de uso (P-03). No lo expongas a Internet
+> todavía.
 
-## The global collective memory
+## La memoria colectiva global
 
-The pet has **one global memory**, and the rules are simple:
+La mascota tiene **una memoria global**, y las reglas son sencillas:
 
-- There is **no separate memory per user, per country or per language**.
-  Accepted knowledge is shared by everyone.
-- The memory is **persistent**: it survives restarts and belongs to the ongoing
-  life of the single pet.
-- Knowledge taught anywhere in the world can later be retrieved by anyone,
-  including **in a different language**: concepts are stored by identity, not by
-  the word used to teach them, so what was taught in Spanish can be answered in
-  English, Chinese or any other verified language.
-- The memory **grows and evolves over time**, with the community.
-- Not everything a user writes becomes knowledge. Contributions pass through
-  validation, moderation, deduplication and contradiction handling. Facts,
-  opinions and preferences are never mixed up as if they were the same thing.
-- Private conversations and personal data are **not** incorporated wholesale
-  into the collective memory. Only the original text of contributions actually
-  used for teaching is preserved, linked to what it originated.
+- **No hay memoria separada por usuario, país o idioma.** El conocimiento
+  aceptado es compartido por todos.
+- La memoria es **persistente**: sobrevive a los reinicios y pertenece a la
+  vida continua de la única mascota.
+- Lo enseñado en cualquier lugar del mundo puede recuperarse después por
+  cualquiera, **incluso en otro idioma**: los conceptos se guardan por
+  identidad, no por la palabra usada para enseñarlos, de modo que lo enseñado
+  en español puede responderse en inglés, chino o cualquier otro idioma
+  verificado.
+- La memoria **crece y evoluciona con el tiempo**, con la comunidad.
+- No todo lo que escribe un usuario se convierte en conocimiento. Las
+  aportaciones pasan por validación, moderación, deduplicación y gestión de
+  contradicciones. Hechos, opiniones y preferencias nunca se mezclan como si
+  fueran lo mismo.
+- Las conversaciones privadas y los datos personales **no** se incorporan en
+  bloque a la memoria colectiva. Solo se conserva el texto original de las
+  aportaciones realmente usadas para enseñar, vinculado a lo que originó.
 
-Concepts can have several names in the same language, and the same word can
-mean different concepts (think of *bank*): ambiguity is expected and must be
-resolved with context or by asking — never by silently merging different
-concepts or picking one at random.
+Los conceptos pueden tener varios nombres en el mismo idioma y la misma palabra
+puede significar conceptos distintos (piensa en *banco*): la ambigüedad es
+esperable y debe resolverse con contexto o preguntando, nunca fusionando en
+silencio conceptos distintos ni eligiendo uno al azar.
 
-### GitHub stores the project, not the pet's living memory
+### GitHub guarda el proyecto, no la memoria viva de la mascota
 
-This distinction matters:
+Esta distinción importa:
 
-**GitHub hosts the project — not the pet's memory.**
+**GitHub aloja el proyecto, no la memoria de la mascota.**
 
-In this public repository you will find:
+En este repositorio público encontrarás:
 
-- Source code and documentation
-- The project specification and technical decisions
-- Learning rules, moderation design and tools
-- Everything needed to run and evolve the software
+- Código fuente y documentación
+- La especificación del proyecto y las decisiones técnicas
+- Reglas de aprendizaje, diseño de moderación y herramientas
+- Todo lo necesario para ejecutar y evolucionar el software
 
-The project's own infrastructure will store:
+La infraestructura propia del proyecto almacenará:
 
-- Accepted collective knowledge, concepts and relationships
-- Contributions and their provenance
-- Relevant memories and life events
-- The pet's persistent state and personality
+- Conocimiento colectivo aceptado, conceptos y relaciones
+- Aportaciones y su procedencia
+- Recuerdos y acontecimientos vitales relevantes
+- El estado persistente y la personalidad de la mascota
 
-The living memory will **not** be stored in the Git repository, and user data
-will **not** be published automatically to GitHub. Open-sourcing the code does
-not mean the production database is public or downloadable. Any future policy
-on access, reuse and rights regarding community contributions will be defined
-separately and explicitly.
+La memoria viva **no** se guardará en el repositorio Git y los datos de usuario
+**no** se publicarán automáticamente en GitHub. Publicar el código no significa
+que la base de datos de producción sea pública o descargable. Cualquier
+política futura de acceso, reutilización y derechos sobre las aportaciones de
+la comunidad se definirá aparte y de forma explícita.
 
-## How humanity can contribute
+## Cómo puede contribuir la humanidad
 
-There are three different ways to help build the one pet:
+Hay tres formas distintas de ayudar a construir la única mascota:
 
-### A. Teach the pet (in the application)
+### A. Enseñar a la mascota (en la aplicación)
 
-People will be able to teach the pet knowledge, languages, experiences and
-ideas about the world directly in the application. Accepted contributions feed
-the same collective memory, so what one person teaches benefits everyone.
+Las personas pueden enseñar a la mascota conocimiento, idiomas, experiencias e
+ideas sobre el mundo directamente en la aplicación. Las aportaciones aceptadas
+alimentan la misma memoria colectiva, de modo que lo que enseña una persona
+beneficia a todas.
 
-> These knowledge contributions happen **inside the application** — they do
-> **not** require creating Pull Requests on GitHub. (The local teaching loop
-> already works in the demo; see the status section. Public teaching waits for
-> throttling, authentication and full moderation.)
+> Estas aportaciones de conocimiento ocurren **dentro de la aplicación** y **no**
+> requieren crear Pull Requests en GitHub. El ciclo local ya funciona; la
+> enseñanza pública espera throttling, autenticación y moderación completa.
 
-### B. Improve the project (code and engineering)
+### B. Mejorar el proyecto (código e ingeniería)
 
-Developers can contribute to the code, architecture, interface, performance,
-security, AI integration and features, following the project specification.
+Los desarrolladores pueden contribuir al código, la arquitectura, la interfaz,
+el rendimiento, la seguridad, la integración de IA y las funcionalidades,
+siguiendo la especificación del proyecto.
 
-### C. Help shape its evolution (ideas and discussion)
+### C. Ayudar a dar forma a su evolución (ideas y debate)
 
-Anyone can propose improvements to the pet's personality, behaviour,
-capabilities, learning, memory and experience — and debate them on GitHub
-through issues and discussions.
+Cualquiera puede proponer mejoras a la personalidad, el comportamiento, las
+capacidades, el aprendizaje, la memoria y la experiencia de la mascota, y
+debatirlas en GitHub mediante issues y discusiones.
 
-## Architecture and technologies
+## Arquitectura y tecnologías
 
-The system is deliberately simple and self-hosted:
+El sistema es deliberadamente sencillo y autogestionado:
 
 ```mermaid
 flowchart LR
-    U[Visitor] --> W[React + TypeScript + Vite<br/>frontend]
-    W -->|REST API| A[Django + DRF backend<br/>the only writer of memory]
-    A --> P[(PostgreSQL<br/>collective memory)]
-    A -.-> AI[AI provider<br/>proposes, never decides<br/>experimental local adapter<br/>public lane pending P-03]
-    C[Caddy<br/>HTTPS + reverse proxy in production] --> W
+    U[Visitante] --> W[React + TypeScript + Vite<br/>frontend]
+    W -->|API REST| A[Django + DRF backend<br/>único escritor de la memoria]
+    A --> P[(PostgreSQL<br/>memoria colectiva)]
+    A -.-> AI[Proveedor de IA<br/>propone, nunca decide<br/>adaptador local experimental<br/>vía pública pendiente P-03]
+    C[Caddy<br/>HTTPS + proxy inverso en producción] --> W
     C --> A
 ```
 
-| Layer | Technology | Role |
+| Capa | Tecnología | Papel |
 |---|---|---|
-| Frontend | React + TypeScript + Vite | The pet experience, i18n-ready (Spanish/English today) |
-| Backend | Python 3.13 · Django 5.2 LTS · Django REST Framework | API, domain services, validation — the only writer of memory |
-| Database | PostgreSQL 17 via Django ORM | Concepts, aliases, claims, contributions, memories, personality — with versioned migrations |
-| AI | Our own `AIProvider` interface + adapters | Providers only propose structured knowledge; the backend validates and decides |
-| Infra | Docker Compose · Gunicorn · Caddy | Reproducible local setup today; own Linux server in production later |
+| Frontend | React + TypeScript + Vite | La experiencia de la mascota, i18n preparada (español/inglés hoy), home de una sola pantalla sin scroll de página en escritorio y móvil |
+| Backend | Python 3.13 · Django 5.2 LTS · Django REST Framework | API, servicios de dominio, validación — el único escritor de la memoria |
+| Base de datos | PostgreSQL 17 mediante ORM de Django | Conceptos, alias, claims, aportaciones, recuerdos, personalidad — con migraciones versionadas |
+| IA | Nuestra interfaz `AIProvider` + adaptadores | Los proveedores solo proponen conocimiento estructurado; el backend valida y decide |
+| Infraestructura | Docker Compose · Gunicorn · Caddy | Configuración local reproducible hoy; servidor Linux propio en producción más adelante |
 
-Domain services (learning, memory retrieval, personality) are kept separate
-from the HTTP layer, and the visual representation is separated from pet state
-through `PetViewport`, so the 3D engine can change later without touching game
-logic.
+Los servicios de dominio (aprendizaje, recuperación de memoria, personalidad)
+están separados de la capa HTTP, y la representación visual está separada del
+estado de la mascota mediante `PetViewport`, para que el motor 3D pueda cambiar
+después sin tocar la lógica del juego.
 
-Long-term target languages for the *memory and conversation* are stored as
-BCP 47 data by the architecture — `en`, `es`, `zh-Hans`, `zh-Hant`, `hi`, `ar`,
-`fr`, `bn`, `pt`, `ru`, `ur`, `id`, `de`, `ja` — but no language will be declared
-"supported" until it passes verification with the real AI provider.
+Los idiomas objetivo a largo plazo para la *memoria y la conversación* se
+guardan como datos BCP 47 en la arquitectura —`en`, `es`, `zh-Hans`,
+`zh-Hant`, `hi`, `ar`, `fr`, `bn`, `pt`, `ru`, `ur`, `id`, `de`, `ja`—, pero
+ningún idioma se declara «soportado» hasta superar la verificación con el
+proveedor real de IA. El README, `CONTRIBUTING.md` y `CODE_OF_CONDUCT.md`
+están disponibles en los 14 idiomas objetivo.
 
-## Current development status
+## Estado actual del desarrollo
 
-**Phase 1 (foundation), the local Phase 2 teach→persist→ask loop, Phase 3
-accounts/private conversations, private memory and Meli (the Pip V4 3D pet) are
-implemented and verified as described below — local only, not a public beta:**
-please do not
-mistake the local prototype for a finished multi-user product. The living
-product vision (v0.6) is specified in `PROJECT_SPEC.md` and planned by safe
-phases in [`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md).
+**La Fase 1 (base), el ciclo local de enseñanza → persistencia → pregunta de
+la Fase 2, la Fase 3 (cuentas, conversaciones privadas y memoria privada),
+Meli (la mascota 3D Pip V4 con rig de producción y animación híbrida) y los
+sprints S0–S4b del producto vivo están implementados y verificados como se
+describe abajo — solo en local, no es una
+beta pública:** no confundas el prototipo local con un producto multiusuario
+terminado. La visión restante (voz autogestionada S5–S6 y relación/pulido S7)
+está especificada en `PROJECT_SPEC.md` y planificada por fases seguras en
+[`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md).
 
-Status legend: ✅ implemented · 🧪 verified by automated tests ·
-🖐️ demonstrated manually from the UI · ⏳ implemented, pending fuller
-validation · 🔜 not yet available.
+Leyenda de estado: ✅ implementado · 🧪 verificado por pruebas automáticas ·
+🖐️ demostrado manualmente desde la interfaz · ⏳ implementado, pendiente de
+validación más amplia · 🔜 aún no disponible.
 
-| Area | Status today |
+| Área | Estado hoy |
 |---|---|
-| Project structure, tooling (uv/pnpm), settings by environment | ✅ Implemented |
-| Database schema & migrations (pet, personality, concepts, aliases, claims, contributions, memories, AI invocations, accounts, conversations) | ✅ Implemented 🧪 |
-| The one pet: singleton identity enforced by PostgreSQL (`id = 1`), idempotent seed | ✅ Implemented and tested 🧪 |
-| Read API: `GET /health`, `GET /api/pet`, OpenAPI at `/api/schema/` | ✅ Implemented 🧪 |
-| `AIProvider` abstraction with a deterministic mock (no network, no cost) | ✅ Implemented (tests/development) 🧪 |
-| Teach endpoint `POST /api/interactions/teach` (moderation → extraction → backend resolution/dedup/disputes → atomic PostgreSQL write) | ✅ Implemented 🧪 🖐️ local demo 2026-12-29 |
-| Ask endpoint `POST /api/ask` (backend decides known/disputed/unknown/ambiguous; "I don't know" without calling the provider) | ✅ Implemented 🧪 🖐️ local demo 2026-12-29 |
-| Persistence across page reloads / restarts (knowledge lives in PostgreSQL, not in the session) | ✅ Implemented 🧪 🖐️ local demo 2026-12-29 |
-| Cross-language retrieval (taught in Spanish, asked in English) | ✅ Implemented for the ES/EN paths exercised by tests 🧪 · ⏳ real-provider language matrix still to validate |
-| Real AI provider: OpenCode Go + Muse Ember 1.1 (Responses API) and a generic OpenAI-compatible lane | ✅ Implemented for local experimentation 🖐️ one manual demo · ⚠️ **experimental — not authorised for public production (P-03 open)** |
-| Accounts: register, email verification/reset, sessions, CSRF, per-account throttling | ✅ Implemented 🧪 |
-| Private conversations per account (history, idempotency, ownership isolation) | ✅ Implemented 🧪 |
-| First-layer deterministic moderation (ES/EN lists, PII/URL/spam/manipulation patterns) applied to teachings, questions and voice transcripts (when they exist) | ✅ Implemented 🧪 · ⏳ full moderation (P-09) is pending — **do not expose publicly yet** |
-| Meli — Pip V4 3D rig (18 facial morphs), procedural gestures and CSS fallback — only creature in runtime, no creature/evaluation selector | ✅ Implemented 🧪 |
-| Speaking mouth in text mode (estimated speech clock, progressive text reveal) | ✅ Implemented (S1) 🧪·🖐️ manual check pending |
-| Frontend shell with i18n (ES/EN), auth pages, conversation history, teach/ask composer | ✅ Implemented 🧪 |
-| Docker: PostgreSQL for development; production images prepared (API image is being fixed in S0; not deployed) | ✅ Prepared — **not deployed** |
-| Shared throttle cache (DatabaseCache outside DEBUG, S0) | ✅ Implemented 🧪 |
-| Account deletion (password-confirmed; deletes private data, anonymizes global provenance, revokes sessions) | ✅ Implemented (S2a) 🧪 |
-| Review queue for `pending_review` teachings, removal of accepted knowledge | 🔜 Pending (pre-VPS gate) — **local-only for now** |
-| Conversations by text or self-hosted voice (STT/TTS local, no cloud, ephemeral audio) | 🔜 Planned (S5–S6) |
-| Private per-user memory, transparency and deletion (`GET/DELETE /api/me/memories`, UI panel, isolated from collective memory) | ✅ Implemented (S2a) 🧪 |
-| Natural single-composer conversation (backend intent/scope, 0/1 AI call per turn; legacy ask/teach routes remain supported wrappers) | ✅ Implemented (S2b) 🧪 |
-| Relational learning core (S2d): canonical predicates, claim `qualifiers`/`polarity`, multi-concept extraction with existing-concept candidates (1 AI call), cross-user merge/corroboration, contextual disputes, multi-concept comparison and inverse queries | ✅ Implemented (S2d) 🧪 |
-| Meli self-knowledge and lore (identity, Valo, Earth/Valo age, owner, learned count, capabilities; 0 AI), empathic user-state replies («me encuentro bien hoy», 0 AI, never saved as knowledge) | ✅ Implemented (S2c) 🧪 |
-| Meli's own curiosity questions (S3): `pending_questions` (one alive per conversation), deterministic gap detection (quantity, unknown term, ambiguity, missing alias, private breed), template follow-ups, validated answers, cooldown/daily limits/expiry, per-user `initiative_level` | ✅ Implemented (S3) 🧪 |
-| Animation director by priorities (`director.ts`), sleep by inactivity, care actions (feed/pet/play, 0 AI), lazy mood/energy decay, public diary `/api/pet/history` and concepts `/api/concepts` | ✅ Implemented (S4) 🧪 |
-| Evolving personality rules and effects | 🔜 Phase 4 / S4 |
-| Community full moderation, anti-spam, review/removal | 🔜 Phase 6 / S7 pre-VPS gate |
-| Public deployment on our own server, backups, monitoring | 🔜 Phase 7 — only after the product is finished (pre-VPS gate) |
+| Estructura del proyecto, tooling (uv/pnpm), configuración por entorno | ✅ Implementado |
+| Esquema y migraciones de base de datos (mascota, personalidad, conceptos, alias, claims, aportaciones, recuerdos, invocaciones IA, cuentas, conversaciones) | ✅ Implementado 🧪 |
+| La única mascota: identidad singleton impuesta por PostgreSQL (`id = 1`), semilla idempotente | ✅ Implementado y probado 🧪 |
+| API de lectura: `GET /health`, `GET /api/pet`, OpenAPI en `/api/schema/` | ✅ Implementado 🧪 |
+| Abstracción `AIProvider` con mock determinista (sin red, sin coste) | ✅ Implementado (pruebas/desarrollo) 🧪 |
+| Endpoint de enseñanza `POST /api/interactions/teach` (moderación → extracción → resolución/dedup/disputas del backend → escritura atómica en PostgreSQL) | ✅ Implementado 🧪 🖐️ demo local 29-12-2026 |
+| Endpoint de pregunta `POST /api/ask` (el backend decide conocido/disputado/desconocido/ambiguo; «no lo sé» sin llamar al proveedor) | ✅ Implementado 🧪 🖐️ demo local 29-12-2026 |
+| Persistencia entre recargas/reinicios (el conocimiento vive en PostgreSQL, no en la sesión) | ✅ Implementado 🧪 🖐️ demo local 29-12-2026 |
+| Recuperación entre idiomas (enseñado en español, preguntado en inglés) | ✅ Implementado para las rutas ES/EN ejercitadas por pruebas 🧪 · ⏳ matriz de idiomas con proveedor real pendiente |
+| Proveedor real de IA: OpenCode Go + Muse Ember 1.1 (Responses API) y carril genérico compatible con OpenAI | ✅ Implementado para experimentación local 🖐️ una demo manual · ⚠️ **experimental — no autorizado para producción pública (P-03 abierto)** |
+| Cuentas: registro, verificación/reset de correo, sesiones, CSRF, throttling por cuenta | ✅ Implementado 🧪 |
+| Conversaciones privadas por cuenta (historial, idempotencia, aislamiento de propiedad) | ✅ Implementado 🧪 |
+| Moderación determinista de primera capa (listas ES/EN, patrones de PII/URL/spam/manipulación) aplicada a enseñanzas, preguntas y transcripciones de voz (cuando existan) | ✅ Implementado 🧪 · ⏳ moderación completa (P-09) pendiente — **no exponer públicamente todavía** |
+| Meli — rig 3D Pip V4 (18 morphs faciales), gestos procedurales y fallback CSS — única criatura en runtime, sin selector de criaturas/evaluación | ✅ Implementado 🧪 |
+| Boca que habla en modo texto (reloj de habla estimado, revelado progresivo del texto) | ✅ Implementado (S1) 🧪 · 🖐️ comprobación manual pendiente |
+| Shell frontend con i18n (ES/EN), páginas de acceso, página `/account`, historial de conversaciones, home responsive de una sola pantalla y composer unificado | ✅ Implementado 🧪 |
+| Docker: PostgreSQL para desarrollo; imágenes de producción preparadas (no desplegadas) | ✅ Preparado — **no desplegado** |
+| Caché compartida de throttles (`DatabaseCache` fuera de DEBUG, S0) | ✅ Implementado 🧪 |
+| Borrado de cuenta (confirmado con contraseña; borra datos privados, anonimiza procedencia global, revoca sesiones) | ✅ Implementado (S2a) 🧪 |
+| Cola de revisión para enseñanzas `pending_review`, retirada de conocimiento aceptado | 🔜 Pendiente (puerta pre-VPS) — **solo local por ahora** |
+| Conversaciones por texto o voz autogestionada (STT/TTS locales, sin nube, audio efímero) | 🔜 Planificado (S5–S6); el texto ya está completo |
+| Memoria privada por usuario, transparencia y borrado (`GET/DELETE /api/me/memories`, panel UI, aislada de la memoria colectiva) | ✅ Implementado (S2a) 🧪 |
+| Conversación natural con un único composer (intención/alcance en backend, 0/1 llamada IA por turno; rutas ask/teach legadas siguen como envoltorios) | ✅ Implementado (S2b) 🧪 |
+| Núcleo de aprendizaje relacional (S2d): predicados canónicos, `qualifiers`/`polarity` en claims, extracción multi-concepto con candidatos existentes (1 llamada IA), fusión/corroboración entre usuarios, disputas contextuales, comparación multi-concepto y consultas inversas | ✅ Implementado (S2d) 🧪 |
+| Autoconocimiento y lore de Meli (identidad, Valo, edad terrestre/Valo, dueño, número de aprendizajes, capacidades; 0 IA), respuestas empáticas de estado del usuario («me encuentro bien hoy», 0 IA, nunca guardadas como conocimiento) | ✅ Implementado (S2c) 🧪 |
+| Preguntas por iniciativa de Meli (S3): `pending_questions` (una viva por conversación), detección determinista de huecos (cantidad, término desconocido, ambigüedad, alias ausente, raza privada), plantillas de seguimiento, respuestas validadas, cooldown/topes diarios/caducidad, `initiative_level` por usuario | ✅ Implementado (S3) 🧪 |
+| Director de animación por prioridades (`director.ts`), sueño por inactividad, acciones de cuidado (alimentar/acariciar/jugar, 0 IA), decaimiento perezoso de ánimo/energía, diario público `/api/pet/history` y conceptos `/api/concepts` | ✅ Implementado (S4) 🧪 |
+| Reglas evolutivas de personalidad y sus efectos | 🔜 Evolución posterior (Fase 4 del spec); S4 cubrió director y cuidado |
+| Moderación comunitaria completa, anti-spam, revisión/retirada | 🔜 Fase 6 / S7, puerta pre-VPS |
+| Despliegue público en servidor propio, backups, monitorización | 🔜 Fase 7 — solo con el producto terminado (puerta pre-VPS) |
 
-The authoritative project document is
-[`PROJECT_SPEC.md`](./PROJECT_SPEC.md) (v0.6); operational decisions are in
-[`docs/implementation-decisions.md`](./docs/implementation-decisions.md) and the
-phased implementation plan in
-[`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md). The
-audits validated this foundation, and their known, tracked hardening
-findings are not hidden.
+El documento autoritativo del proyecto es
+[`PROJECT_SPEC.md`](./PROJECT_SPEC.md) (v0.6); las decisiones operativas están
+en [`docs/implementation-decisions.md`](./docs/implementation-decisions.md) y
+el plan de implementación por fases en
+[`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md). Las
+auditorías validaron esta base y sus hallazgos de endurecimiento conocidos no
+se ocultan.
 
-## Running the project locally
+## Ejecutar el proyecto en local
 
-Requirements: **Python 3.13** (managed with [uv](https://docs.astral.sh/uv/)),
-**Node.js 24 + pnpm** (frontend only), and **Docker** (PostgreSQL in development).
+Requisitos: **Python 3.13** (gestionado con [uv](https://docs.astral.sh/uv/)),
+**Node.js 24 + pnpm** (solo frontend) y **Docker** (PostgreSQL en desarrollo).
+
+### Arranque rápido
+
+La forma más sencilla de ver y usar la mascota en tu navegador (solo local,
+nada se expone a Internet):
 
 ```bash
-cp .env.example .env        # then fill in the local secrets:
-openssl rand -hex 24        # PostgreSQL password (same value in POSTGRES_PASSWORD and DATABASE_URL)
+cp .env.example .env   # rellena los secretos locales (nunca los subas al repo)
+pnpm dev:local
+```
+
+Esto arranca PostgreSQL (Docker), aplica migraciones y la semilla idempotente, y
+pone en marcha:
+
+- **App:** http://localhost:5173
+- **API:** http://127.0.0.1:8001/health
+
+En la página puedes hablar con Meli desde el composer, cuidarla y, si inicias
+sesión, gestionar tus conversaciones y tu cuenta. Todo lo aprendido queda en
+PostgreSQL: recarga la página y la mascota seguirá recordándolo (el historial
+de conversación visible es solo de la sesión). Para detener los servicios, pulsa
+**Ctrl+C** en la terminal del script: los datos se conservan.
+
+> La demo usa el proveedor configurado en tu `.env`. Con `AI_PROVIDER=mock` las
+> respuestas salen del mock determinista (sin coste); con un proveedor real,
+> cada enseñanza/pregunta puede consumir tu suscripción según su configuración.
+
+### Arranque manual (dos terminales)
+
+```bash
+cp .env.example .env        # rellena los secretos locales:
+openssl rand -hex 24        # contraseña de PostgreSQL (mismo valor en POSTGRES_PASSWORD y DATABASE_URL)
 openssl rand -hex 32        # DJANGO_SECRET_KEY
 
-pnpm install                # frontend dependencies
-uv --directory apps/api sync   # Python dependencies (creates apps/api/.venv)
-docker compose up -d db     # PostgreSQL on 127.0.0.1:5433 (POSTGRES_PORT)
-pnpm db:migrate             # Django migrations
-pnpm db:seed                # seed the provisional pet if absent (idempotent)
+pnpm install                # dependencias del frontend
+uv --directory apps/api sync   # dependencias de Python (crea apps/api/.venv)
+docker compose up -d db     # PostgreSQL en 127.0.0.1:5433 (POSTGRES_PORT)
+pnpm db:migrate             # migraciones de Django
+pnpm db:seed                # siembra la mascota provisional si no existe (idempotente)
 ```
 
-Then, in two terminals (both loopback only):
+Después, en dos terminales (ambas solo en loopback):
 
 ```bash
-pnpm dev:api   # Django at http://127.0.0.1:8001
-pnpm dev:web   # Vite at http://localhost:5173
+pnpm dev:api   # Django en http://127.0.0.1:8001
+pnpm dev:web   # Vite en http://localhost:5173
 ```
 
-Open http://localhost:5173 to see the backend/database/AI-provider status, the
-visual placeholder of the pet and the provisional seed traits. Quick checks:
+Comprobaciones rápidas:
 
 ```bash
 curl http://127.0.0.1:8001/health
@@ -298,182 +355,198 @@ curl http://127.0.0.1:8001/api/pet
 curl http://127.0.0.1:8001/api/schema/ -H 'Accept: application/json'   # OpenAPI
 ```
 
-Notes:
+Notas:
 
-- If port `5433` is taken, change `POSTGRES_PORT` **and** the port inside
-  `DATABASE_URL` in `.env` to match.
-- AI credentials live only in the backend (`.env`), never in the frontend.
-  `.env.example` defaults to `AI_PROVIDER=mock` (no cost, no network). A real
-  provider (`opencode-go` / `openai-compatible`) is implemented for **local
-  experimentation only**; OpenCode Go is not authorised for public production
-  until P-03 is resolved (see `docs/provider-verification.md`).
-- The frontend talks to the API same-origin by default (`VITE_API_URL` empty):
-  in development Vite proxies `/api` and `/health` to `VITE_PROXY_TARGET`
-  (`http://127.0.0.1:8001`), so session/CSRF cookies (`SameSite=Lax`) work
-  from `http://localhost:5173`. See `docs/architecture/web-visual.md`.
+- Si el puerto `5433` está ocupado, cambia `POSTGRES_PORT` **y** el puerto
+  dentro de `DATABASE_URL` en `.env` para que coincidan.
+- Las credenciales de IA viven solo en el backend (`.env`), nunca en el
+  frontend. `.env.example` usa `AI_PROVIDER=mock` por defecto (sin coste, sin
+  red). Un proveedor real (`opencode-go` / `openai-compatible`) está
+  implementado para **experimentación local únicamente**; OpenCode Go no está
+  autorizado para producción pública hasta resolver P-03 (ver
+  `docs/provider-verification.md`).
+- El frontend habla con la API en el mismo origen por defecto (`VITE_API_URL`
+  vacío): en desarrollo Vite redirige `/api` y `/health` a `VITE_PROXY_TARGET`
+  (`http://127.0.0.1:8001`), para que las cookies de sesión/CSRF
+  (`SameSite=Lax`) funcionen desde `http://localhost:5173`. Ver
+  `docs/architecture/web-visual.md`.
 
-| Command | What it does |
+| Comando | Qué hace |
 |---|---|
-| `pnpm dev:api` / `pnpm dev:web` | Run Django / Vite in development |
-| `pnpm test` | Frontend tests (Vitest) + backend tests (pytest, isolated test DB) |
-| `pnpm typecheck` | TypeScript check of the frontend |
-| `pnpm build` | Production build of the frontend |
-| `pnpm db:migrate` / `pnpm db:seed` | Apply migrations / seed the singleton pet |
-| `pnpm api:check` | Django system check |
-| `pnpm api:schema` | Regenerate TypeScript types from OpenAPI (needs Django running) |
-| `uv --directory apps/api run ruff check .` | Backend lint (also run in CI) |
+| `pnpm dev:local` | Arranque local completo (DB, migraciones, semilla, API y web) |
+| `pnpm dev:api` / `pnpm dev:web` | Ejecutar Django / Vite en desarrollo |
+| `pnpm test` | Pruebas del frontend (Vitest) + backend (pytest, BD de test aislada) |
+| `pnpm typecheck` | Comprobación de tipos TypeScript del frontend |
+| `pnpm build` | Build de producción del frontend |
+| `pnpm db:migrate` / `pnpm db:seed` | Aplicar migraciones / sembrar la mascota singleton |
+| `pnpm api:check` | Comprobación de sistema de Django |
+| `pnpm api:schema` | Regenerar tipos TypeScript desde OpenAPI (requiere Django en marcha) |
+| `uv --directory apps/api run ruff check .` | Lint del backend (también en CI) |
 
-CI runs the same checks on GitHub Actions (`.github/workflows/ci.yml`):
-backend tests against PostgreSQL + ruff + `pip-audit`, frontend typecheck/tests/
-build, OpenAPI + `schema.d.ts` drift, and a production API image smoke check.
+CI ejecuta las mismas comprobaciones en GitHub Actions
+(`.github/workflows/ci.yml`): pruebas del backend contra PostgreSQL + ruff +
+`pip-audit`, typecheck/pruebas/build del frontend, deriva de OpenAPI +
+`schema.d.ts` y smoke test de la imagen de API de producción.
 
-Production configuration (`docker-compose.prod.yml`, API image with Gunicorn,
-web image with Caddy, `Caddyfile`) is prepared for a future own server
-(Phase 7) but **nothing is deployed yet**. Before starting the API outside
-DEBUG, apply migrations, create the shared throttle cache table and seed the
-pet (`manage.py migrate`, `manage.py createcachetable`, `manage.py seed_pet`),
-and provide the SMTP/email variables required by `DEBUG=false`. Real
-deployment — domain, secrets, backups and provider terms verification —
-belongs to the pre-VPS gate of Phase 7.
-
-## Primera demo local
-
-La forma más sencilla de ver y usar la mascota en tu navegador (solo local, nada se expone a Internet):
-
-```bash
-cp .env.example .env   # rellena los secretos locales (nunca los subas al repo)
-pnpm dev:local
-```
-
-Esto arranca PostgreSQL (Docker), aplica migraciones y la semilla idempotente, y pone en marcha:
-
-- **App:** http://localhost:5173
-- **API:** http://127.0.0.1:8001/health
-
-En la página puedes **preguntar** y **enseñar** desde el composer (selector ES/EN). Todo lo aprendido queda en PostgreSQL: recarga la página y la mascota seguirá recordándolo (el historial de conversación visible es solo de la sesión). Para detener los servicios, pulsa **Ctrl+C** en la terminal del script: los datos se conservan.
-
-> La demo usa el proveedor configurado en tu `.env`. Con `AI_PROVIDER=mock` las respuestas salen del mock determinista (sin coste); con un proveedor real, cada enseñanza/pregunta puede consumir tu suscripción según su configuración.
+La configuración de producción (`docker-compose.prod.yml`, imagen de API con
+Gunicorn, imagen web con Caddy, `Caddyfile`) está preparada para un futuro
+servidor propio (Fase 7), pero **no hay nada desplegado todavía**. Antes de
+arrancar la API fuera de DEBUG, aplica migraciones, crea la tabla de caché
+compartida de throttles y siembra la mascota (`manage.py migrate`,
+`manage.py createcachetable`, `manage.py seed_pet`), y proporciona las
+variables SMTP/correo que exige `DEBUG=false`. El despliegue real —dominio,
+secretos, backups y verificación de condiciones del proveedor— pertenece a la
+puerta pre-VPS de la Fase 7.
 
 ### Primer hito funcional verificado (demostración local manual, 29-12-2026)
 
 Secuencia realizada desde la interfaz, en una sola máquina local:
 
-1. Enseñar: «Los coches tienen 4 ruedas» → la mascota respondió: «¡He aprendido algo nuevo! Lo guardaré en mi memoria: coche».
+1. Enseñar: «Los coches tienen 4 ruedas» → la mascota respondió: «¡He aprendido
+   algo nuevo! Lo guardaré en mi memoria: coche».
 2. Recargar la página.
-3. Preguntar: «¿Cuántas ruedas tiene un coche?» → la mascota respondió: «Un coche tiene 4 ruedas».
+3. Preguntar: «¿Cuántas ruedas tiene un coche?» → la mascota respondió: «Un
+   coche tiene 4 ruedas».
 
-Qué demuestra: el ciclo completo enseñanza → persistencia en PostgreSQL → recuperación tras recargar → respuesta basada en lo enseñado, sin que la respuesta estuviera en la sesión del navegador.
+Qué demuestra: el ciclo completo enseñanza → persistencia en PostgreSQL →
+recuperación tras recargar → respuesta basada en lo enseñado, sin que la
+respuesta estuviera en la sesión del navegador.
 
-Qué **no** demuestra (no confundir): no es una beta pública, no es una demostración multiusuario ni de la «memoria global» en producción, y no valida por sí sola la matriz completa de idiomas con el proveedor real. Los endpoints de escritura no tienen autenticación ni throttling todavía: uso exclusivamente local.
+Qué **no** demuestra (no confundir): no es una beta pública, no es una
+demostración multiusuario ni de la «memoria global» en producción, y no valida
+por sí sola la matriz completa de idiomas con el proveedor real.
 
-Proveedor/modelo de esta demostración (confirmado en los registros locales `ai_invocations` y en la configuración no secreta del entorno, sin mostrar credenciales): **OpenCode Go — `muse-ember-1.1`** para extracción (22:00:51 UTC, estado `ok`) y para generación de la respuesta (22:02:04 UTC, estado `ok`); coste registrado `unknown` (suscripción por allowance, no importe USD por llamada). Go se mantiene como proveedor **experimental**, no autorizado para atender público hasta resolver P-03. El timeout efectivo en esa demo fue `AI_TIMEOUT_MS=30000` en el `.env` local (el defecto del repositorio sigue siendo 20000; ver `docs/provider-verification.md` §5).
+Proveedor/modelo de esta demostración (confirmado en los registros locales
+`ai_invocations` y en la configuración no secreta del entorno, sin mostrar
+credenciales): **OpenCode Go — `muse-ember-1.1`** para extracción
+(22:00:51 UTC, estado `ok`) y para generación de la respuesta (22:02:04 UTC,
+estado `ok`); coste registrado `unknown` (suscripción por allowance, no importe
+USD por llamada). Go se mantiene como proveedor **experimental**, no autorizado
+para atender público hasta resolver P-03. El timeout efectivo en esa demo fue
+`AI_TIMEOUT_MS=30000` en el `.env` local (el defecto del repositorio sigue
+siendo 20000; ver `docs/provider-verification.md` §5).
 
-## Contributing to the project
+## Contribuir al proyecto
 
-Contributions to the *software and the idea* are welcome. How to collaborate
-(setup, checks, review process, CLA draft) is detailed in
-[`CONTRIBUTING.md`](./CONTRIBUTING.md); how decisions are reviewed and
-accepted, in [`GOVERNANCE.md`](./GOVERNANCE.md); community standards, in
-[`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md):
+Las contribuciones al *software y a la idea* son bienvenidas. Cómo colaborar
+(configuración, comprobaciones, proceso de revisión, borrador de CLA) se
+detalla en [`CONTRIBUTING.md`](./CONTRIBUTING.md); cómo se revisan y aceptan
+las decisiones, en [`GOVERNANCE.md`](./GOVERNANCE.md); los estándares
+comunitarios, en [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md):
 
-- **Code:** fork, branch from `main`, keep changes consistent with
-  [`PROJECT_SPEC.md`](./PROJECT_SPEC.md), and run the checks before a PR:
-  `pnpm test`, `pnpm typecheck`, `pnpm build` and `pnpm api:check`.
-- **Ideas and design:** open an issue or discussion about personality,
-  behaviour, learning, memory or experience — remembering that decisions in
-  the spec's pending list (§17) must not be silently invented.
-- **Never** commit secrets, real `.env` files, database dumps or personal data.
+- **Código:** haz fork, crea una rama desde `main`, mantén los cambios
+  coherentes con [`PROJECT_SPEC.md`](./PROJECT_SPEC.md) y ejecuta las
+  comprobaciones antes de un PR: `pnpm test`, `pnpm typecheck`, `pnpm build` y
+  `pnpm api:check`.
+- **Ideas y diseño:** abre un issue o discusión sobre personalidad,
+  comportamiento, aprendizaje, memoria o experiencia, recordando que las
+  decisiones de la lista de pendientes del spec (§17) no deben inventarse en
+  silencio.
+- **Nunca** subas secretos, archivos `.env` reales, volcados de base de datos ni
+  datos personales.
+- ¿Quieres traducir la documentación? Consulta
+  [`docs/i18n/TRANSLATION_STATUS.md`](./docs/i18n/TRANSLATION_STATUS.md).
 
-Teaching the pet knowledge will happen inside the application in future
-phases — please don't try to "teach" it by editing code or committing data to
-this repository.
+Enseñar conocimiento a la mascota ocurre dentro de la aplicación; por favor, no
+intentes «enseñarle» editando código o subiendo datos a este repositorio.
 
-## Security and privacy
+## Seguridad y privacidad
 
-- Secrets exist only in the backend environment; `.env.example` contains only
-  safe example values. `.env` is git-ignored and must never be committed.
-- The project is designed to be suitable for a general audience, including
-  minors: moderation and privacy come before speed, and conflicts are resolved
-  in favour of moderation and privacy. Full moderation arrives with the
-  community phases. Teach/ask write endpoints now exist for the local demo
-  (`AllowAny`, no authentication or throttling yet): **local use only — do not
-  expose them to a network you do not control until throttling, authentication
-  and full moderation land.**
-- No personal identity is required to participate in this phase, and user data
-  produced by the application will not be published to GitHub.
-- Please report security problems responsibly and privately — never open a
-  public issue containing secrets or exploit details. See
-  [`SECURITY.md`](./SECURITY.md) for the reporting procedure.
+- Los secretos existen solo en el entorno del backend; `.env.example` contiene
+  únicamente valores de ejemplo seguros. `.env` está ignorado por Git y nunca
+  debe subirse.
+- El proyecto está diseñado para ser apto para público general, incluidos
+  menores: moderación y privacidad van antes que la velocidad, y los conflictos
+  se resuelven a favor de moderación y privacidad. La moderación completa llega
+  con las fases comunitarias. Los endpoints de escritura existen para la demo
+  local: **uso solo local — no los expongas a una red que no controles hasta que
+  lleguen throttling, autenticación y moderación completa.**
+- Esta fase no requiere identidad personal para participar y los datos de
+  usuario producidos por la aplicación no se publicarán en GitHub.
+- Informa de problemas de seguridad de forma responsable y privada — nunca
+  abras un issue público con secretos o detalles de explotación. Consulta
+  [`SECURITY.md`](./SECURITY.md) para el procedimiento.
 
-Known hardening work is tracked honestly by the project rather than hidden.
+El trabajo de endurecimiento conocido lo rastrea el proyecto con honestidad en
+lugar de ocultarlo.
 
-## License and participation terms
+## Licencia y términos de participación
 
-THE WORLD'S PET follows a **public, source-available** model: the code is
-visible so anyone can read and study it and participate in the official
-project, but it is **not open source** under the OSI definition and no
-standard open-source license applies. Reusing the software, deploying
-independent instances, distributing copies or derivatives, or
-commercializing it requires the project holder's specific authorization.
+LA MASCOTA DEL MUNDO sigue un modelo **público y de código disponible
+(source-available)**: el código es visible para que cualquiera pueda leerlo,
+estudiarlo y participar en el proyecto oficial, pero **no es open source** según
+la definición OSI y no se aplica ninguna licencia estándar de código abierto.
+Reutilizar el software, desplegar instancias independientes, distribuir copias o
+derivados, o comercializarlo requiere autorización específica del titular del
+proyecto.
 
-> **A definitive license has not been published yet.** The intended terms are
-> drafted provisionally in
-> [`docs/legal/CODE_USE_TERMS.md`](./docs/legal/CODE_USE_TERMS.md) — pending
-> professional legal review — and future commercial authorizations would be
-> granted case by case (see
+> **Todavía no se ha publicado una licencia definitiva.** Los términos previstos
+> están redactados provisionalmente en
+> [`docs/legal/CODE_USE_TERMS.md`](./docs/legal/CODE_USE_TERMS.md) —pendientes
+> de revisión legal profesional— y las futuras autorizaciones comerciales se
+> concederían caso por caso (ver
 > [`docs/legal/COMMERCIAL_LICENSING_POLICY.md`](./docs/legal/COMMERCIAL_LICENSING_POLICY.md)).
-> Until then, all rights not expressly granted are reserved.
+> Hasta entonces, todos los derechos no concedidos expresamente quedan
+> reservados.
 
-Contributing code or documentation is intended to happen under a Contributor
-License Agreement in which contributors keep their copyright and grant the
-project broad non-exclusive permissions (draft:
+Se pretende que contribuir código o documentación ocurra bajo un Acuerdo de
+Licencia de Colaborador en el que quienes contribuyen conservan sus derechos de
+autor y conceden al proyecto permisos amplios no exclusivos (borrador:
 [`docs/legal/CONTRIBUTOR_LICENSE_AGREEMENT.md`](./docs/legal/CONTRIBUTOR_LICENSE_AGREEMENT.md)).
 
-None of this transfers any rights over the pet's future community memory —
-whose principles are drafted in
-[`docs/legal/MEMORY_POLICY.md`](./docs/legal/MEMORY_POLICY.md) — and nobody
-owns the collective memory or the pet's personality. Teaching the pet from
-the future application will have its own draft terms
+Nada de esto transfiere derechos sobre la futura memoria comunitaria de la
+mascota —cuyos principios están redactados en
+[`docs/legal/MEMORY_POLICY.md`](./docs/legal/MEMORY_POLICY.md)— y nadie posee
+la memoria colectiva ni la personalidad de la mascota. Enseñar a la mascota
+desde la futura aplicación tendrá sus propios términos borrador
 ([`docs/legal/APP_CONTRIBUTION_TERMS.md`](./docs/legal/APP_CONTRIBUTION_TERMS.md))
-and will never require a CLA or a Pull Request. See also
-*GitHub stores the project, not the pet's living memory* above.
+y nunca requerirá un CLA ni un Pull Request. Ver también *GitHub guarda el
+proyecto, no la memoria viva de la mascota* más arriba.
 
-## Roadmap
+Los documentos legales están en inglés y esa versión es la autoritativa.
 
-Only steps already backed by the specification ([`PROJECT_SPEC.md` §15](./PROJECT_SPEC.md))
-and the v0.6 product vision ([`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md)):
+## Hoja de ruta
 
-1. **Phase 2 — Memory prototype:** the local learning pipeline now exists and
-   was demonstrated end-to-end (teach in Spanish → reload → ask, answered from
-   PostgreSQL). Still pending within Phase 2: the full real-provider language
-   matrix (teach ES → ask EN after a full restart) and resolving P-03 before
-   any public use of OpenCode Go.
-2. **Phase 3 — The 3D pet:** implemented with Three.js vanilla and **Meli**
-   (the unique Pip V4 rigged asset, speaking mouth in text mode). Still pending:
-   the animation director (S4).
-3. **Phase 4 — Personality:** gradual, explainable traits and their effects;
-   curiosity initiative preference per user (S3/S4).
-4. **Phase 5 — First living experience:** single natural conversation, private
-   per-user memory, self-hosted voice (STT/TTS local, ephemeral audio), bounded
-   curiosity questions, care actions and diary. Development and tests happen
-   on the promoter's PC; voice starts in ES/EN.
-5. **Phase 6 — Community:** accounts, anti-spam, full moderation (questions
-   and voice transcripts included), review/removal queue, account deletion.
-6. **Phase 7 — Deployment (pre-VPS gate):** only when the product is finished —
-   security, backups and restore, provider decision, voice sizing in CPU-only,
-   launch on our own server with Caddy/HTTPS, gradually.
-7. **Phase 8 — Evolution only if demanded:** background processing, semantic
-   search or caching, measured by real needs.
+Solo pasos ya respaldados por la especificación
+([`PROJECT_SPEC.md` §15](./PROJECT_SPEC.md)) y la visión de producto v0.6
+([`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md)):
 
-See [`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md) for the
-safe phase order S0→S7 and each phase's acceptance gate.
+1. **Fase 2 — Prototipo de memoria:** el pipeline local de aprendizaje ya
+   existe y se demostró de extremo a extremo (enseñar en español → recargar →
+   preguntar, respondido desde PostgreSQL). Pendiente dentro de la Fase 2: la
+   matriz completa de idiomas con proveedor real (enseñar ES → preguntar EN
+   tras un reinicio completo) y resolver P-03 antes de cualquier uso público de
+   OpenCode Go.
+2. **Fase 3 — La mascota 3D:** implementada con Three.js vanilla y **Meli**
+   (el único activo rigado Pip V4, con boca que habla en modo texto). El
+   director de animación (S4) también está implementado.
+3. **Fase 4 — Personalidad:** rasgos graduales y explicables y sus efectos;
+   la preferencia de iniciativa/curiosidad por usuario (S3) ya está
+   implementada. La evolución de personalidad más allá de la semilla
+   provisional sigue pendiente.
+4. **Fase 5 — Primera experiencia viva:** conversación natural con un único
+   composer, memoria privada por usuario, curiosidad acotada, cuidados y diario
+   ya implementados (S2b–S4); queda la **voz autogestionada** (STT/TTS local,
+   audio efímero, S5–S6), que empieza en ES/EN. El desarrollo y las pruebas se
+   hacen en el PC del promotor.
+5. **Fase 6 — Comunidad:** las cuentas y conversaciones privadas ya existen;
+   quedan anti-spam, moderación completa (preguntas y transcripciones de voz
+   incluidas), cola de revisión/retirada y pulido de relación (S7).
+6. **Fase 7 — Despliegue (puerta pre-VPS):** solo cuando el producto esté
+   terminado —seguridad, backups y restauración, decisión de proveedor,
+   dimensionado de voz en CPU-only, lanzamiento en servidor propio con
+   Caddy/HTTPS, de forma gradual.
+7. **Fase 8 — Evolución solo si hay demanda:** procesamiento en segundo plano,
+   búsqueda semántica o caché, medidos por necesidades reales.
 
-## Acknowledgements
+Ver [`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md) para el
+orden seguro de fases S0→S7 y la puerta de aceptación de cada una.
 
-Thank you to everyone who will help build this one creature for the whole
-world — the people who will teach it, the translators who will carry its voice
-into new languages, the designers and developers who will shape its body and
-behaviour, and everyone who tests, reviews and debates how it should learn and
-grow.
+## Agradecimientos
 
-*One world. One pet. A lifetime of collective learning.*
+Gracias a todas las personas que ayudarán a construir esta única criatura para
+el mundo entero —quienes la enseñarán, quienes traducirán su voz a nuevos
+idiomas, quienes diseñarán y desarrollarán su cuerpo y su comportamiento, y
+quienes probarán, revisarán y debatirán cómo debe aprender y crecer.
+
+*Un mundo. Una mascota. Toda una vida de aprendizaje colectivo.*

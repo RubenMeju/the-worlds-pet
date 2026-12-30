@@ -96,6 +96,16 @@ jobs:
           pnpm --filter @worldspet/web exec openapi-typescript /tmp/openapi.yaml -o /tmp/schema.d.ts
           diff -u apps/web/src/api/schema.d.ts /tmp/schema.d.ts
 
+  docs-i18n:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check translated documentation
+        run: python3 scripts/check_docs_i18n.py
+
   docker-api:
     runs-on: ubuntu-latest
     steps:
