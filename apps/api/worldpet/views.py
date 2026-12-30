@@ -4,11 +4,12 @@ Sin lógica de negocio compleja aquí.
 """
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import connection
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers as drf_serializers
 from rest_framework import status
 from rest_framework.decorators import (
@@ -27,6 +28,7 @@ from accounts.throttling import (
     AskThrottle,
     CareThrottle,
     CollectionThrottle,
+    ConstellationReadThrottle,
     HistoryReadThrottle,
     MessagesThrottle,
     TeachThrottle,
@@ -42,6 +44,7 @@ from .serializers import (
     CareRequestSerializer,
     CareResponseSerializer,
     ConceptListSerializer,
+    ConstellationSerializer,
     ConversationCreateSerializer,
     ConversationSerializer,
     ConversationTitleSerializer,
@@ -546,4 +549,88 @@ def concepts_view(request):
             "results": page,
         }
     ).data
+    return Response(body)
+
+
+CONSTELLATION_MAX_STARS = 300
+CONSTELLATION_CACHE_SECONDS = 300
+
+
+def _constellation_star(concept, lang):
+    """Concepto → estrella: término en el idioma pedido con degradado
+    honesto de fallback (alias → descripción → clave canónica)."""
+    term = None
+    language = None
+    if lang:
+        # Con prefetch_related: sin consulta extra. Si hay varios alias en
+        # el idioma, gana el último creado (el término más reciente).
+        for alias in concept.aliases.all():
+            if alias.language == lang:
+                term = alias.term
+                language = alias.language
+    if not term:
+        term = concept.description or concept.canonical_key
+        language = concept.description_language if concept.description else None
+    return {
+        "id": concept.id,
+        "term": term,
+        "description": concept.description,
+        "language": language,
+        "confidence": concept.confidence,
+        "created_at": concept.created_at,
+    }
+
+
+@extend_schema(
+    operation_id="getConstellation",
+    tags=["pet"],
+    parameters=[
+        OpenApiParameter(
+            "lang",
+            OpenApiTypes.STR,
+            False,
+            "Idioma preferido para el término (alias); p. ej. «es».",
+        ),
+        OpenApiParameter(
+            "limit",
+            OpenApiTypes.INT,
+            False,
+            "Máximo de estrellas devueltas (1–300; por defecto 300).",
+        ),
+    ],
+    responses={200: ConstellationSerializer},
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@throttle_classes([ConstellationReadThrottle])
+def constellation_view(request):
+    """Cielo de la memoria colectiva (Sprint 5): cada concepto accepted es
+    una estrella en el cielo de TODAS las personas, con su término en el
+    idioma del visitante. Público y anónimo; cacheado 5 min por (lang,
+    limit); sin ningún dato personal (AUD-09: jamás contribuciones)."""
+    lang = str(request.query_params.get("lang") or "").strip().lower()[:16] or None
+    try:
+        limit = int(request.query_params.get("limit", CONSTELLATION_MAX_STARS))
+    except (TypeError, ValueError):
+        limit = CONSTELLATION_MAX_STARS
+    limit = max(1, min(limit, CONSTELLATION_MAX_STARS))
+
+    cache_key = f"constellation:v1:{lang or '-'}:{limit}"
+    body = cache.get(cache_key)
+    if body is None:
+        queryset = (
+            Concept.objects.filter(validation_status="accepted")
+            .prefetch_related("aliases")
+            .order_by("-created_at", "canonical_key")
+        )
+        count = queryset.count()
+        body = ConstellationSerializer(
+            {
+                "count": count,
+                "limit": limit,
+                "lang": lang,
+                "stars": [_constellation_star(concept, lang) for concept in queryset[:limit]],
+            }
+        ).data
+        cache.set(cache_key, body, CONSTELLATION_CACHE_SECONDS)
     return Response(body)

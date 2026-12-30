@@ -55,6 +55,19 @@ class TokenConfirmThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": ident}
 
 
+class ConstellationReadThrottle(SimpleRateThrottle):
+    """Cielo de la memoria (Sprint 5): público y anónimo, límite por IP.
+
+    El cuerpo se cachea 5 minutos por (lang, limit), así que 60/min solo
+    existe para cortar abuso manifiesto, no para limitar visitas."""
+
+    scope = "constellation_read"
+
+    def get_cache_key(self, request, view=None):
+        ident = _digest(_client_ip(request))
+        return self.cache_format % {"scope": self.scope, "ident": ident}
+
+
 class PetUserThrottle(SimpleRateThrottle):
     """Base por cuenta: clave = hash del id de usuario (nunca el email)."""
 

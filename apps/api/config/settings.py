@@ -232,6 +232,9 @@ REST_FRAMEWORK = {
         "pet_teach": "10/min",
         "history_read": "120/min",
         "pet_care": "60/min",
+        # Sprint 5 (constelación): cielo público por IP; el cuerpo además
+        # va cacheado 5 min, así que este límite solo corta abuso.
+        "constellation_read": "60/min",
     },
 }
 

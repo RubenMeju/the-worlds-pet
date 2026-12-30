@@ -259,3 +259,22 @@ class ConceptListSerializer(serializers.Serializer):
     limit = serializers.IntegerField()
     offset = serializers.IntegerField()
     results = ConceptOutSerializer(many=True)
+
+
+class ConstellationStarSerializer(serializers.Serializer):
+    """Una estrella del cielo colectivo: concepto accepted resuelto al
+    idioma del visitante (Sprint 5). Sin datos personales, solo luz."""
+
+    id = serializers.UUIDField()
+    term = serializers.CharField()
+    description = serializers.CharField(allow_null=True, required=False)
+    language = serializers.CharField(allow_null=True, required=False)
+    confidence = serializers.FloatField()
+    created_at = serializers.DateTimeField()
+
+
+class ConstellationSerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    limit = serializers.IntegerField()
+    lang = serializers.CharField(allow_null=True, required=False)
+    stars = ConstellationStarSerializer(many=True)
