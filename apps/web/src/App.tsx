@@ -36,6 +36,7 @@ import {
   takeTokenFromUrl,
 } from "./auth/AuthPages.js";
 import { AccountPage } from "./auth/AccountPage.js";
+import { SupportPage } from "./billing/SupportPage.js";
 import { AuthNotice } from "./components/AuthNotice.js";
 import { Logo } from "./components/Logo.js";
 import { NightSky } from "./components/NightSky.js";
@@ -64,6 +65,14 @@ import { speechProgress, visibleText } from "./pet3d/speech.js";
 // prod). Solo se rellena si el frontend se despliega separado de la API.
 const API_URL = import.meta.env.VITE_API_URL ?? "";
 
+// Monetización F0: la vista /support es informativa (sin cobro). Visible si
+// VITE_MONETIZATION_VIEW_ENABLED=true; sin definir, visible en desarrollo y
+// oculta en producción (ver docs/product/MONETIZATION_SPEC.md §6).
+const monetizationFlag = import.meta.env.VITE_MONETIZATION_VIEW_ENABLED;
+export const MONETIZATION_VIEW_ENABLED =
+  monetizationFlag === "true" ||
+  (import.meta.env.DEV && monetizationFlag !== "false");
+
 const TRAIT_KEYS = [
   "curiosity",
   "sociability",
@@ -89,11 +98,12 @@ function asContentLanguage(value: string | null | undefined): ContentLanguage | 
     : null;
 }
 
-// Ruta por pathname (sin router nuevo): home | account | login | register |
-// verify | reset-request | reset-confirm.
+// Ruta por pathname (sin router nuevo): home | account | support | login |
+// register | verify | reset-request | reset-confirm.
 export type RouteName =
   | "home"
   | "account"
+  | "support"
   | "login"
   | "register"
   | "verify"
@@ -102,6 +112,7 @@ export type RouteName =
 
 export function routeFromPath(pathname: string): RouteName {
   if (pathname === "/account") return "account";
+  if (pathname === "/support") return "support";
   if (pathname === "/login") return "login";
   if (pathname === "/register") return "register";
   if (pathname === "/verify-email") return "verify";
@@ -259,6 +270,12 @@ export function App() {
     // Solo al montar: applyProfileResolution lee el estado inicial.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    // /support oculta por feature flag: vuelve a la home sin dejar URL muerta.
+    if (route === "support" && !MONETIZATION_VIEW_ENABLED) navigate("/");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route]);
 
   useEffect(() => {
     if (route !== "verify" && route !== "reset-confirm") return;
@@ -721,6 +738,15 @@ export function App() {
                 ))}
               </select>
             </label>
+            {MONETIZATION_VIEW_ENABLED && (
+              <button
+                type="button"
+                className="support-nav-button"
+                onClick={() => navigate("/support")}
+              >
+                {strings.supportNav}
+              </button>
+            )}
             {me ? (
               <button type="button" onClick={() => navigate("/account")}>
                 {strings.account}
@@ -837,6 +863,12 @@ export function App() {
           apiUrl={API_URL}
           strings={strings}
           token={routeToken}
+          onNavigate={navigate}
+        />
+      ) : route === "support" && MONETIZATION_VIEW_ENABLED ? (
+        <SupportPage
+          strings={strings}
+          isAuthenticated={isAuthenticated}
           onNavigate={navigate}
         />
       ) : route === "account" ? (

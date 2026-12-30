@@ -1217,3 +1217,57 @@ runtime y mejora del comportamiento natural del cuello.
   errores), renders de Blender actualizados; `?debugRig=1` expone yaw/pitch/
   roll en `data-rig-*`. 109 tests frontend verdes, typecheck y build limpios;
   GLB 9,28 MB (skins 1, animaciones 21, 22 morphs).
+
+### S4d — Paseo de Meli por la pantalla (30 dic 2026)
+
+Capa de locomoción en pantalla separada del rig y de la animación interna.
+
+- **Capa (`pet3d/PetRoamLayer.tsx` + `roaming.css`):** portal a `<body>` con
+  capa `fixed`, `pointer-events: none` y `z-index: 30`; dentro viaja el mismo
+  `.pet-frame` (póster + `PetCanvas3D` + carga), que se monta una sola vez.
+  `PetViewport` reserva el hueco de casa con `.pet-home-anchor` y conserva el
+  markup inline cuando no hay `document` (tests estáticos).
+- **Controlador puro (`pet3d/roaming.ts`):** máquina `home → standup → move →
+  dwell → return → settle → home` con límites de viewport (margen 12 px),
+  obstáculos duros (controles, composer, cuidados, panel de información) y
+  zonas blandas de lectura (transcript/conversaciones): puede cruzar el chat
+  y usarlo como destino de paso, pero no se detiene tapando texto; en destino
+  libre hace una pausa breve, gira a cámara y vuelve. Paseo local dentro de
+  `.pet-scene` mientras el usuario está activo; excursión por toda la ventana
+  tras **12 s de inactividad** sin puntero/teclado/rueda/input/foco.
+  Cualquier actividad, escritura (`input`/`textarea`/`contenteditable`/
+  `details[open]`), `action !== "idle"`, `prefers-reduced-motion` o pestaña
+  oculta fuerza o mantiene en casa. La traslación va siempre a lo largo del
+  rumbo; si el destino queda detrás se para y gira en el sitio y al llegar a
+  casa se orienta de frente antes de sentarse.
+- **Rig y clips (`build_pip_v4_character.py` → GLB 9,6 MB):** 33 huesos,
+  piernas bípedas `leg_L/R_1/2` + `foot_L/R` + `toe_L/R` y brazos con
+  `hand_L/R`; cuartos traseros, planta, dedos y manos repesados en
+  `PipV4_Body`/`ArmSrc`; 7 clips nuevos `stand_idle`, `sit_to_stand`,
+  `stand_to_sit` (5 claves con anticipación/empuje/overshoot/asentamiento),
+  `walk_loop`, `trot_loop`, `turn_left`, `turn_right` (root en el sitio,
+  bucles exactos; IK analítico de pierna para planta plana sin penetración,
+  rodilla adelante, puntera flexible en el vuelo, brazos con hombro/codo/mano
+  y torso con contragiro/balanceo) y los 21 clips de actuación conservados.
+  `verify_glb.py` exige los 10 huesos nuevos, los 7 clips y los 22 morphs.
+- **Runtime (`pet3d/locomotion.ts` + `PetCanvas3D`):** `LocomotionDirector`
+  elige clip y `timeScale` según `active/standingUp/speed/turning/turnDir`
+  con zancada calibrada (paso 0,255 w/s, trote 0,52 w/s); al cambiar
+  paso↔trote se conserva la fase normalizada (`phaseMatchedTime`) para evitar
+  saltos de piernas. `gaitRoot` orienta el modelo 360° con el `heading` (se ve
+  de frente, perfil y espaldas); cara/mirada/boca/reacciones y muelles
+  secundarios siguen por capas. El wrapper DOM solo traslada; rAF solo
+  mientras camina/gira/arranca y latido de 4 Hz para descansos.
+- **Verificación:** `roaming.test.ts` (22 tests) y `locomotion.test.ts` (8
+  tests) cubren umbral, recorrido local, cruce del chat, zonas blandas,
+  retorno por actividad/escritura/acción, reduced motion, pestaña oculta,
+  energía/mood, resize, `dt` extremo, determinismo, giro en el sitio sin
+  marcha atrás, orientación al llegar a casa, selección/sincronía de clips y
+  emparejamiento de fase paso↔trote. **139 tests frontend verdes**, typecheck
+  y build limpios; `verify_glb.py` válido (33 huesos, 28 animaciones, 22
+  morphs); comprobación en Chromium headless con WebGL viendo el ciclo bípedo
+  de levantarse → caminar/trotar → girar → sentarse, incluidas vistas de
+  frente, perfil y espaldas, sin errores de consola. En Blender se comprobó
+  que el pie de apoyo mantiene z de tobillo constante, recorre y linealmente
+  durante todo el stance y que el punto más bajo del mesh Body queda 0,005–
+  0,008 por encima del suelo (sin penetración).

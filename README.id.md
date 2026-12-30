@@ -1,5 +1,9 @@
 # LA MASCOTA DEL MUNDO 🐾
 
+<p align="center">
+  <img src="./docs/visual/readme-cover.png" alt="Tangkapan layar aplikasi LA MASCOTA DEL MUNDO: Meli, maskot 3D, beserta kotak obrolannya" width="100%">
+</p>
+
 > **«Satu dunia. Satu maskot. Seumur hidup pembelajaran kolektif.»**
 
 **Baca dalam:**

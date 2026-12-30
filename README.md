@@ -1,5 +1,9 @@
 # LA MASCOTA DEL MUNDO 🐾
 
+<p align="center">
+  <img src="./docs/visual/readme-cover.png" alt="Captura de la aplicación LA MASCOTA DEL MUNDO: Meli, la mascota 3D, con su cuadro de conversación" width="100%">
+</p>
+
 > **«Un mundo. Una mascota. Toda una vida de aprendizaje colectivo.»**
 
 **Leer en:**

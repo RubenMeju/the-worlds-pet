@@ -12,8 +12,10 @@ Salidas:
   - `renders/v4_anim/*.png` (hojas de verificación)
 
 Diseño:
-  - Esqueleto: root/hips/spine/chest/neck/head, orejas (2 huesos), antena (3 +
-    orbe), cola (3), bufanda (3), patas delanteras (2 por lado).
+  - Esqueleto (33 huesos): root/hips/spine/chest/neck/head, orejas (2),
+    antena (3 + orbe), cola (3), bufanda (3), brazos (hombro-codo-mano),
+    y piernas (muslo-caña-pie-puntera) con reparto de pesos en Body y clips
+    bípedos autorados con IK analítico de pierna.
   - Morphs nuevos: joy, perk, droop, yawn; `smile` también mueve el párpado
     inferior; mirada ampliada a ±18° horiz / ±13° vert.
   - Pesos reproducibles (rígidos para cara, suaves por segmento para cadenas,
@@ -90,8 +92,19 @@ BONE_DEFS = [
     # Patas delanteras
     ("arm_L_1", (0.115, -0.040, 0.50), (0.115, -0.110, 0.30), "chest", False),
     ("arm_L_2", (0.115, -0.110, 0.30), (0.115, -0.170, 0.04), "arm_L_1", True),
+    ("hand_L", (0.115, -0.170, 0.04), (0.115, -0.270, 0.03), "arm_L_2", True),
     ("arm_R_1", (-0.115, -0.040, 0.50), (-0.115, -0.110, 0.30), "chest", False),
     ("arm_R_2", (-0.115, -0.110, 0.30), (-0.115, -0.170, 0.04), "arm_R_1", True),
+    ("hand_R", (-0.115, -0.170, 0.04), (-0.115, -0.270, 0.03), "arm_R_2", True),
+    # Patas traseras bípedas (S4e): muslo + caña + pie/tobillo.
+    ("leg_L_1", (0.20, 0.05, 0.18), (0.21, -0.09, 0.11), "hips", False),
+    ("leg_L_2", (0.21, -0.09, 0.11), (0.21, -0.20, 0.045), "leg_L_1", True),
+    ("foot_L", (0.21, -0.20, 0.045), (0.21, -0.32, 0.035), "leg_L_2", True),
+    ("toe_L", (0.21, -0.32, 0.035), (0.21, -0.365, 0.025), "foot_L", True),
+    ("leg_R_1", (-0.20, 0.05, 0.18), (-0.21, -0.09, 0.11), "hips", False),
+    ("leg_R_2", (-0.21, -0.09, 0.11), (-0.21, -0.20, 0.045), "leg_R_1", True),
+    ("foot_R", (-0.21, -0.20, 0.045), (-0.21, -0.32, 0.035), "leg_R_2", True),
+    ("toe_R", (-0.21, -0.32, 0.035), (-0.21, -0.365, 0.025), "foot_R", True),
 ]
 
 # Piezas rígidas a hueso (el resto va por cadena/gradiente)
@@ -455,6 +468,43 @@ def torso_weights(ob):
     assign_weights(ob, out)
 
 
+def body_weights(ob, rig):
+    """Torso por altura + cadena trasera de 3 huesos (muslo/caña/pie) en los
+    bloques laterales bajos de Body. El pie queda separado de la caña para
+    que la planta pueda quedarse plana y apoyada con IK."""
+    bdefs = {name: (Vector(h), Vector(t)) for name, h, t, _p, _c in BONE_DEFS}
+    out = []
+    for v in ob.data.vertices:
+        p = v.co
+        z = p.z
+        hips = 1.0 - smoothstep(0.22, 0.36, z)
+        chest = smoothstep(0.38, 0.50, z)
+        spine = max(0.0, 1.0 - hips - chest)
+        base = {"hips": hips, "spine": spine, "chest": chest}
+        side = smoothstep(0.10, 0.17, abs(p.x)) * (1.0 - smoothstep(0.21, 0.31, z))
+        if side > 0.001:
+            tag = "L" if p.x > 0 else "R"
+            chain_names = [
+                f"leg_{tag}_1",
+                f"leg_{tag}_2",
+                f"foot_{tag}",
+                f"toe_{tag}",
+            ]
+            raw = {}
+            for bname in chain_names:
+                a, b = bdefs[bname]
+                d = point_segment_distance(p, a, b)
+                raw[bname] = 1.0 / ((d + 0.018) ** 2.2)
+            total = sum(raw.values()) or 1.0
+            wmap = {b: w * (1.0 - side) for b, w in base.items()}
+            for bname, val in raw.items():
+                wmap[bname] = wmap.get(bname, 0.0) + side * (val / total)
+            out.append(wmap)
+        else:
+            out.append(base)
+    assign_weights(ob, out)
+
+
 def head_base_weights(ob):
     """Cabeza rígida al hueso head salvo el borde inferior (oculto en la
     bufanda), que comparte un poco con neck para que el giro no parezca que
@@ -476,7 +526,7 @@ def bind_meshes(rig):
             assign_rigid(ob, "head")
     assign_rigid(by_name[PREFIX + "Orb"], "antenna_3")
     head_base_weights(by_name[PREFIX + "Head"])
-    torso_weights(by_name[PREFIX + "Body"])
+    body_weights(by_name[PREFIX + "Body"], rig)
 
     # Bufanda: vueltas al cuello/pecho, extremo y flecos a cadena
     for suffix in ("ScarfLoopLow", "ScarfLoopUp"):
@@ -526,13 +576,13 @@ def bind_meshes(rig):
         base_fn=lambda p: 1.0 - smoothstep(0.02, 0.09, (p - ant_base).length),
     )
 
-    # Patas delanteras
+    # Brazos (hombro-codo-mano) para que la pata delantera tenga muñeca
     for tag in ("L", "R"):
         leg = by_name[PREFIX + "FrontLeg_" + tag]
         chain_weights(
             leg,
             rig,
-            ["arm_%s_1" % tag, "arm_%s_2" % tag],
+            ["arm_%s_1" % tag, "arm_%s_2" % tag, "hand_%s" % tag],
             power=2.4,
             base_bone="chest",
             base_fn=lambda p: smoothstep(0.47, 0.57, p.z) * 0.65,
@@ -3072,6 +3122,536 @@ def define_clips(rig):
         ],
     )
 
+    clips.update(define_locomotion_clips(rig))
+    return clips
+
+
+# ---------------------------------------------------------------------------
+# Locomoción bípeda (S4e): IK de piernas, pies planos, brazos humanos
+# ---------------------------------------------------------------------------
+ANKLE_Z = 0.045
+FOOT_BASE_Y = 0.035
+STAND_ROOT_Z = 0.05
+ARM_HANG_RX = 0.22
+ARM_OUT = 0.075
+ARM_ELBOW = -0.16
+HAND_REST = -0.08
+
+
+def _leg_rest():
+    bd = {name: (Vector(h), Vector(t)) for name, h, t, _p, _c in BONE_DEFS}
+    p0, p1 = bd["leg_L_1"]
+    _p1b, p2 = bd["leg_L_2"]
+    _p2b, p3 = bd["foot_L"]
+    v1 = p1 - p0
+    v2 = p2 - p1
+    vf = p3 - p2
+    return {
+        "hip_y": p0.y,
+        "hip_z": p0.z,
+        "l1": v1.length,
+        "l2": v2.length,
+        "a1": math.atan2(-v1.y, -v1.z),  # ángulo hacia delante (-Y) desde abajo
+        "a2": math.atan2(-v2.y, -v2.z),
+        "af": math.atan2(-vf.y, -vf.z),
+    }
+
+
+LEG_REST = _leg_rest()
+
+
+def solve_leg(tag, ankle_y, ankle_z, root_z, root_y=0.0, foot_pitch=0.0):
+    """IK analítico de 2 huesos en el plano sagital (eje X). Devuelve las
+    rotaciones mundo (rx) de muslo, caña y pie para que el tobillo llegue al
+    objetivo y la planta conserve la inclinación pedida (0 = plana)."""
+    g = LEG_REST
+    hip_y = g["hip_y"] + root_y
+    hip_z = g["hip_z"] + root_z
+    front = hip_y - ankle_y
+    down = hip_z - ankle_z
+    l1, l2 = g["l1"], g["l2"]
+    r = math.hypot(front, down)
+    r = max(abs(l1 - l2) + 1e-4, min(l1 + l2 - 1e-4, r))
+    beta = math.atan2(front, down)
+    cos_gamma = max(-1.0, min(1.0, (l1 * l1 + r * r - l2 * l2) / (2.0 * l1 * r)))
+    gamma = math.acos(cos_gamma)
+    # Rodilla hacia delante: el muslo va por delante de la línea cadera-tobillo.
+    alpha1 = beta + gamma
+    f2 = front - l1 * math.sin(alpha1)
+    d2 = down - l1 * math.cos(alpha1)
+    alpha2 = math.atan2(f2, d2)
+    theta1_total = g["a1"] - alpha1
+    theta2_total = g["a2"] - alpha2
+    leg1_rx = theta1_total
+    leg2_rx = theta2_total - theta1_total
+    foot_rx = foot_pitch - theta2_total
+    return leg1_rx, leg2_rx, foot_rx
+
+
+def biped_pose(
+    root_z,
+    left_foot,
+    right_foot,
+    *,
+    root_y=0.0,
+    spine=(0.04, 0.0, 0.0),
+    chest=(0.015, 0.0, 0.0),
+    neck=(-0.02, 0.0, 0.0),
+    head=(-0.03, 0.0, 0.0),
+    arm_swing_l=0.0,
+    arm_swing_r=0.0,
+    arm_out_l=ARM_OUT,
+    arm_out_r=ARM_OUT,
+    elbow_l=ARM_ELBOW,
+    elbow_r=ARM_ELBOW,
+    hand_l=HAND_REST,
+    hand_r=HAND_REST,
+    toe_l=0.0,
+    toe_r=0.0,
+    tail1=(0.0, 0.0, 0.05),
+    tail2=(0.0, 0.0, 0.07),
+    tail3=(0.0, 0.0, 0.09),
+    ear_l=(0.0, -0.02, 0.0),
+    ear_r=(0.0, 0.02, 0.0),
+    scarf1=(0.0, 0.0, 0.0),
+    scarf2=(0.0, 0.0, 0.0),
+    antenna1=(0.0, 0.02, 0.0),
+    antenna2=(0.0, 0.03, 0.0),
+):
+    """Pose de pie con planta en `left_foot/right_foot` (y, z, pitch) sobre
+    el plano del suelo (z absoluto del tobillo). El tronco nunca rota hips
+    para que el IK de piernas siga siendo exacto en el plano X."""
+    ly, lz, lp = left_foot[:3]
+    ry, rz, rp = right_foot[:3]
+    l1, l2, lf = solve_leg("L", ly, lz, root_z, root_y=root_y, foot_pitch=lp)
+    r1, r2, rf = solve_leg("R", ry, rz, root_z, root_y=root_y, foot_pitch=rp)
+    return p(
+        root_loc=(0.0, root_y, root_z),
+        root=(0.0, 0.0, 0.0),
+        root_scale=(1.0, 1.0, 1.0),
+        hips=(0.0, 0.0, 0.0),
+        spine=spine,
+        chest=chest,
+        neck=neck,
+        head=head,
+        leg_L_1=(l1, 0.0, 0.0),
+        leg_L_2=(l2, 0.0, 0.0),
+        foot_L=(lf, 0.0, 0.0),
+        toe_L=(toe_l, 0.0, 0.0),
+        leg_R_1=(r1, 0.0, 0.0),
+        leg_R_2=(r2, 0.0, 0.0),
+        foot_R=(rf, 0.0, 0.0),
+        toe_R=(toe_r, 0.0, 0.0),
+        arm_L_1=(ARM_HANG_RX + arm_swing_l, -arm_out_l, 0.0),
+        arm_L_2=(elbow_l, 0.0, 0.0),
+        hand_L=(hand_l, 0.0, 0.0),
+        arm_R_1=(ARM_HANG_RX + arm_swing_r, arm_out_r, 0.0),
+        arm_R_2=(elbow_r, 0.0, 0.0),
+        hand_R=(hand_r, 0.0, 0.0),
+        tail_1=tail1,
+        tail_2=tail2,
+        tail_3=tail3,
+        ear_L_1=ear_l,
+        ear_R_1=ear_r,
+        scarf_1=scarf1,
+        scarf_2=scarf2,
+        antenna_1=antenna1,
+        antenna_2=antenna2,
+    )
+
+
+def stand_pose():
+    return biped_pose(
+        STAND_ROOT_Z,
+        (FOOT_BASE_Y, ANKLE_Z, 0.0),
+        (FOOT_BASE_Y, ANKLE_Z, 0.0),
+    )
+
+
+def gait_pose(
+    u,
+    *,
+    stride,
+    duty,
+    lift,
+    base_z,
+    bob,
+    arm_amp,
+    elbow_base,
+    elbow_amp,
+    lean,
+    twist,
+    roll,
+    tail_amp,
+    ear_amp,
+):
+    """Un instante de la marcha bípeda. `u` en [0,1): u=0 es el contacto
+    del pie izquierdo delante. Durante el apoyo el pie va de delante a atrás
+    con la planta plana; en el vuelo se eleva y vuelve adelante."""
+
+    def foot(offset):
+        p_phase = (u + offset) % 1.0
+        if p_phase < duty:
+            prog = p_phase / duty
+            y = FOOT_BASE_Y + stride * (-1.0 + 2.0 * prog)
+            # Planta completamente plana y a nivel del suelo durante el apoyo.
+            return (y, ANKLE_Z, 0.0, 0.0)
+        swing = (p_phase - duty) / (1.0 - duty)
+        eased = swing * swing * (3.0 - 2.0 * swing)
+        y = FOOT_BASE_Y + stride * (1.0 - 2.0 * eased)
+        z = ANKLE_Z + lift * math.sin(math.pi * swing)
+        pitch = -0.15 * math.sin(math.pi * swing)
+        toe = 0.22 * math.sin(math.pi * swing)
+        return (y, z, pitch, toe)
+
+    left = foot(0.0)
+    right = foot(0.5)
+    w = 2.0 * math.pi * u
+    c = math.cos(w)
+    s = math.sin(w)
+    c2 = math.cos(2.0 * w)
+    root_z = base_z + bob * math.cos(2.0 * w - 2.0 * math.pi * (duty * 0.5))
+    # Balanceo lateral: el peso cae sobre el pie en apoyo (pico a mitad de stance).
+    weight = math.cos(w - math.pi * duty)
+    spine = (
+        lean * 0.55 + 0.008 * c2,
+        roll * 0.95 * weight,
+        -twist * 0.45 * c,
+    )
+    chest = (
+        lean * 0.45 - 0.012 * c2,
+        roll * 0.35 * weight,
+        twist * 1.05 * c,
+    )
+    neck = (-lean * 0.35, -roll * 0.35 * weight, -twist * 0.35 * c)
+    head = (
+        -lean * 0.35 - 0.012 * c2,
+        -roll * 0.65 * weight,
+        -twist * 0.45 * c,
+    )
+    elbow_l = elbow_base - elbow_amp * max(0.0, -c)
+    elbow_r = elbow_base - elbow_amp * max(0.0, c)
+    # La mano/pata llega tarde al balanceo: flexiona algo más al ir delante.
+    c_lag = math.cos(w - 0.35)
+    hand_l = HAND_REST - 0.18 * max(0.0, -c_lag)
+    hand_r = HAND_REST - 0.18 * max(0.0, c_lag)
+    tail_yaw = tail_amp * math.sin(w - 0.6)
+    return biped_pose(
+        root_z,
+        left[:3],
+        right[:3],
+        toe_l=left[3],
+        toe_r=right[3],
+        spine=spine,
+        chest=chest,
+        neck=neck,
+        head=head,
+        arm_swing_l=arm_amp * c,
+        arm_swing_r=-arm_amp * c,
+        elbow_l=elbow_l,
+        elbow_r=elbow_r,
+        hand_l=hand_l,
+        hand_r=hand_r,
+        tail1=(0.0, 0.3 * tail_amp * s, tail_yaw),
+        tail2=(0.0, 0.25 * tail_amp * s, 0.75 * tail_yaw),
+        tail3=(0.0, 0.2 * tail_amp * s, 0.55 * tail_yaw),
+        ear_l=(0.025 * ear_amp * c2, -0.02 - 0.03 * ear_amp, 0.0),
+        ear_r=(0.025 * ear_amp * c2, 0.02 + 0.03 * ear_amp, 0.0),
+        scarf1=(0.02 * ear_amp * s, 0.0, 0.0),
+        scarf2=(0.035 * ear_amp * math.sin(w - 0.4), 0.0, 0.0),
+        antenna1=(0.015 * ear_amp * math.sin(w - 0.3), 0.03, 0.0),
+        antenna2=(0.02 * ear_amp * math.sin(w - 0.5), 0.04, 0.0),
+    )
+
+
+def define_locomotion_clips(rig):
+    clips = {}
+    base = stand_pose()
+    foot_stand = (FOOT_BASE_Y, ANKLE_Z, 0.0)
+
+    # --- stand_idle: de pie, peso en ambos pies, brazos colgando ---
+    idle_keys = []
+    for i in range(5):
+        t = i * 0.8
+        ph = (i / 4.0) * math.pi * 2.0
+        breathe = math.sin(ph)
+        sway = math.sin(ph)
+        idle_keys.append(
+            (
+                t,
+                biped_pose(
+                    STAND_ROOT_Z + 0.003 * breathe,
+                    foot_stand,
+                    foot_stand,
+                    root_y=0.0,
+                    spine=(0.04 + 0.006 * breathe, 0.012 * sway, 0.008 * sway),
+                    chest=(0.015 + 0.008 * breathe, 0.006 * sway, -0.012 * sway),
+                    neck=(-0.02 - 0.005 * breathe, -0.006 * sway, 0.004 * sway),
+                    head=(
+                        -0.03 - 0.008 * breathe,
+                        0.01 * sway,
+                        0.035 * sway,
+                    ),
+                    arm_swing_l=0.03 * sway,
+                    arm_swing_r=-0.03 * sway,
+                    elbow_l=ARM_ELBOW - 0.03 + 0.02 * breathe,
+                    elbow_r=ARM_ELBOW - 0.03 + 0.02 * breathe,
+                    tail1=(
+                        0.0,
+                        0.03 * math.sin(ph - 0.4),
+                        0.05 + 0.04 * math.sin(ph - 0.4),
+                    ),
+                    tail2=(
+                        0.0,
+                        0.02 * math.sin(ph - 0.6),
+                        0.07 + 0.03 * math.sin(ph - 0.6),
+                    ),
+                    ear_l=(0.01 * math.sin(ph), -0.03, 0.0),
+                    ear_r=(0.01 * math.sin(ph), 0.03, 0.0),
+                    antenna1=(0.01 * math.sin(ph - 0.3), 0.03, 0.0),
+                    antenna2=(0.015 * math.sin(ph - 0.5), 0.04, 0.0),
+                ),
+            )
+        )
+    clips["stand_idle"] = (dict(loop=True), idle_keys)
+
+    # --- sit_to_stand / stand_to_sit ---
+    rest = p(root_loc=(0.0, 0.0, 0.0), root_scale=(1.0, 1.0, 1.0))
+    clips["sit_to_stand"] = (
+        dict(loop=False),
+        [
+            (0.0, rest),
+            # anticipación: peso al frente, brazos van a apoyarse
+            (
+                0.16,
+                biped_pose(
+                    0.015,
+                    (-0.015, ANKLE_Z, -0.06),
+                    (-0.015, ANKLE_Z, -0.06),
+                    spine=(0.14, 0.0, 0.0),
+                    chest=(0.07, 0.0, 0.0),
+                    neck=(-0.06, 0.0, 0.0),
+                    head=(-0.03, 0.0, 0.0),
+                    arm_swing_l=-0.42,
+                    arm_swing_r=-0.42,
+                    elbow_l=-0.48,
+                    elbow_r=-0.48,
+                    hand_l=-0.22,
+                    hand_r=-0.22,
+                ),
+            ),
+            # empuje de piernas; el torso se incorpora
+            (
+                0.32,
+                biped_pose(
+                    0.042,
+                    (0.015, ANKLE_Z, 0.0),
+                    (0.015, ANKLE_Z, 0.0),
+                    spine=(0.08, 0.0, 0.0),
+                    chest=(0.035, 0.0, 0.0),
+                    neck=(-0.035, 0.0, 0.0),
+                    head=(-0.035, 0.0, 0.0),
+                    arm_swing_l=-0.52,
+                    arm_swing_r=-0.52,
+                    elbow_l=-0.36,
+                    elbow_r=-0.36,
+                    hand_l=-0.16,
+                    hand_r=-0.16,
+                ),
+            ),
+            # ligero overshoot al quedar erguida
+            (
+                0.5,
+                biped_pose(
+                    0.058,
+                    (FOOT_BASE_Y, ANKLE_Z, 0.0),
+                    (FOOT_BASE_Y, ANKLE_Z, 0.0),
+                    spine=(0.012, 0.0, 0.0),
+                    chest=(0.002, 0.0, 0.0),
+                    head=(-0.05, 0.0, 0.0),
+                    arm_swing_l=0.10,
+                    arm_swing_r=0.10,
+                    elbow_l=-0.2,
+                    elbow_r=-0.2,
+                    hand_l=-0.05,
+                    hand_r=-0.05,
+                ),
+            ),
+            (0.62, base),
+        ],
+    )
+    clips["stand_to_sit"] = (
+        dict(loop=False),
+        [
+            (0.0, base),
+            # pequeña anticipación antes de bajar
+            (
+                0.14,
+                biped_pose(
+                    0.054,
+                    foot_stand,
+                    foot_stand,
+                    spine=(0.03, 0.0, 0.0),
+                    head=(-0.03, 0.0, 0.0),
+                    arm_swing_l=-0.06,
+                    arm_swing_r=-0.06,
+                    elbow_l=-0.22,
+                    elbow_r=-0.22,
+                ),
+            ),
+            # flexiona rodillas y adelanta brazos para frenar la caída
+            (
+                0.32,
+                biped_pose(
+                    0.032,
+                    (0.005, ANKLE_Z, 0.0),
+                    (0.005, ANKLE_Z, 0.0),
+                    spine=(0.085, 0.0, 0.0),
+                    chest=(0.04, 0.0, 0.0),
+                    neck=(-0.045, 0.0, 0.0),
+                    head=(-0.02, 0.0, 0.0),
+                    arm_swing_l=-0.32,
+                    arm_swing_r=-0.32,
+                    elbow_l=-0.38,
+                    elbow_r=-0.38,
+                    hand_l=-0.2,
+                    hand_r=-0.2,
+                ),
+            ),
+            # se deja caer sobre los cuartos traseros
+            (
+                0.48,
+                biped_pose(
+                    0.012,
+                    (-0.005, ANKLE_Z, 0.0),
+                    (-0.005, ANKLE_Z, 0.0),
+                    spine=(0.12, 0.0, 0.0),
+                    chest=(0.06, 0.0, 0.0),
+                    head=(-0.01, 0.0, 0.0),
+                    arm_swing_l=-0.22,
+                    arm_swing_r=-0.22,
+                    elbow_l=-0.32,
+                    elbow_r=-0.32,
+                    hand_l=-0.16,
+                    hand_r=-0.16,
+                ),
+            ),
+            (0.62, rest),
+        ],
+    )
+
+    # --- walk_loop / trot_loop: bucles exactos de marcha bípeda ---
+    def gait_clip(duration, samples, **kwargs):
+        keys = []
+        for i in range(samples + 1):
+            t = duration * i / samples
+            u = i / samples
+            keys.append((t, gait_pose(u, **kwargs)))
+        return keys
+
+    clips["walk_loop"] = (
+        dict(loop=True),
+        gait_clip(
+            1.0,
+            15,
+            stride=0.11,
+            duty=0.62,
+            lift=0.07,
+            base_z=0.05,
+            bob=0.012,
+            arm_amp=0.55,
+            elbow_base=-0.16,
+            elbow_amp=0.30,
+            lean=0.05,
+            twist=0.11,
+            roll=0.042,
+            tail_amp=0.12,
+            ear_amp=1.05,
+        ),
+    )
+    clips["trot_loop"] = (
+        dict(loop=True),
+        gait_clip(
+            0.6,
+            9,
+            stride=0.135,
+            duty=0.52,
+            lift=0.09,
+            base_z=0.055,
+            bob=0.022,
+            arm_amp=0.72,
+            elbow_base=-0.34,
+            elbow_amp=0.34,
+            lean=0.075,
+            twist=0.14,
+            roll=0.045,
+            tail_amp=0.15,
+            ear_amp=1.4,
+        ),
+    )
+
+    # --- turn_left / turn_right: pasos de pivote en el sitio ---
+    def turn_keys(dir_sign):
+        keys = []
+        for i in range(9):
+            t = 0.8 * i / 8
+            u = i / 8.0
+            w = 2.0 * math.pi * u
+            s = math.sin(w)
+            c = math.cos(w)
+            lift_l = max(0.0, c)
+            lift_r = max(0.0, -c)
+            # Un pie pivota plantado mientras el otro se recoloca.
+            left = (
+                FOOT_BASE_Y
+                + 0.02 * dir_sign * (1 - lift_l)
+                - 0.015 * dir_sign * lift_l,
+                ANKLE_Z + 0.05 * lift_l,
+                -0.10 * lift_l,
+            )
+            right = (
+                FOOT_BASE_Y
+                - 0.02 * dir_sign * (1 - lift_r)
+                + 0.015 * dir_sign * lift_r,
+                ANKLE_Z + 0.05 * lift_r,
+                -0.10 * lift_r,
+            )
+            keys.append(
+                (
+                    t,
+                    biped_pose(
+                        STAND_ROOT_Z + 0.006 * math.cos(2.0 * w),
+                        left,
+                        right,
+                        spine=(
+                            0.045,
+                            0.04 * dir_sign + 0.02 * s,
+                            0.05 * dir_sign + 0.02 * s,
+                        ),
+                        chest=(
+                            0.02,
+                            0.02 * dir_sign,
+                            0.05 * dir_sign - 0.02 * s,
+                        ),
+                        neck=(-0.02, -0.01 * dir_sign, -0.03 * dir_sign),
+                        head=(-0.03, -0.02 * dir_sign, -0.09 * dir_sign),
+                        arm_swing_l=0.15 * s,
+                        arm_swing_r=-0.15 * s,
+                        arm_out_l=ARM_OUT + 0.06,
+                        arm_out_r=ARM_OUT + 0.06,
+                        elbow_l=-0.26 + 0.06 * s,
+                        elbow_r=-0.26 - 0.06 * s,
+                        tail1=(0.0, 0.05 * dir_sign, 0.11 * dir_sign + 0.05 * s),
+                        tail2=(0.0, 0.03 * dir_sign, 0.07 * dir_sign + 0.04 * s),
+                        ear_l=(0.02 * c, -0.03, 0.0),
+                        ear_r=(0.02 * c, 0.03, 0.0),
+                    ),
+                )
+            )
+        return keys
+
+    clips["turn_left"] = (dict(loop=True), turn_keys(-1.0))
+    clips["turn_right"] = (dict(loop=True), turn_keys(1.0))
     return clips
 
 

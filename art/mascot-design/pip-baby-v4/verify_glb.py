@@ -14,6 +14,27 @@ import os
 import struct
 import sys
 
+RIG_REQUIRED_BONES = (
+    "leg_L_1",
+    "leg_L_2",
+    "foot_L",
+    "toe_L",
+    "leg_R_1",
+    "leg_R_2",
+    "foot_R",
+    "toe_R",
+    "hand_L",
+    "hand_R",
+)
+RIG_REQUIRED_ANIMATIONS = (
+    "walk_loop",
+    "trot_loop",
+    "stand_idle",
+    "sit_to_stand",
+    "stand_to_sit",
+    "turn_left",
+    "turn_right",
+)
 RIG_REQUIRED_MORPHS = (
     "blink",
     "half",
@@ -85,6 +106,12 @@ if not required and "rig" in os.path.basename(path).lower():
 missing_required = sorted(set(required) - morphs)
 
 names = [n.get("name", "") for n in nodes]
+is_rig = "rig" in os.path.basename(path).lower()
+missing_required_bones = sorted(set(RIG_REQUIRED_BONES) - set(names)) if is_rig else []
+animation_names = [a.get("name", "") for a in j.get("animations", [])]
+missing_required_animations = (
+    sorted(set(RIG_REQUIRED_ANIMATIONS) - set(animation_names)) if is_rig else []
+)
 summary = {
     "file": path,
     "bytes": len(data),
@@ -110,6 +137,8 @@ summary = {
     "morphs": sorted(morphs),
     "morph_meshes": len(morph_meshes),
     "missing_required_morphs": missing_required,
+    "missing_required_bones": missing_required_bones,
+    "missing_required_animations": missing_required_animations,
 }
 # comprobar que las imágenes JPEG no llevan perfil ICC (Chromium rechaza el de OIIO)
 bin_data = chunks[1][1]
@@ -177,6 +206,8 @@ summary["valid"] = (
     and not summary["has_lights"]
     and icc_ok
     and not missing_required
+    and not missing_required_bones
+    and not missing_required_animations
     and rig_animation_ok
     and animation_sanity_ok
 )

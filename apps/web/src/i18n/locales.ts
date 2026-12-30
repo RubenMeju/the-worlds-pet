@@ -164,6 +164,58 @@ export const locales = {
     howItWorks: "¿Cómo funciona?",
     howItWorksBody:
       "Pregúntale lo que quieras o enséñale algo nuevo: lo que aprende queda en su memoria colectiva para todas las personas. Puedes preguntar sin saberlo todo: si no lo recuerda, te lo dirá con sinceridad.",
+    supportNav: "Apoyar a Meli",
+    supportTitle: "Ayuda a mantener viva a Meli",
+    supportIntro:
+      "Meli es una sola mascota para todo el mundo. Puedes usarla gratis y, si quieres, apoyar los costes de servidor, IA y correo que la mantienen despierta.",
+    supportFreeMemory:
+      "La memoria colectiva de Meli siempre será gratuita: lo que aprende una persona puede descubrirlo cualquier otra, en cualquier idioma.",
+    supportWhatIsTitle: "¿Qué estás apoyando?",
+    supportWhatIsMeli:
+      "Meli es una única mascota digital compartida por todo el mundo: no hay una mascota por persona.",
+    supportWhatIsLearn:
+      "Aprende de la comunidad y guarda una memoria colectiva. Lo que le enseña una persona, puede responderlo a otra en otro idioma.",
+    supportWhatIsCosts:
+      "Tu apoyo ayuda a pagar el servidor, la IA, el correo, las copias de seguridad y la voz local que la mantienen despierta.",
+    supportAvatarAlt: "Meli, la mascota del mundo",
+    supportFreeTitle: "Gratuito",
+    supportFreeBadge: "Para empezar",
+    supportFreeDesc: "Descubre a Meli, cuídala y enséñale cosas con todas las personas.",
+    supportFreeFeatureDiary: "Memoria colectiva y diario público de Meli",
+    supportFreeFeatureCare: "Cuidados sin coste de IA: alimentar, acariciar y jugar",
+    supportFreeFeatureTalk: "Conversación con una cuota gratuita limitada",
+    supportFreeFeatureTeach: "Enseñar con verificación de correo y límites contra el abuso",
+    supportFreeCta: "Hablar con Meli",
+    supportPatronTitle: "Mecenas",
+    supportPatronBadge: "Donación voluntaria",
+    supportPatronDesc: "Financia el bien común sin comprar ventajas ni influencia.",
+    supportPatronFeatureRecognition: "Reconocimiento como mecenas si lo deseas",
+    supportPatronFeatureGifts: "Regalos globales para Meli que disfruta toda la comunidad",
+    supportPatronFeatureCosts: "Ayuda a pagar servidor, IA, correo y backups",
+    supportFriendTitle: "Amigo",
+    supportFriendBadge: "Suscripción",
+    supportFriendDesc: "Para quien quiere pasar más tiempo con Meli y usarla más.",
+    supportFriendFeatureMoreUse: "Mayor cuota de conversación con IA",
+    supportFriendFeatureVoice: "Mayor cuota de voz autogestionada",
+    supportFriendFeaturePriority: "Mejores modelos verificados y prioridad razonable",
+    supportFriendFeaturePrivateMemory: "Historial y memoria privada ampliados",
+    supportComingSoon: "Próximamente",
+    supportComingSoonHint:
+      "Todavía no aceptamos pagos. Los precios y condiciones definitivas se publicarán cuando estén medidos y revisados.",
+    supportNeverTitle: "Qué nunca se vende",
+    supportNeverMemory: "La memoria colectiva ni el diario público de Meli.",
+    supportNeverInfluence: "Influencia sobre hechos, moderación o personalidad: cada cuenta cuenta como una sola fuente.",
+    supportNeverPrivacy: "Tu privacidad: ver, exportar y borrar tus datos no depende de ningún plan.",
+    supportFaqTitle: "Preguntas frecuentes",
+    supportFaqFreeQ: "¿Meli dejará de ser gratis?",
+    supportFaqInfluenceQ: "¿Pagar me da más influencia sobre lo que aprende?",
+    supportFaqWhenQ: "¿Cuándo se podrá pagar?",
+    supportFaqFree:
+      "Puedes seguir usando a Meli gratis. Los planes de apoyo solo añaden capacidad o financian el funcionamiento; nunca cierran la memoria colectiva.",
+    supportFaqInfluence:
+      "No. Pagar no hace que una enseñanza pese más ni que Meli crea algo sin validación. El backend decide igual para todas las cuentas.",
+    supportFaqTransparency:
+      "Los precios definitivos se fijarán midiendo el coste real por usuario y se publicarán con su revisión legal. Esta página es informativa: aún no hay checkout.",
   },
   en: {
     title: "THE WORLD'S PET",
@@ -325,6 +377,58 @@ export const locales = {
     howItWorks: "How does it work?",
     howItWorksBody:
       "Ask it anything or teach it something new: what it learns stays in its shared memory for everyone. It will honestly tell you when it doesn't know something yet.",
+    supportNav: "Support Meli",
+    supportTitle: "Help keep Meli alive",
+    supportIntro:
+      "Meli is one single pet for the whole world. You can use her for free and, if you wish, chip in for the server, AI and email costs that keep her awake.",
+    supportFreeMemory:
+      "Meli's collective memory will always be free: what one person teaches her, anyone else can discover in any language.",
+    supportWhatIsTitle: "What are you supporting?",
+    supportWhatIsMeli:
+      "Meli is one single digital pet shared by the whole world: there is no pet per person.",
+    supportWhatIsLearn:
+      "She learns from the community and keeps a collective memory. What one person teaches her, she can answer to someone else in another language.",
+    supportWhatIsCosts:
+      "Your support helps pay for the server, AI, email, backups and local voice that keep her awake.",
+    supportAvatarAlt: "Meli, the world's pet",
+    supportFreeTitle: "Free",
+    supportFreeBadge: "To get started",
+    supportFreeDesc: "Discover Meli, care for her and teach her things together with everyone.",
+    supportFreeFeatureDiary: "Meli's collective memory and public diary",
+    supportFreeFeatureCare: "Zero-AI care: feeding, petting and playing",
+    supportFreeFeatureTalk: "Conversation within a limited free allowance",
+    supportFreeFeatureTeach: "Teaching with email verification and anti-abuse limits",
+    supportFreeCta: "Talk to Meli",
+    supportPatronTitle: "Patron",
+    supportPatronBadge: "Voluntary donation",
+    supportPatronDesc: "Fund the common good without buying advantages or influence.",
+    supportPatronFeatureRecognition: "Recognition as a patron, if you want it",
+    supportPatronFeatureGifts: "Global gifts for Meli that the whole community enjoys",
+    supportPatronFeatureCosts: "Helps pay for the server, AI, email and backups",
+    supportFriendTitle: "Friend",
+    supportFriendBadge: "Subscription",
+    supportFriendDesc: "For those who want to spend more time with Meli and use her more.",
+    supportFriendFeatureMoreUse: "A larger AI conversation allowance",
+    supportFriendFeatureVoice: "A larger self-managed voice allowance",
+    supportFriendFeaturePriority: "Better verified models and fair priority",
+    supportFriendFeaturePrivateMemory: "Extended history and private memory",
+    supportComingSoon: "Coming soon",
+    supportComingSoonHint:
+      "We are not taking payments yet. Final prices and terms will be published once they are measured and reviewed.",
+    supportNeverTitle: "What is never for sale",
+    supportNeverMemory: "Meli's collective memory or public diary.",
+    supportNeverInfluence: "Influence over facts, moderation or personality: every account counts as a single source.",
+    supportNeverPrivacy: "Your privacy: viewing, exporting and deleting your data never depends on a plan.",
+    supportFaqTitle: "Frequently asked questions",
+    supportFaqFreeQ: "Will Meli stop being free?",
+    supportFaqInfluenceQ: "Does paying give me more influence over what she learns?",
+    supportFaqWhenQ: "When will payments open?",
+    supportFaqFree:
+      "You can keep using Meli for free. Support plans only add capacity or fund operations; they never lock the collective memory.",
+    supportFaqInfluence:
+      "No. Paying does not make a teaching weigh more, nor make Meli believe something without validation. The backend decides the same way for every account.",
+    supportFaqTransparency:
+      "Final prices will be set by measuring the real cost per user and published with legal review. This page is informational: there is no checkout yet.",
   },
 } as const;
 

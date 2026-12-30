@@ -5,9 +5,11 @@ Etiquetas: **[DECIDIDO]** = vigente en código o spec · **[RECOMENDADO]** = pro
 
 > **Nota v0.7 (30 dic 2026 — rig de producción + animación híbrida):** Pip V4
 > (`pip-baby-v4-rig.glb`) pasa de 35 mallas rígidas + 18 morphs faciales a un
-> **personaje de producción**: esqueleto de 23 huesos con pesos, **22 morphs**
-> (`joy`, `perk`, `droop`, `yawn` nuevos; `smile` también mueve el párpado
-> inferior; mirada ±18°/±13°) y **21 clips de actuación** autorales en el GLB.
+> **personaje de producción**: esqueleto de 33 huesos con pesos (incluye
+> `leg_L/R_1/2` + `foot_L/R` + `toe_L/R` en piernas y `hand_L/R` en brazos),
+> **22 morphs** (`joy`, `perk`, `droop`, `yawn` nuevos; `smile` también mueve
+> el párpado inferior; mirada ±18°/±13°) y **28 clips** en el GLB (21 de
+> actuación + 7 de locomoción bípeda).
 > El runtime de Three.js sigue siendo vanilla y determinista (la IA nunca elige
 > animación): reproduce el clip base con `AnimationMixer` y **superpone capas
 > procedurales** (mirada con sacudidas, look-at, boca de habla v2, reacciones,
@@ -27,8 +29,9 @@ Evento/interacción ──► Estado + Reacción ──► Director + IdleSchedu
   (`surprise`, `delight`). **[DECIDIDO]**
 - **Gesto:** dato declarativo `{ face: pesos de morph, body: { tilt, hop } }`.
   La parte facial se conserva; el cuerpo lo aportan los clips. **[DECIDIDO]**
-- **Rig:** 23 huesos (`root/hips/spine/chest/neck/head`, orejas ×2, antena/orbe
-  ×3, cola ×3, bufanda ×3, patas delanteras ×2 por lado) + 22 morphs.
+- **Rig:** 33 huesos (`root/hips/spine/chest/neck/head`, orejas ×2, antena/orbe
+  ×3, cola ×3, bufanda ×3, brazos ×3 por lado con hombro/codo/mano, piernas ×4
+  por lado con muslo/caña/pie/puntera) + 22 morphs.
 - **Quién decide:** la IA nunca elige gestos ni animaciones; `App.tsx` deriva
   el estado de `outcome/status` y `PetDirector` lo convierte en clip/acción.
 - **Personalidad y vitalidad:** bandas `low/medium/high` y `mood/energy` del
@@ -103,6 +106,8 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
 | 4 (v0.7) | Rig de producción: esqueleto 23 huesos + pesos + 22 morphs + 21 clips | ✅ |
 | 5 (v0.7) | Runtime híbrido: clips, idle scheduler, gaze/saccades, springs, vitalidad, lip-sync v2 | ✅ |
 | 6 | Voz S5/S6: RMS real del TTS en `speechMouthFrame` | 🔜 cuando exista sidecar |
+| 7 (v0.7) | Locomoción en pantalla: paseo local + excursión tras inactividad, capa DOM separada del rig | ✅ |
+| 8 (v0.7) | Locomoción erguida profesional: patas traseras, 7 clips de marcha/giro/levantarse, rumbo 360° y giro en el sitio | ✅ |
 
 ## 7. Rig facial de Pip V4
 
@@ -115,11 +120,14 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
 
 ## 8. Esqueleto, pesos y clips
 
-- **Esqueleto (23 huesos):** `root → hips → spine → chest → neck → head`;
+- **Esqueleto (33 huesos):** `root → hips → spine → chest → neck → head`;
   pivote de cuello/cabeza bajado al nacimiento del cuello (z 0.56, oculto por
   la bufanda) y borde inferior de la malla Head con mezcla suave `neck/head`;
   `ear_L_1/2`, `ear_R_1/2`; `antenna_1/2/3` (orbe en `antenna_3`);
-  `tail_1/2/3`; `scarf_1/2/3`; `arm_L_1/2`, `arm_R_1/2`.
+  `tail_1/2/3`; `scarf_1/2/3`; `arm_L_1/2` + `hand_L`, `arm_R_1/2` +
+  `hand_R` (hombro/codo/mano); `leg_L_1/2`, `leg_R_1/2` + `foot_L/R` +
+  `toe_L/R` (muslo/caña/pie/puntera, con cuartos traseros, planta y dedos de
+  `PipV4_Body` repesados desde `hips`).
 - **Autorado acotado:** `sanitize_pose` limita la cadena `spine→chest→neck→head`
   a pitch [-24°, +27,5°], roll ±24°, yaw ±37° acumulados, y atenúa yaw/roll en
   clips de idle/habla/escucha que gobierna el `HeadController` (sin doble
@@ -127,16 +135,30 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
   (≤25°/frame) en la cadena; `?debugRig=1` expone clip y yaw/pitch/roll en
   `data-rig-*` del montaje para QA.
 - **Pesos reproducibles:** piezas de cara/ojo/boca rígidas a `head`; torso por
-  gradiente de altura (`hips/spine/chest`); cadenas por distancia a segmentos
-  con anclaje de base (oreja→head, cola→hips, antena→head, bufanda→chest,
-  patas→chest); normalizado, máx. 4 influencias, `WEIGHTS OK` validado.
-- **21 clips (GLB animations):** `idle_breath`, `idle_bored`, `idle_look`,
-  `idle_shift`, `idle_yawn`, `idle_stretch`, `greet_wave`, `happy_bounce`,
-  `learn_eureka`, `curious_tilt`, `confused_hmm`, `think_paw`,
-  `speaking_base`, `listening_base`, `error_deflate`, `sleep_enter`,
-  `sleep_loop`, `wake_stretch`, `eat_chew`, `play_jump`, `affection_nuzzle`.
-  Los clips solo animan huesos (cara/lip-sync aparte). 30 fps, Bezier
-  auto-clamped, loops exactos.
+  gradiente de altura (`hips/spine/chest`); cuartos traseros y pies laterales
+  de Body con mezcla `hips/leg_*_1/leg_*_2` (muslo y caña/pie); cadenas por
+  distancia a segmentos con anclaje de base (oreja→head, cola→hips,
+  antena→head, bufanda→chest, patas→chest); normalizado, máx. 4 influencias,
+  `WEIGHTS OK` validado.
+- **21 clips de actuación (GLB animations):** `idle_breath`, `idle_bored`,
+  `idle_look`, `idle_shift`, `idle_yawn`, `idle_stretch`, `greet_wave`,
+  `happy_bounce`, `learn_eureka`, `curious_tilt`, `confused_hmm`,
+  `think_paw`, `speaking_base`, `listening_base`, `error_deflate`,
+  `sleep_enter`, `sleep_loop`, `wake_stretch`, `eat_chew`, `play_jump`,
+  `affection_nuzzle`.
+- **7 clips de locomoción bípeda:** `stand_idle` (3,2 s loop), `sit_to_stand`
+  (0,62 s), `stand_to_sit` (0,62 s), `walk_loop` (1,0 s loop), `trot_loop`
+  (0,60 s loop), `turn_left` y `turn_right` (0,8 s loops). Autorados con IK
+  analítico de pierna (`solve_leg`): la planta queda plana y a nivel del
+  suelo durante todo el apoyo (sin penetración: mínimo del mesh Body
+  0,005–0,008 sobre el suelo en Blender), la rodilla apunta adelante y el pie
+  libre se eleva en el vuelo con flexión de puntera; brazos largos en
+  oposición con hombro/codo/mano y ligero retardo, torso con contragiro y
+  balanceo, transiciones con anticipación/overshoot/asentamiento y giros de
+  pivote. Todos en 30 fps, Bezier auto-clamped, con el mismo key en
+  inicio/fin en los bucles; root en el sitio (el desplazamiento lo hace el
+  DOM y el rumbo el `gaitRoot`). `verify_glb.py` exige los 10 huesos nuevos
+  y los 7 clips de locomoción.
 
 ## 9. Runtime por capas (`PetCanvas3D.tsx` + módulos puros)
 
@@ -176,3 +198,60 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
 confused`, `unavailable → error`; fallo de red → `error`; cuidado
 `feed/pet/play → eat/affection/play`; inactividad → `sleep`; foco/mic →
 `listening`; envío/transcripción → `thinking`; respuesta → `speaking`.
+
+## 11. Locomoción en pantalla (capa separada del rig)
+
+Meli puede pasear por la pantalla sin tocar el esqueleto, los morphs ni los
+clips del GLB. La **posición en pantalla** la gobierna una capa DOM propia y
+la **animación interna** sigue siendo la de `PetCanvas3D`.
+
+- **Montaje:** `PetViewport` deja un hueco `.pet-home-anchor` con el mismo
+  tamaño responsive que `.pet-frame` y monta un portal a `<body>` con
+  `PetRoamLayer` (`fixed`, `pointer-events: none`, `z-index: 30`). Dentro del
+  actor viaja el mismo `.pet-frame` (póster + canvas + carga), de modo que el
+  canvas se monta una sola vez y no se redimensiona ni recarga al moverse.
+  En render estático sin `document` (tests SSR) se conserva el markup inline.
+- **Controlador puro (`pet3d/roaming.ts`):** fases `home → standup → move →
+  dwell → return → settle → home`, posiciones absolutas, límites de viewport
+  con margen de 12 px, obstáculos duros (controles interactivos, composer,
+  cuidados, panel de información; padding 16 px) y zonas blandas de lectura
+  (transcript y conversaciones): puede cruzar el chat y usarlo como destino
+  de paso, pero al llegar sobre una zona blanda da media vuelta sin
+  detenerse. En destino libre hace una pausa breve, gira a cámara y vuelve.
+  **Rumbo (`heading`) y velocidad**: la posición avanza siempre a lo largo
+  del rumbo actual; si el destino queda detrás se para y gira en el sitio
+  (`turning`/`turnDir`) antes de acelerar; nunca hay marcha atrás ni
+  desplazamiento lateral con animación de caminar. Al llegar a casa se
+  orienta de frente (`settle`) antes de sentarse.
+- **Paseo local y excursión:** con el usuario activo (o < 12 s de
+  inactividad) solo se mueve dentro de `.pet-scene`. Tras 12 s sin puntero,
+  teclado, rueda, input ni foco, puede salir a toda la ventana. Cualquier
+  actividad durante una excursión ordena el retorno inmediato. Con foco en
+  campo editable/`contenteditable` o `details[open]` se queda en casa; con
+  `action !== "idle"` también vuelve y espera. `prefers-reduced-motion` la
+  deja quieta en casa.
+- **Animación de locomoción (`pet3d/locomotion.ts` + `PetCanvas3D`):**
+  `LocomotionDirector` recibe `active/standingUp/heading/speed/turning/
+  turnDir` y elige clip del GLB (`sit_to_stand`, `stand_idle`, `walk_loop`,
+  `trot_loop`, `turn_left/right`, `stand_to_sit`) con crossfades;
+  `timeScale` de paso/trote se sincroniza con la zancada real del clip
+  (factores 0,255 w/s y 0,52 w/s) y al cambiar paso↔trote se conserva la
+  fase normalizada (`phaseMatchedTime`) para que las piernas no salten.
+  `PetCanvas3D` aplica el rumbo 360° en `gaitRoot` y reproduce el clip con
+  `AnimationMixer`; los muelles de cola/orejas/bufanda/antena se alimentan
+  ahora del movimiento real de la raíz de los clips. Cara, mirada, boca y
+  reacciones siguen por capas independientes. Con `prefers-reduced-motion` no
+  hay desplazamiento ni clip de locomoción.
+- **Rendimiento y accesibilidad:** `transform` por ref sin re-renders de
+  React; rAF solo mientras camina/gira/arranca (latido de 4 Hz para
+  descansos); pausa con pestaña oculta y se recoloca/retorna al cambiar
+  viewport, orientación o breakpoint; la capa es `aria-hidden` y no
+  intercepta clics, foco ni scroll.
+- **Pruebas:** `pet3d/roaming.test.ts` (22 tests) cubre permanencia en casa,
+  umbral de 12 s, paseo local, cruce sobre el chat, zonas blandas, retorno
+  por actividad/escritura/acción, `reduced-motion`, pestaña oculta,
+  energía/mood, resize, `dt` extremo, determinismo, giro en el sitio sin
+  marcha atrás y orientación al llegar a casa. `pet3d/locomotion.test.ts` (8
+  tests) cubre sentarse/levantarse, elección de paso/trote/giro/pausa,
+  escalas de tiempo, sincronía de fase paso↔trote, `reduced-motion` y `dt`
+  extremo.

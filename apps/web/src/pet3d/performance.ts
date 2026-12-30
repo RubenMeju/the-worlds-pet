@@ -2,7 +2,7 @@ import type { PetAction } from "./PetViewport.js";
 import type { PersonalityBands } from "./expressions.js";
 
 /**
- * Contrato de clips de Pip V4 (GLB con esqueleto + 21 acciones).
+ * Contrato de clips de Pip V4 (GLB con esqueleto + 21 acciones + 7 de locomoción).
  * La cara y el lip-sync no van en los clips: los superpone el runtime.
  * Datos puros y deterministas (sin Three.js ni DOM) para poder testearlos.
  */
@@ -28,7 +28,23 @@ export type ClipName =
   | "wake_stretch"
   | "eat_chew"
   | "play_jump"
-  | "affection_nuzzle";
+  | "affection_nuzzle"
+  | "stand_idle"
+  | "sit_to_stand"
+  | "stand_to_sit"
+  | "walk_loop"
+  | "trot_loop"
+  | "turn_left"
+  | "turn_right";
+
+export type LocomotionClipName =
+  | "stand_idle"
+  | "sit_to_stand"
+  | "stand_to_sit"
+  | "walk_loop"
+  | "trot_loop"
+  | "turn_left"
+  | "turn_right";
 
 export type OneShotIdleClip =
   | "idle_look"
@@ -66,6 +82,13 @@ export const CLIPS: Readonly<Record<ClipName, ClipInfo>> = {
   eat_chew: { durationMs: 1600, loop: true },
   play_jump: { durationMs: 2200, loop: true },
   affection_nuzzle: { durationMs: 2800, loop: true },
+  stand_idle: { durationMs: 3200, loop: true },
+  sit_to_stand: { durationMs: 620, loop: false },
+  stand_to_sit: { durationMs: 620, loop: false },
+  walk_loop: { durationMs: 1000, loop: true },
+  trot_loop: { durationMs: 600, loop: true },
+  turn_left: { durationMs: 800, loop: true },
+  turn_right: { durationMs: 800, loop: true },
 };
 
 export interface ClipPlan {

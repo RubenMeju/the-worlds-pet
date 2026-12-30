@@ -1,5 +1,9 @@
 # LA MASCOTA DEL MUNDO 🐾
 
+<p align="center">
+  <img src="./docs/visual/readme-cover.png" alt="LA MASCOTA DEL MUNDO アプリのスクリーンショット：3D ペットの Meli とチャットボックス" width="100%">
+</p>
+
 > **«一つの世界。一匹のペット。集団学習の一生。」**
 
 **読む:**

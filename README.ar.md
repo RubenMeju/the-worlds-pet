@@ -1,5 +1,9 @@
 # LA MASCOTA DEL MUNDO 🐾
 
+<p align="center">
+  <img src="./docs/visual/readme-cover.png" alt="لقطة شاشة تطبيق LA MASCOTA DEL MUNDO: حيوان Meli الأليف ثلاثي الأبعاد ومربع المحادثة" width="100%">
+</p>
+
 > **«عالم واحد. حيوان أليف واحد. حياة كاملة من التعلّم الجماعي.»**
 
 **اقرأ بلغات أخرى:**

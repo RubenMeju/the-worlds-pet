@@ -188,6 +188,7 @@ import {
 } from "./api/client.js";
 import { App, routeFromPath } from "./App.js";
 import { AccountPage } from "./auth/AccountPage.js";
+import { SupportPage } from "./billing/SupportPage.js";
 import { DeleteAccountForm } from "./auth/DeleteAccountForm.js";
 import {
   LoginForm,
@@ -733,5 +734,40 @@ describe("página de cuenta (/account)", () => {
     );
     expect(html).toContain(locales.es.accountCheckingSession);
     expect(html).not.toContain(locales.es.accountLoginRequired);
+  });
+});
+
+describe("apoyo / monetización F0 (/support)", () => {
+  it("resuelve /support como ruta propia", () => {
+    expect(routeFromPath("/support")).toBe("support");
+  });
+
+  it("explica qué es Meli y muestra los tres niveles sin checkout real", () => {
+    const html = renderToStaticMarkup(
+      <SupportPage
+        strings={locales.es}
+        isAuthenticated={false}
+        onNavigate={() => {}}
+      />,
+    );
+    expect(html).toContain(locales.es.supportTitle);
+    expect(html).toContain(locales.es.supportWhatIsTitle);
+    expect(html).toContain(locales.es.supportWhatIsMeli);
+    expect(html).toContain(locales.es.supportWhatIsLearn);
+    expect(html).toContain(locales.es.supportAvatarAlt);
+    expect(html).toContain(locales.es.supportFreeTitle);
+    expect(html).toContain(locales.es.supportPatronTitle);
+    expect(html).toContain(locales.es.supportFriendTitle);
+    expect(html).toContain(locales.es.supportFreeMemory);
+    expect(html).toContain(locales.es.supportComingSoonHint);
+    expect(html).toContain(locales.es.supportFaqFreeQ);
+    expect(html).toContain(locales.es.supportFaqInfluenceQ);
+    expect(html).toContain(locales.es.supportFaqWhenQ);
+    // Sin checkout real: Mecenas y Amigo son badges «Próximamente», no
+    // botones de compra; no hay pasarela ni formulario de pago en el HTML.
+    expect(html).toContain("support-soon-badge");
+    expect(html).not.toContain("disabled");
+    expect(html).not.toContain("stripe");
+    expect(html).not.toContain("<form");
   });
 });

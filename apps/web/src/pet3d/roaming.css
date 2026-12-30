@@ -1,0 +1,60 @@
+/* Locomoción de Meli: el actor vive en un portal fixed y solo se traslada su
+   wrapper; el canvas/rig interior no cambia de tamaño ni se remonta. */
+
+.pet-roam-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.pet-roam-actor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-9999px, -9999px, 0);
+  will-change: transform;
+}
+
+.pet-roam-actor.is-ready {
+  opacity: 1;
+}
+
+.pet-roam-actor > .pet-frame {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  z-index: 1;
+}
+
+.pet-roam-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 1%;
+  z-index: 0;
+  width: 54%;
+  height: 12%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgb(4 6 28 / 0.58),
+    rgb(4 6 28 / 0.22) 52%,
+    transparent 74%
+  );
+  filter: blur(4px);
+  opacity: 0;
+  transform: translateX(-50%);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* La plataforma de luz de casa se atenúa cuando Meli sale de paseo. */
+.pet-scene::after {
+  transition: opacity 0.45s ease;
+}
+.pet-scene.pet-is-away::after {
+  opacity: 0.22;
+}

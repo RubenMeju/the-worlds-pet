@@ -1,6 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { PetCanvas3D } from "./PetCanvas3D.js";
+import { PetRoamLayer } from "./PetRoamLayer.js";
 import { PIP_V4, type PersonalityBands } from "./expressions.js";
+import { ZERO_LOCOMOTION, type LocomotionSignal } from "./locomotion.js";
 
 export type PetAction =
   | "idle"
@@ -60,9 +62,50 @@ export function PetViewport({
 }: PetViewportProps) {
   const [modelState, setModelState] = useState<ModelState>("loading");
   const showError = modelState === "error";
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const locomotionRef = useRef<LocomotionSignal>({ ...ZERO_LOCOMOTION });
 
   const handleReady = useCallback(() => setModelState("ready"), []);
   const handleError = useCallback(() => setModelState("error"), []);
+  const canUsePortal = typeof document !== "undefined";
+
+  // Capas apiladas en la misma caja: póster único, canvas 3D y brillo de
+  // carga. En navegador se monta dentro de la capa de paseo (portal a body);
+  // en render estático sin DOM se conserva el markup inline de siempre.
+  const frame = (
+    <div className="pet-frame">
+      <div
+        className={modelState === "ready" ? "pet-body is-leaving" : "pet-body"}
+        aria-hidden="true"
+      >
+        <span className="pet-eye" />
+        <span className="pet-eye" />
+        <span className="pet-cheek pet-cheek-left" />
+        <span className="pet-cheek pet-cheek-right" />
+        <span className="pet-mouth" />
+      </div>
+      {modelState !== "error" && (
+        <div className={modelState === "ready" ? "pet-canvas-wrap is-ready" : "pet-canvas-wrap"}>
+          <PetCanvas3D
+            creature={PIP_V4}
+            action={action}
+            personality={personality}
+            moodKey={moodKey}
+            energy={energy}
+            speechText={speechText}
+            locomotionRef={locomotionRef}
+            onReady={handleReady}
+            onError={handleError}
+          />
+        </div>
+      )}
+      {modelState === "loading" && (
+        <div className="pet-loading" aria-hidden="true">
+          <span className="pet-loading-glow" />
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <section className="pet-stage" aria-label={name} data-action={action}>
@@ -90,40 +133,29 @@ export function PetViewport({
           <span className="fx-rain" />
         </div>
 
-        {/* Capas apiladas en la misma caja: póster único, canvas 3D y brillo
-            de carga. El póster se desvanece cuando el canvas ya pintó su
-            primer frame (onReady), evitando duplicados y saltos de tamaño. */}
-        <div className="pet-frame">
-          <div
-            className={modelState === "ready" ? "pet-body is-leaving" : "pet-body"}
-            aria-hidden="true"
-          >
-            <span className="pet-eye" />
-            <span className="pet-eye" />
-            <span className="pet-cheek pet-cheek-left" />
-            <span className="pet-cheek pet-cheek-right" />
-            <span className="pet-mouth" />
-          </div>
-          {modelState !== "error" && (
-            <div className={modelState === "ready" ? "pet-canvas-wrap is-ready" : "pet-canvas-wrap"}>
-              <PetCanvas3D
-                creature={PIP_V4}
-                action={action}
-                personality={personality}
-                moodKey={moodKey}
-                energy={energy}
-                speechText={speechText}
-                onReady={handleReady}
-                onError={handleError}
-              />
-            </div>
-          )}
-          {modelState === "loading" && (
-            <div className="pet-loading" aria-hidden="true">
-              <span className="pet-loading-glow" />
-            </div>
-          )}
-        </div>
+        {canUsePortal ? (
+          <>
+            {/* Hueco que reserva el sitio de casa con el mismo tamaño responsive
+                que .pet-frame; el actor del portal se coloca encima. */}
+            <div
+              className="pet-frame pet-home-anchor"
+              ref={anchorRef}
+              aria-hidden="true"
+            />
+            <PetRoamLayer
+              anchorRef={anchorRef}
+              action={action}
+              energy={energy}
+              personality={personality}
+              moodKey={moodKey}
+              locomotionRef={locomotionRef}
+            >
+              {frame}
+            </PetRoamLayer>
+          </>
+        ) : (
+          frame
+        )}
 
         <div className="pet-notes">
           {modelState === "loading" && (

@@ -32,6 +32,12 @@ import { GazeSystem, type GazeMode } from "./gaze.js";
 import { BasePoseLayer } from "./poseBase.js";
 import { HeadController, headBoneDeltas } from "./head.js";
 import { SpringTriple } from "./springs.js";
+import {
+  LocomotionDirector,
+  isGaitClip,
+  phaseMatchedTime,
+  type LocomotionRef,
+} from "./locomotion.js";
 import type { PostFxPipeline } from "./postfx.js";
 import type { PetAction } from "./PetViewport.js";
 
@@ -44,6 +50,8 @@ interface PetCanvas3DProps {
   energy?: number;
   /** Texto que Meli está pronunciando (lip-sync v2 en modo texto). */
   speechText?: string | null;
+  /** Velocidad de traslación en pantalla (la escribe PetRoamLayer). */
+  locomotionRef?: LocomotionRef;
   onReady?: () => void;
   onError?: () => void;
 }
@@ -128,6 +136,7 @@ export function PetCanvas3D({
   moodKey,
   energy,
   speechText,
+  locomotionRef,
   onReady,
   onError,
 }: PetCanvas3DProps) {
@@ -169,6 +178,7 @@ export function PetCanvas3D({
     let resizeObserver: ResizeObserver | undefined;
     let renderer: THREE.WebGLRenderer | undefined;
     let pivot: THREE.Group | undefined;
+    let gaitRoot: THREE.Group | undefined;
     let mixer: THREE.AnimationMixer | undefined;
     let postFx: PostFxPipeline | undefined;
     const disposables: Array<{ dispose: () => void }> = [];
@@ -192,6 +202,7 @@ export function PetCanvas3D({
     const headController = new HeadController();
     const basePose = new BasePoseLayer();
     const idleScheduler = new IdleScheduler();
+    const locomotionDirector = new LocomotionDirector();
 
     let actionSince = performance.now();
     let lastAction: PetAction | null = null;
@@ -344,6 +355,7 @@ export function PetCanvas3D({
       let sleepEnterAt = 0;
       let wakeActive = false;
       let wakeUntil = 0;
+      let locoOverrideActive = false;
       const fadeOuts: Array<{ action: THREE.AnimationAction; stopMixerAt: number }> = [];
 
       // Muelles de física secundaria (por hueso y eje).
@@ -456,8 +468,13 @@ export function PetCanvas3D({
         };
       }
 
+      // Raíz de orientación: el heading de locomoción gira al personaje
+      // completo (360°) sin tocar el rig. El pivote conserva la escala.
+      gaitRoot = new THREE.Group();
+      gaitRoot.rotation.order = "YXZ";
+      gaitRoot.add(inner);
       pivot = new THREE.Group();
-      pivot.add(inner);
+      pivot.add(gaitRoot);
       const scale = TARGET_HEIGHT / Math.max(size.y, 0.001);
       pivot.scale.setScalar(scale);
       scene.add(pivot);
@@ -581,6 +598,22 @@ export function PetCanvas3D({
         // pestañas ocultas para decidir el fin de one-shots y fades internos.
         const mt = mixer?.time ?? 0;
 
+        // Locomoción: el wrapper DOM traslada el canvas; el director de
+        // locomoción elige clips (levantarse/paso/trote/giro/sentarse) y el
+        // heading orienta el modelo completo 360°.
+        const loco = locomotionDirector.update(
+          reducedMotion ? null : locomotionRef?.current,
+          reducedMotion,
+          dt,
+        );
+        const locoClip = loco.overrideBase ? loco.clip : null;
+        const locoOverride = locoClip !== null;
+        if (gaitRoot) {
+          gaitRoot.position.set(0, 0, 0);
+          gaitRoot.rotation.set(0, reducedMotion ? 0 : loco.yaw, 0);
+          gaitRoot.scale.set(1, 1, 1);
+        }
+
         // Transición de estado (clip base + reacción + despertar) -----------
         if (currentAction !== lastAction) {
           const from = lastAction;
@@ -590,7 +623,9 @@ export function PetCanvas3D({
           reaction = reactionId ? REACTIONS[reactionId] : undefined;
           reactionStart = now;
           if (from !== null) idleOneShot = null;
-          if (from === "sleep" && currentAction !== "sleep") {
+          if (locoOverride) {
+            wakeActive = false;
+          } else if (from === "sleep" && currentAction !== "sleep") {
             if (
               reducedMotion ||
               currentAction === "thinking" ||
@@ -624,45 +659,86 @@ export function PetCanvas3D({
         }
 
         if (hasClips) {
-          if (wakeActive && mt >= wakeUntil) {
-            wakeActive = false;
-            playBase(currentAction, now, 0.4);
-          }
-          if (
-            currentAction === "sleep" &&
-            sleepState === "enter" &&
-            mt - sleepEnterAt >= CLIPS.sleep_enter.durationMs / 1000 - 0.05
-          ) {
-            sleepState = "loop";
-            playClip("sleep_loop", now, 0.25);
-          }
-          if (currentAction === "idle" && !wakeActive) {
-            const base = idleBaseClip(energyNow, mood);
-            idleBase = base;
-            if (idleOneShot) {
-              if (mt >= idleOneShot.endsAtMixer) {
-                idleOneShot = null;
-                playClip(base, now, 0.5);
-              } else if (currentClip !== idleOneShot.clip) {
-                playClip(idleOneShot.clip, now, 0.3, { restart: true });
-              }
-            } else {
-              const picked = idleScheduler.next(now, {
-                energy: energyNow,
-                moodKey: mood,
-                personality: personalityNow,
+          if (locoOverride) {
+            locoOverrideActive = true;
+            idleOneShot = null;
+            if (locoClip && currentClip !== locoClip) {
+              const previousClip = currentClip;
+              const previousAction = currentActionObj;
+              playClip(locoClip, now, 0.2, {
+                hold: false,
+                timeScale: loco.timeScale,
+                restart: true,
               });
-              if (picked) {
-                playClip(picked, now, 0.35, { restart: true });
-                idleOneShot = {
-                  clip: picked,
-                  endsAtMixer: mt + CLIPS[picked].durationMs / 1000,
-                };
-              } else if (
-                (currentClip === "idle_breath" || currentClip === "idle_bored") &&
-                currentClip !== base
+              // Paso ↔ trote: conservar la fase de zancada para que las
+              // piernas no salten de posición durante el crossfade.
+              if (
+                previousAction &&
+                isGaitClip(previousClip) &&
+                isGaitClip(locoClip)
               ) {
-                playClip(base, now, 0.6);
+                const next = clipActions.get(locoClip);
+                if (next) {
+                  next.time = phaseMatchedTime(
+                    previousClip,
+                    previousAction.time,
+                    locoClip,
+                  );
+                }
+              }
+            }
+            if (currentActionObj) {
+              currentActionObj.setEffectiveTimeScale(
+                reducedMotion ? 0 : loco.timeScale,
+              );
+            }
+          } else {
+            if (locoOverrideActive) {
+              locoOverrideActive = false;
+              idleOneShot = null;
+              wakeActive = false;
+              playBase(currentAction, now, 0.28);
+            }
+            if (wakeActive && mt >= wakeUntil) {
+              wakeActive = false;
+              playBase(currentAction, now, 0.4);
+            }
+            if (
+              currentAction === "sleep" &&
+              sleepState === "enter" &&
+              mt - sleepEnterAt >= CLIPS.sleep_enter.durationMs / 1000 - 0.05
+            ) {
+              sleepState = "loop";
+              playClip("sleep_loop", now, 0.25);
+            }
+            if (currentAction === "idle" && !wakeActive) {
+              const base = idleBaseClip(energyNow, mood);
+              idleBase = base;
+              if (idleOneShot) {
+                if (mt >= idleOneShot.endsAtMixer) {
+                  idleOneShot = null;
+                  playClip(base, now, 0.5);
+                } else if (currentClip !== idleOneShot.clip) {
+                  playClip(idleOneShot.clip, now, 0.3, { restart: true });
+                }
+              } else {
+                const picked = idleScheduler.next(now, {
+                  energy: energyNow,
+                  moodKey: mood,
+                  personality: personalityNow,
+                });
+                if (picked) {
+                  playClip(picked, now, 0.35, { restart: true });
+                  idleOneShot = {
+                    clip: picked,
+                    endsAtMixer: mt + CLIPS[picked].durationMs / 1000,
+                  };
+                } else if (
+                  (currentClip === "idle_breath" || currentClip === "idle_bored") &&
+                  currentClip !== base
+                ) {
+                  playClip(base, now, 0.6);
+                }
               }
             }
           }
@@ -895,6 +971,7 @@ export function PetCanvas3D({
           applyBoneAdd("chest", headDeltas.chest.rx, headDeltas.chest.ry, headDeltas.chest.rz);
           applyBoneAdd("neck", headDeltas.neck.rx, headDeltas.neck.ry, headDeltas.neck.rz);
           applyBoneAdd("head", headDeltas.head.rx, headDeltas.head.ry, headDeltas.head.rz);
+
           // Física secundaria: aceleración de la raíz -> muelles con retardo
           if (hasClips && rootBone) {
             const p = rootBone.position;
@@ -980,6 +1057,10 @@ export function PetCanvas3D({
           mount.dataset.rigYaw = headAngles.yaw.toFixed(1);
           mount.dataset.rigPitch = headAngles.pitch.toFixed(1);
           mount.dataset.rigRoll = headAngles.roll.toFixed(1);
+          mount.dataset.rigLocoPhase = loco.phase;
+          mount.dataset.rigLocoClip = loco.clip ?? "";
+          mount.dataset.rigHeading = loco.yaw.toFixed(2);
+          mount.dataset.rigLocoSpeed = (locomotionRef?.current.speed ?? 0).toFixed(0);
         }
 
         if (postFx) postFx.render();

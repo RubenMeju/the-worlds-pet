@@ -1,5 +1,9 @@
 # LA MASCOTA DEL MUNDO 🐾
 
+<p align="center">
+  <img src="./docs/visual/readme-cover.png" alt="Screenshot der App LA MASCOTA DEL MUNDO: Meli, das 3D-Haustier, mit ihrem Chatfenster" width="100%">
+</p>
+
 > **„Eine Welt. Ein Haustier. Ein ganzes Leben gemeinsamen Lernens.“**
 
 **Lesen auf:**

@@ -1,5 +1,9 @@
 # LA MASCOTA DEL MUNDO 🐾
 
+<p align="center">
+  <img src="./docs/visual/readme-cover.png" alt="LA MASCOTA DEL MUNDO ऐप का स्क्रीनशॉट: 3D मैस्कॉट Meli और उसका चैट बॉक्स" width="100%">
+</p>
+
 > **«एक दुनिया। एक मैस्कॉट। सामूहिक सीखने का पूरा जीवन।»**
 
 **पढ़ें:**

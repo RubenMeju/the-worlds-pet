@@ -1,5 +1,9 @@
 # LA MASCOTA DEL MUNDO 🐾
 
+<p align="center">
+  <img src="./docs/visual/readme-cover.png" alt="Captura de ecrã da aplicação LA MASCOTA DEL MUNDO: Meli, a mascote 3D, e a sua caixa de conversa" width="100%">
+</p>
+
 > **«Um mundo. Uma mascote. Toda uma vida de aprendizagem coletiva.»**
 
 **Ler em:**

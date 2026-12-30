@@ -1,5 +1,9 @@
 # LA MASCOTA DEL MUNDO 🐾
 
+<p align="center">
+  <img src="./docs/visual/readme-cover.png" alt="Скриншот приложения LA MASCOTA DEL MUNDO: 3D-питомец Meli и окно чата" width="100%">
+</p>
+
 > **«Один мир. Один питомец. Целая жизнь коллективного обучения.»**
 
 **Читать на:**

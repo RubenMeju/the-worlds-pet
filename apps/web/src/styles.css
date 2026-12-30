@@ -1458,6 +1458,130 @@ body:has(.app-home) {
 }
 
 /* ============================================================
+   APOYO / MONETIZACIÓN F0 (/support): vista informativa sin cobro
+   ============================================================ */
+.support-page {
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+  max-width: 68rem;
+  margin-inline: auto;
+  animation: rise-in 0.7s var(--ease-out) both;
+}
+/* Paneles de /support casi opacos: el fondo (Tierra) no debe competir con
+   el texto. El cristal general translúcido dejaba zonas claras bajo varias
+   frases y el contraste caía por debajo de lo legible. */
+.support-hero,
+.support-free-memory,
+.support-coming-soon,
+.support-card,
+.support-never,
+.support-faq {
+  background: linear-gradient(165deg, rgb(11 15 46 / 0.96), rgb(5 7 26 / 0.94));
+  border-color: rgb(255 255 255 / 0.18);
+  animation: none;
+}
+.support-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1.25rem;
+}
+.support-hero-copy { display: grid; gap: 0.65rem; }
+.support-hero-copy h3 { margin: 0; }
+.support-intro {
+  max-width: 46rem;
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.02rem;
+  line-height: 1.5;
+}
+.support-what-list {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  color: var(--ink-dim);
+  display: grid;
+  gap: 0.4rem;
+  line-height: 1.45;
+}
+.support-what-list li::marker { color: var(--gold); }
+.support-hero-avatar {
+  width: min(13rem, 42vw);
+  height: auto;
+  border-radius: 1.5rem;
+  box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 0.45);
+}
+.support-free-memory { margin: 0; font-weight: 700; color: var(--ink); }
+.support-coming-soon {
+  margin: 0;
+  color: var(--peach);
+  border-inline-start: 4px solid var(--gold);
+  font-weight: 600;
+}
+.support-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.support-card { display: grid; gap: 0.65rem; align-content: start; }
+.support-card h3, .support-never h3, .support-faq h3 { margin: 0; }
+.support-badge {
+  margin: 0;
+  justify-self: start;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  color: var(--ice);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.support-soon-badge {
+  margin: 0;
+  justify-self: start;
+  padding: 0.35rem 0.85rem;
+  border: 1px dashed rgb(255 214 107 / 0.55);
+  border-radius: 999px;
+  color: var(--peach);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.support-card ul, .support-never ul {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  color: var(--ink-dim);
+  display: grid;
+  gap: 0.35rem;
+  line-height: 1.45;
+}
+.support-card button {
+  justify-self: start;
+  min-height: 2.6rem;
+  padding: 0.5rem 1.15rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.12);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.18s var(--ease-out), background 0.18s ease;
+}
+.support-card button:hover { background: rgb(255 255 255 / 0.22); transform: translateY(-1px); }
+.support-never ul { list-style: none; padding: 0; gap: 0.55rem; }
+.support-never li { font-weight: 600; padding-inline-start: 1.6rem; position: relative; }
+.support-never li::before {
+  content: "✓";
+  position: absolute;
+  inset-inline-start: 0;
+  color: var(--gold);
+  font-weight: 800;
+}
+.support-faq details { padding-top: 0.5rem; }
+.support-faq summary { cursor: pointer; font-weight: 700; }
+.support-faq p { color: var(--ink-dim); line-height: 1.5; }
+
+/* ============================================================
    RESPONSIVE
    ============================================================ */
 /* Tabletas y móviles: una sola columna (mascota arriba + chat debajo). */
@@ -1504,7 +1628,11 @@ body:has(.app-home) {
   .account-bar > span { max-width: 100%; }
   .account-lang-label { display: none; }
   .account-bar button { padding: 0.3rem 0.7rem; font-size: 0.82rem; }
-  .account-bar select { padding: 0.25rem 0.55rem; font-size: 0.82rem; }
+  .account-bar .support-nav-button { padding: 0.3rem 0.6rem; }
+  .account-bar select { padding: 0.25rem 0.55rem; font-size: 0.82rem; max-width: 7.5rem; }
+  .support-hero { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .support-hero-avatar { width: min(9rem, 55vw); }
+  .support-intro { font-size: 0.98rem; }
   .info-menu > summary { width: 2.75rem; height: 2.75rem; }
   .info-panel { width: min(22rem, calc(100vw - 1.4rem)); max-height: 72dvh; }
   .home-layout { gap: 0.4rem; }

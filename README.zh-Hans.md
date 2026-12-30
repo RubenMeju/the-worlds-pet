@@ -1,5 +1,9 @@
 # LA MASCOTA DEL MUNDO 🐾
 
+<p align="center">
+  <img src="./docs/visual/readme-cover.png" alt="LA MASCOTA DEL MUNDO 应用截图：3D 宠物 Meli 和对话窗口" width="100%">
+</p>
+
 > **「一个世界。一只宠物。一生的集体学习。」**
 
 **阅读语言：**

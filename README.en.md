@@ -1,5 +1,9 @@
 # THE WORLD'S PET 🐾
 
+<p align="center">
+  <img src="./docs/visual/readme-cover.png" alt="Screenshot of the THE WORLD'S PET app: Meli, the 3D pet, with its chat box" width="100%">
+</p>
+
 > **«One world. One pet. A lifetime of collective learning.»**
 
 **Read in:**
