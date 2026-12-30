@@ -23,11 +23,10 @@ from dataclasses import dataclass
 
 from django.db import transaction
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 
-from . import learning, retrieval, services
+from . import conversation_flow, curiosity, learning, retrieval, services
 from .ai import AIProviderError
-from .models import Conversation, Message, MessageOperation
+from .models import Conversation, Message, MessageOperation, UserMemory
 
 
 class PetNotSeededError(Exception):
@@ -52,6 +51,17 @@ class SendOutcome:
     user_message: Message | None
     assistant_message: Message
     replayed: bool = False
+    intent: str = "question"
+
+
+def _intent_for_replay(operation) -> str:
+    if operation.kind == MessageOperation.Kind.TEACH:
+        return "teach"
+    assistant = operation.assistant_message
+    outcome = assistant.outcome if assistant is not None else None
+    if outcome in ("greeting", "emotion", "social"):
+        return outcome
+    return "question"
 
 
 def owned_conversation(user, pk):
@@ -150,24 +160,40 @@ def _persist_pair(
     outcome,
     concept_term=None,
     learned_from_language=None,
+    pending_resolution=None,
+    pending_plan=None,
 ):
-    """Persiste usuario+assistant y completa la operación en una transacción."""
+    """Persiste usuario+assistant y completa la operación en una transacción.
+
+    S3: la curiosidad nace y muere aquí, dentro de la misma transacción
+    (`pending_resolution` resuelve/caduca la pendiente previa; `pending_plan`
+    crea como máximo una nueva y aporta su `follow_up_question`).
+    """
     with transaction.atomic():
-        conversation = Conversation.objects.select_for_update().get(
-            pk=operation.conversation_id
-        )
+        conversation = Conversation.objects.select_for_update().get(pk=operation.conversation_id)
         if conversation.archived_at is not None:
             raise ArchivedConversationError
+        locked = MessageOperation.objects.select_for_update().get(pk=operation.pk)
+        # `operation` en memoria puede no tener el contribution_id que guardó
+        # `_record_memory_result`; el registro bloqueado es la verdad.
+        contribution_id = locked.contribution_id
         user_message = None
         if user_content is not None:
             user_message = Message.objects.create(
                 conversation=conversation,
                 role=Message.Role.USER,
-                kind=operation.kind,
+                kind=locked.kind,
                 content=user_content,
                 language=user_language,
-                origin_contribution_id=operation.contribution_id,
+                origin_contribution_id=contribution_id,
             )
+        follow_up_question = curiosity.persist_pending_state(
+            conversation,
+            user_message,
+            pending_resolution,
+            pending_plan,
+            owner_id=locked.user_id,
+        )
         assistant_message = Message.objects.create(
             conversation=conversation,
             role=Message.Role.ASSISTANT,
@@ -177,13 +203,22 @@ def _persist_pair(
             outcome=outcome,
             concept_term=concept_term,
             learned_from_language=learned_from_language,
+            follow_up_question=follow_up_question,
         )
         if not conversation.content_language:
             conversation.content_language = user_language
         if not conversation.title and user_content:
             conversation.title = derive_title(user_content)
         conversation.save(update_fields=["title", "content_language", "updated_at"])
-        locked = MessageOperation.objects.select_for_update().get(pk=operation.pk)
+        # S2a: enlaza los hechos privados destilados de esta enseñanza con el
+        # mensaje del usuario. Al borrar la conversación, el mensaje se borra
+        # en cascada y con él el recuerdo privado derivado.
+        if user_message is not None and contribution_id is not None:
+            UserMemory.objects.filter(
+                owner_id=locked.user_id,
+                source_contribution_id=contribution_id,
+                source_message__isnull=True,
+            ).update(source_message=user_message)
         locked.user_message = user_message
         locked.assistant_message = assistant_message
         locked.status = MessageOperation.Status.COMPLETED
@@ -207,13 +242,36 @@ def _unavailable_text(language):
 
 
 def send_message(
-    user, conversation, *, kind, content, language, idempotency_key, provider=None
+    user, conversation, *, kind=None, content, language, idempotency_key, provider=None
 ):
+    """Envía un mensaje en la conversación (S2b: composer único; S3 curiosidad).
+
+    `kind` es opcional y se conserva por compatibilidad transitoria con
+    clientes viejos. Sin `kind`, el backend clasifica la intención de forma
+    determinista (`conversation_flow.detect_intent`): saludo/emoción/estado se
+    responden sin IA; pregunta va a recuperación (0/1 llamada); el resto va
+    al pipeline de enseñanza (1 extracción, ámbito privado/global backend).
+    Antes de todo, si hay una pregunta pendiente de Meli, el mensaje se
+    procesa primero contra ese hueco.
+    """
     if services.get_pet() is None:
         raise PetNotSeededError
 
+    auto = kind is None
+    intent = conversation_flow.detect_intent(content) if auto else None
+    operation_kind = kind or (
+        MessageOperation.Kind.TEACH
+        if intent is conversation_flow.Intent.TEACH
+        else MessageOperation.Kind.ASK
+    )
+    response_intent = (
+        "teach"
+        if operation_kind == MessageOperation.Kind.TEACH
+        else (intent.value if auto and intent else "question")
+    )
+
     operation, mode = _begin_or_replay(
-        user, conversation, kind, content, language, idempotency_key
+        user, conversation, operation_kind, content, language, idempotency_key
     )
     if mode == "replay":
         return SendOutcome(
@@ -221,24 +279,27 @@ def send_message(
             user_message=operation.user_message,
             assistant_message=operation.assistant_message,
             replayed=True,
+            intent=_intent_for_replay(operation),
         )
 
-    if kind == MessageOperation.Kind.ASK:
-        if mode == "resume_memory":  # ask no registra memoria: equivale a failed
-            operation.status = MessageOperation.Status.PROCESSING
-        answer = retrieval.answer_question(
-            content, language=language, provider=provider
-        )
+    pending_resolution = None
+    pending_plan = None
+    pending_unknown = None
+    active_pending = curiosity.get_active_pending(conversation) if auto and mode == "new" else None
+
+    def _persist_pending_outcome(outcome, *, plan=None):
         try:
             user_message, assistant_message = _persist_pair(
                 operation,
-                user_content=content,
+                user_content=None if outcome.outcome == "rejected" else content,
                 user_language=language,
-                assistant_content=answer.pet_text,
-                assistant_language=answer.language,
-                outcome=answer.status.value,
-                concept_term=answer.concept_term,
-                learned_from_language=answer.learned_from_language,
+                assistant_content=outcome.pet_text,
+                assistant_language=outcome.language,
+                outcome=outcome.outcome,
+                concept_term=outcome.concept_term,
+                learned_from_language=outcome.learned_from_language,
+                pending_resolution=pending_resolution,
+                pending_plan=plan,
             )
         except ArchivedConversationError:
             _mark_failed(operation)
@@ -246,9 +307,142 @@ def send_message(
         except Exception:
             _mark_failed(operation)
             raise
-        return SendOutcome(conversation, user_message, assistant_message)
+        return SendOutcome(
+            conversation,
+            user_message,
+            assistant_message,
+            intent=outcome.intent,
+        )
 
-    # --- Enseñar -------------------------------------------------------------
+    if active_pending is not None:
+        if curiosity.is_dismissal(content):
+            outcome = curiosity.dismissal_outcome(language)
+            pending_resolution = {"id": active_pending.pk, "status": "dismissed"}
+            return _persist_pending_outcome(outcome)
+
+        gap = active_pending.gap_type
+        outcome = None
+        if gap == curiosity.GAP_MISSING_QUANTITY:
+            outcome = curiosity.answer_quantity(active_pending, content, language)
+        elif gap == curiosity.GAP_MISSING_PRIVATE_FACT:
+            outcome = curiosity.answer_private_fact(active_pending, user, content, language)
+        elif gap == curiosity.GAP_MISSING_ALIAS:
+            outcome = curiosity.answer_alias(active_pending, content, language)
+        elif gap == curiosity.GAP_AMBIGUOUS:
+            outcome = curiosity.answer_ambiguous(
+                active_pending,
+                content,
+                language,
+                provider=provider,
+                user=user,
+            )
+        if outcome is not None:
+            pending_resolution = {"id": active_pending.pk, "status": "answered"}
+            if outcome.contribution_id is not None:
+                try:
+                    teach_outcome = learning.TeachOutcome(outcome.outcome)
+                except ValueError:
+                    teach_outcome = learning.TeachOutcome.ACCEPTED
+                from .learning import TeachResult
+
+                _record_memory_result(
+                    operation,
+                    TeachResult(
+                        outcome=teach_outcome,
+                        pet_text=outcome.pet_text,
+                        language=outcome.language,
+                        concept_term=outcome.concept_term,
+                        learned_from_language=outcome.learned_from_language,
+                        contribution_id=outcome.contribution_id,
+                    ),
+                )
+            plan = None
+            if gap == curiosity.GAP_MISSING_PRIVATE_FACT:
+                plan = curiosity.plan_after_pending_private(user, conversation, outcome, language)
+            return _persist_pending_outcome(outcome, plan=plan)
+
+        if gap == curiosity.GAP_UNKNOWN_TERM:
+            if (
+                intent is conversation_flow.Intent.TEACH
+                and "?" not in content
+                and "¿" not in content
+            ):
+                pending_unknown = active_pending
+            else:
+                pending_resolution = {"id": active_pending.pk, "status": "expired"}
+        else:
+            pending_resolution = {"id": active_pending.pk, "status": "expired"}
+
+    if operation_kind == MessageOperation.Kind.ASK:
+        if mode == "resume_memory":  # ask no registra memoria: equivale a failed
+            operation.status = MessageOperation.Status.PROCESSING
+        if auto and intent in (
+            conversation_flow.Intent.GREETING,
+            conversation_flow.Intent.EMOTION,
+            conversation_flow.Intent.SOCIAL,
+        ):
+            quick = conversation_flow.smalltalk_answer(
+                content, intent, user=user, language=language
+            )
+            stored_user_content = None if quick.outcome == "rejected" else content
+            try:
+                user_message, assistant_message = _persist_pair(
+                    operation,
+                    user_content=stored_user_content,
+                    user_language=language,
+                    assistant_content=quick.pet_text,
+                    assistant_language=quick.language,
+                    outcome=quick.outcome,
+                    pending_resolution=pending_resolution,
+                    pending_plan=None,
+                )
+            except ArchivedConversationError:
+                _mark_failed(operation)
+                raise
+            except Exception:
+                _mark_failed(operation)
+                raise
+            return SendOutcome(
+                conversation,
+                user_message,
+                assistant_message,
+                intent=response_intent,
+            )
+        answer = retrieval.answer_question(content, language=language, provider=provider, user=user)
+        # Pregunta rechazada por moderación: no se guarda su texto (misma
+        # regla de minimización que en enseñanzas); solo la respuesta.
+        stored_user_content = None if answer.status.value == "rejected" else content
+        if auto and answer.status.value != "rejected":
+            pending_plan = curiosity.plan_after_question(
+                user, conversation, answer, content, language
+            )
+        try:
+            user_message, assistant_message = _persist_pair(
+                operation,
+                user_content=stored_user_content,
+                user_language=language,
+                assistant_content=answer.pet_text,
+                assistant_language=answer.language,
+                outcome=answer.status.value,
+                concept_term=answer.concept_term,
+                learned_from_language=answer.learned_from_language,
+                pending_resolution=pending_resolution,
+                pending_plan=pending_plan,
+            )
+        except ArchivedConversationError:
+            _mark_failed(operation)
+            raise
+        except Exception:
+            _mark_failed(operation)
+            raise
+        return SendOutcome(
+            conversation,
+            user_message,
+            assistant_message,
+            intent=response_intent,
+        )
+
+    # --- Enseñar / afirmación -------------------------------------------------
     if mode == "resume_memory":
         # La memoria ya se confirmó antes: no repetir extracción ni IA.
         outcome = operation.outcome
@@ -273,8 +467,10 @@ def send_message(
                 assistant_content=_unavailable_text(language),
                 assistant_language=language,
                 outcome="unavailable",
+                pending_resolution=pending_resolution,
+                pending_plan=None,
             )
-            return SendOutcome(conversation, user_message, assistant_message)
+            return SendOutcome(conversation, user_message, assistant_message, intent="teach")
         except Exception:
             _mark_failed(operation)
             raise
@@ -285,6 +481,15 @@ def send_message(
         learned_from = result.learned_from_language
         if result.outcome is not learning.TeachOutcome.REJECTED:
             _record_memory_result(operation, result)
+        if pending_unknown is not None:
+            pending_resolution = {
+                "id": pending_unknown.pk,
+                "status": "answered" if outcome != "rejected" else "expired",
+            }
+        if auto and outcome not in ("rejected", "unavailable"):
+            pending_plan = curiosity.plan_after_teaching(
+                user, conversation, result, content, language
+            )
 
     try:
         # Rechazada por moderación: NO se guarda el texto del usuario (D2).
@@ -298,6 +503,8 @@ def send_message(
             outcome=outcome,
             concept_term=concept_term,
             learned_from_language=learned_from,
+            pending_resolution=pending_resolution,
+            pending_plan=pending_plan,
         )
     except ArchivedConversationError:
         raise
@@ -307,4 +514,4 @@ def send_message(
         if outcome == "rejected":
             _mark_failed(operation)
         raise
-    return SendOutcome(conversation, user_message, assistant_message)
+    return SendOutcome(conversation, user_message, assistant_message, intent="teach")

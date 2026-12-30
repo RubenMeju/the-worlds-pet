@@ -14,7 +14,7 @@ Casos etiquetados de evaluación (Sprint 4). Datos 100% sintéticos.
   distintos para la misma relación se marcan disputados.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)

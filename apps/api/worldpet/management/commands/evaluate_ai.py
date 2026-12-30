@@ -13,7 +13,6 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
 from worldpet.ai import create_ai_provider
-from worldpet.evaluation.cases import EXTRACTION_CASES
 from worldpet.evaluation.runner import (
     BudgetExceeded,
     CallBudget,

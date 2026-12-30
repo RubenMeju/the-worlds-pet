@@ -27,8 +27,6 @@ de la aportación (`Contribution.original_text` → `claim_sources`); no se
 añade columna nueva en este sprint.
 """
 
-import re
-
 from .textnorm import normalized_term, singularize_last_token
 
 # Atributos ES->EN controlados (núcleo, ampliable con evidencia).
@@ -76,6 +74,77 @@ _FILLER_TOKENS = {
     "numero",
     "cantidad",
     "num",
+}
+_CANONICAL_PREDICATES = {
+    "is_a",
+    "can",
+    "has_part",
+    "uses",
+    "lives_in",
+    "located_in",
+    "made_of",
+    "causes",
+    "has_property",
+    "related_to",
+}
+_PREDICATE_SYNONYMS = {
+    "is": "is_a",
+    "es": "is_a",
+    "son": "is_a",
+    "are": "is_a",
+    "is_a": "is_a",
+    "kind_of": "is_a",
+    "type_of": "is_a",
+    "instance_of": "is_a",
+    "es_un": "is_a",
+    "es_una": "is_a",
+    "son_un": "is_a",
+    "son_unos": "is_a",
+    "son_unas": "is_a",
+    "can": "can",
+    "puede": "can",
+    "pueden": "can",
+    "poder": "can",
+    "sabe": "can",
+    "saben": "can",
+    "able_to": "can",
+    "capable_of": "can",
+    "has_part": "has_part",
+    "contiene": "has_part",
+    "contains": "has_part",
+    "incluye": "has_part",
+    "includes": "has_part",
+    "uses": "uses",
+    "use": "uses",
+    "usa": "uses",
+    "usan": "uses",
+    "utiliza": "uses",
+    "utilizan": "uses",
+    "emplea": "uses",
+    "emplean": "uses",
+    "flies_with": "uses",
+    "fly_with": "uses",
+    "vuela_con": "uses",
+    "vuelan_con": "uses",
+    "located_in": "located_in",
+    "esta_en": "located_in",
+    "está_en": "located_in",
+    "estan_en": "located_in",
+    "están_en": "located_in",
+    "se_encuentra_en": "located_in",
+    "is_located_in": "located_in",
+    "made_of": "made_of",
+    "hecho_de": "made_of",
+    "hecha_de": "made_of",
+    "compuesto_de": "made_of",
+    "compuesta_de": "made_of",
+    "composed_of": "made_of",
+    "causes": "causes",
+    "causa": "causes",
+    "provoca": "causes",
+    "provocan": "causes",
+    "has_property": "has_property",
+    "related_to": "related_to",
 }
 _NUMBER_WORDS = {
     # español
@@ -183,13 +252,18 @@ def canonicalize_relation(
     if not tokens:
         return "unknown_relation"
 
-    # Hábitat: relación fija, el lugar vive en el objeto.
     joined = "_".join(tokens)
+    if joined in _CANONICAL_PREDICATES or joined.startswith("has_quantity_"):
+        return joined
+    # Hábitat: relación fija, el lugar vive en el objeto.
     if joined in {"lives_in", "live_in", "habita_en", "vive_en", "viven_en"} or (
         tokens[0] in {"lives", "live", "vive", "viven", "habita"} and len(tokens) <= 3
     ):
         return "lives_in"
-
+    # S2d: vocabulario canónico de predicados ES/EN (abierto: lo desconocido
+    # conserva su slug lingüístico sin inventar equivalencias).
+    if joined in _PREDICATE_SYNONYMS:
+        return _PREDICATE_SYNONYMS[joined]
     quantity = tokens[0] in _QUANTITY_VERBS
     rest = tokens[1:] if quantity else tokens
     # Quitar rellenos y tokens de cantidad ya embebidos en la relación
@@ -204,9 +278,7 @@ def canonicalize_relation(
         attribute_tokens = content or _tokens(
             _attribute_from_object(object_concept, object_value, language)
         )
-        attribute = "_".join(
-            _canonical_attribute(t, language) for t in attribute_tokens
-        )
+        attribute = "_".join(_canonical_attribute(t, language) for t in attribute_tokens)
         return f"has_quantity_{attribute}" if attribute else "has_quantity"
 
     if not content:
@@ -214,9 +286,30 @@ def canonicalize_relation(
     return "_".join(_canonical_attribute(t, language) for t in tokens)
 
 
-def object_semantic_key(
-    canonical_relation: str, object_concept_id, object_value
-) -> tuple:
+def qualifiers_semantic_key(qualifiers: dict | None) -> tuple:
+    """Clave estable de contexto/marco para deduplicar y disputar claims.
+
+    Qualifiers distintos definen contextos distintos (p. ej. volar de día o de
+    noche): pueden convivir sin disputarse. El orden de claves no importa y
+    los literales de texto se normalizan (case-fold/espaciado).
+    """
+    if not isinstance(qualifiers, dict) or not qualifiers:
+        return ()
+    items: list[tuple[str, object]] = []
+    for key in sorted(qualifiers, key=lambda item: str(item)):
+        value = qualifiers[key]
+        key_text = normalized_term(str(key))
+        if isinstance(value, bool):
+            normalized: object = value
+        elif isinstance(value, str):
+            normalized = normalized_term(value)
+        else:
+            normalized = value
+        items.append((key_text, normalized))
+    return tuple(items)
+
+
+def object_semantic_key(canonical_relation: str, object_concept_id, object_value) -> tuple:
     """Clave de igualdad de objeto para dedup/contradicción.
 
     Con relación cuantitativa, `3`, `"tres corazones"` y `"three hearts"`

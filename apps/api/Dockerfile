@@ -11,6 +11,7 @@ RUN uv sync --frozen --no-dev
 COPY apps/api/manage.py ./
 COPY apps/api/config ./config
 COPY apps/api/worldpet ./worldpet
+COPY apps/api/accounts ./accounts
 
 RUN useradd --create-home appuser && chown -R appuser:appuser /repo
 USER appuser

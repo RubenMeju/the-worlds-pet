@@ -135,11 +135,29 @@ class MessageOutSerializer(serializers.Serializer):
     outcome = serializers.CharField(allow_null=True, required=False)
     concept_term = serializers.CharField(allow_null=True, required=False)
     learned_from_language = serializers.CharField(allow_null=True, required=False)
+    # S3: pregunta de curiosidad (máx. 1) asociada a la respuesta de Meli.
+    follow_up_question = serializers.CharField(allow_null=True, required=False)
     created_at = serializers.DateTimeField()
 
 
+class UserMemorySerializer(serializers.Serializer):
+    """Recuerdo privado vigente del propio usuario (S2a, §7.6)."""
+
+    id = serializers.UUIDField()
+    entity_key = serializers.CharField()
+    fact_type = serializers.CharField()
+    value_text = serializers.CharField()
+    value_language = serializers.CharField(allow_null=True, required=False)
+    confidence = serializers.FloatField()
+    created_at = serializers.DateTimeField()
+    updated_at = serializers.DateTimeField()
+
+
 class SendMessageRequestSerializer(serializers.Serializer):
-    kind = serializers.ChoiceField(choices=["ask", "teach"])
+    # S2b: `kind` es opcional y solo se conserva por compatibilidad con
+    # clientes viejos; el composer único NO lo envía y el backend clasifica la
+    # intención (conversation_flow.detect_intent).
+    kind = serializers.ChoiceField(choices=["ask", "teach"], required=False)
     content = serializers.CharField(trim_whitespace=True)
     language = serializers.CharField(max_length=35)
     idempotency_key = serializers.CharField(max_length=128)
@@ -150,14 +168,13 @@ class SendMessageRequestSerializer(serializers.Serializer):
     def validate(self, attrs):
         content = attrs.get("content", "")
         if not content.strip():
-            raise serializers.ValidationError(
-                {"content": "El contenido no puede estar vacío."}
-            )
-        limit = (
-            int(getattr(settings, "ASK_QUESTION_MAX_LENGTH", 500))
-            if attrs.get("kind") == "ask"
-            else int(getattr(settings, "TEACH_TEXT_MAX_LENGTH", 1000))
-        )
+            raise serializers.ValidationError({"content": "El contenido no puede estar vacío."})
+        # El máximo único del composer es TEACH_TEXT_MAX_LENGTH; el límite
+        # corto de pregunta solo se aplica en la ruta legada explícita ask.
+        if attrs.get("kind") == "ask":
+            limit = int(getattr(settings, "ASK_QUESTION_MAX_LENGTH", 500))
+        else:
+            limit = int(getattr(settings, "TEACH_TEXT_MAX_LENGTH", 1000))
         if len(content) > limit:
             raise serializers.ValidationError(
                 {"content": "El contenido supera la longitud máxima."}
@@ -170,11 +187,13 @@ class SendMessageResponseSerializer(serializers.Serializer):
     user_message = MessageOutSerializer(allow_null=True)
     assistant_message = MessageOutSerializer()
     replayed = serializers.BooleanField(required=False)
+    # S2b: intención resuelta por el backend (greeting|emotion|question|teach).
+    intent = serializers.CharField(required=False)
 
 
 class AskResponseSerializer(serializers.Serializer):
     status = serializers.ChoiceField(
-        choices=["known", "disputed", "unknown", "ambiguous"]
+        choices=["known", "disputed", "unknown", "ambiguous", "rejected"]
     )
     pet_text = serializers.CharField()
     language = serializers.CharField()
@@ -183,3 +202,60 @@ class AskResponseSerializer(serializers.Serializer):
     learned_from_language = serializers.CharField(allow_null=True, required=False)
     ambiguous_term = serializers.CharField(allow_null=True, required=False)
     candidate_count = serializers.IntegerField(required=False)
+
+
+class CareRequestSerializer(serializers.Serializer):
+    language = serializers.CharField(required=False, allow_blank=True, max_length=35)
+
+    def validate_language(self, value):
+        if not value:
+            return "es"
+        try:
+            return canonicalize_language_tag(value) or "es"
+        except ValueError:
+            raise serializers.ValidationError("Idioma no válido (se espera BCP 47).")
+
+
+class CareResponseSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(choices=["feed", "pet", "play"])
+    pet = PetStateSerializer()
+
+
+class PetHistoryEntrySerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    kind = serializers.CharField()
+    description = serializers.CharField()
+    language = serializers.CharField()
+    importance = serializers.IntegerField()
+    event_date = serializers.DateTimeField()
+    created_at = serializers.DateTimeField()
+
+
+class ConceptAliasOutSerializer(serializers.Serializer):
+    language = serializers.CharField()
+    term = serializers.CharField()
+
+
+class ConceptOutSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    canonical_key = serializers.CharField()
+    category = serializers.CharField(allow_null=True, required=False)
+    description = serializers.CharField(allow_null=True, required=False)
+    description_language = serializers.CharField(allow_null=True, required=False)
+    validation_status = serializers.CharField()
+    confidence = serializers.FloatField()
+    aliases = serializers.SerializerMethodField()
+    created_at = serializers.DateTimeField()
+
+    def get_aliases(self, obj) -> list[dict[str, str]]:
+        return [
+            {"language": alias.language, "term": alias.term}
+            for alias in obj.aliases.all().order_by("language", "created_at")
+        ]
+
+
+class ConceptListSerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    limit = serializers.IntegerField()
+    offset = serializers.IntegerField()
+    results = ConceptOutSerializer(many=True)

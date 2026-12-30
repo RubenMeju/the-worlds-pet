@@ -9,11 +9,31 @@ import uuid
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
+from django.utils import timezone
 
 PET_ID = 1
 
 TRAIT_NAMES = ("curiosity", "sociability", "humor", "courage", "affection", "patience")
+
+# Catálogo cerrado de tipos de hecho privado (S2a, spec §7.6/§12). Ampliarlo
+# es una decisión de código + migración, nunca un valor libre del modelo.
+USER_MEMORY_FACT_TYPES = (
+    "user.name",
+    "user.pet.name",
+    "user.pet.breed",
+    "user.like",
+)
+
+# Catálogo de huecos de curiosidad (S3, PROJECT_SPEC §8.1/§12).
+PENDING_GAP_TYPES = (
+    "missing_quantity_or_object",
+    "unknown_term",
+    "ambiguous_term",
+    "missing_alias_language",
+    "missing_private_fact",
+)
+PENDING_STATUSES = ("pending", "answered", "dismissed", "expired")
 
 
 class Pet(models.Model):
@@ -41,9 +61,7 @@ class Pet(models.Model):
 
 
 class Personality(models.Model):
-    pet = models.OneToOneField(
-        Pet, on_delete=models.CASCADE, related_name="personality"
-    )
+    pet = models.OneToOneField(Pet, on_delete=models.CASCADE, related_name="personality")
     curiosity = models.IntegerField(default=50)
     sociability = models.IntegerField(default=50)
     humor = models.IntegerField(default=50)
@@ -162,9 +180,7 @@ class Contribution(models.Model):
                 name="contributions_teaching_text_required",
             )
         ]
-        indexes = [
-            models.Index(fields=["created_at"], name="contributions_created_idx")
-        ]
+        indexes = [models.Index(fields=["created_at"], name="contributions_created_idx")]
 
 
 class ConceptAlias(models.Model):
@@ -173,9 +189,7 @@ class ConceptAlias(models.Model):
         AI_PROPOSED = "ai_proposed", "AI proposed"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)
-    concept = models.ForeignKey(
-        Concept, on_delete=models.CASCADE, related_name="aliases"
-    )
+    concept = models.ForeignKey(Concept, on_delete=models.CASCADE, related_name="aliases")
     language = models.TextField()
     term = models.TextField()
     normalized_term = models.TextField()
@@ -242,6 +256,11 @@ class KnowledgeClaim(models.Model):
     status = models.TextField(choices=Status.choices, default=Status.PROPOSED)
     confidence = models.FloatField(default=0.5)
     source_count = models.IntegerField(default=0)
+    # S2d: contexto/marco del claim (instrumento, actividad, lugar…) y
+    # polaridad. Dos claims con distinto contexto conviven; mismo contexto
+    # con objeto o polaridad distintos entra en disputa.
+    qualifiers = models.JSONField(default=dict, blank=True)
+    polarity = models.TextField(default="affirm")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -256,15 +275,11 @@ class KnowledgeClaim(models.Model):
                 name="knowledge_claims_exactly_one_object",
             ),
             models.CheckConstraint(
-                condition=Q(
-                    claim_type__in=["fact", "opinion", "preference", "proposal"]
-                ),
+                condition=Q(claim_type__in=["fact", "opinion", "preference", "proposal"]),
                 name="knowledge_claims_type_valid",
             ),
             models.CheckConstraint(
-                condition=Q(
-                    status__in=["proposed", "accepted", "disputed", "rejected"]
-                ),
+                condition=Q(status__in=["proposed", "accepted", "disputed", "rejected"]),
                 name="knowledge_claims_status_valid",
             ),
             models.CheckConstraint(
@@ -275,20 +290,26 @@ class KnowledgeClaim(models.Model):
                 condition=Q(source_count__gte=0),
                 name="knowledge_claims_source_count_nonneg",
             ),
+            models.CheckConstraint(
+                condition=Q(polarity__in=["affirm", "deny"]),
+                name="knowledge_claims_polarity_valid",
+            ),
         ]
         indexes = [
             models.Index(
                 fields=["subject_concept", "relation"],
                 name="claims_subject_rel_idx",
-            )
+            ),
+            models.Index(
+                fields=["relation", "object_concept"],
+                name="claims_relation_object_idx",
+            ),
         ]
 
 
 class ClaimSource(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)
-    claim = models.ForeignKey(
-        KnowledgeClaim, on_delete=models.CASCADE, related_name="sources"
-    )
+    claim = models.ForeignKey(KnowledgeClaim, on_delete=models.CASCADE, related_name="sources")
     contribution = models.ForeignKey(
         Contribution, on_delete=models.CASCADE, related_name="claim_sources"
     )
@@ -297,9 +318,7 @@ class ClaimSource(models.Model):
     class Meta:
         db_table = "claim_sources"
         constraints = [
-            models.UniqueConstraint(
-                fields=["claim", "contribution"], name="claim_sources_unique"
-            )
+            models.UniqueConstraint(fields=["claim", "contribution"], name="claim_sources_unique")
         ]
 
 
@@ -324,9 +343,7 @@ class MemoryConcept(models.Model):
     class Meta:
         db_table = "memory_concepts"
         constraints = [
-            models.UniqueConstraint(
-                fields=["memory", "concept"], name="memory_concepts_unique"
-            )
+            models.UniqueConstraint(fields=["memory", "concept"], name="memory_concepts_unique")
         ]
 
 
@@ -360,14 +377,11 @@ class AiInvocation(models.Model):
                 name="ai_invocations_cost_kind_valid",
             ),
             models.CheckConstraint(
-                condition=Q(estimated_cost_usd__isnull=True)
-                | Q(estimated_cost_usd__gte=0),
+                condition=Q(estimated_cost_usd__isnull=True) | Q(estimated_cost_usd__gte=0),
                 name="ai_invocations_cost_nonneg",
             ),
         ]
-        indexes = [
-            models.Index(fields=["created_at"], name="ai_invocations_created_idx")
-        ]
+        indexes = [models.Index(fields=["created_at"], name="ai_invocations_created_idx")]
 
 
 class Conversation(models.Model):
@@ -392,9 +406,7 @@ class Conversation(models.Model):
     class Meta:
         db_table = "conversations"
         ordering = ["-updated_at"]
-        indexes = [
-            models.Index(fields=["owner", "-updated_at"], name="conv_owner_updated_idx")
-        ]
+        indexes = [models.Index(fields=["owner", "-updated_at"], name="conv_owner_updated_idx")]
 
 
 class Message(models.Model):
@@ -418,6 +430,8 @@ class Message(models.Model):
     outcome = models.CharField(max_length=32, null=True, blank=True)
     concept_term = models.CharField(max_length=200, null=True, blank=True)
     learned_from_language = models.CharField(max_length=35, null=True, blank=True)
+    # S3: pregunta de curiosidad (máx. 1) asociada a esta respuesta.
+    follow_up_question = models.TextField(null=True, blank=True)
     origin_contribution = models.ForeignKey(
         Contribution,
         null=True,
@@ -480,9 +494,7 @@ class MessageOperation(models.Model):
     idempotency_key = models.CharField(max_length=128)
     payload_hash = models.CharField(max_length=64)
     kind = models.CharField(max_length=16, choices=Kind.choices)
-    status = models.CharField(
-        max_length=24, choices=Status.choices, default=Status.PROCESSING
-    )
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.PROCESSING)
     contribution = models.ForeignKey(
         Contribution,
         null=True,
@@ -524,9 +536,165 @@ class MessageOperation(models.Model):
                 name="msgops_kind_valid",
             ),
             models.CheckConstraint(
-                condition=Q(
-                    status__in=["processing", "memory_recorded", "completed", "failed"]
-                ),
+                condition=Q(status__in=["processing", "memory_recorded", "completed", "failed"]),
                 name="msgops_status_valid",
+            ),
+        ]
+
+
+class UserMemory(models.Model):
+    """Memoria privada por usuario (S2a, PROJECT_SPEC §7.6/§12).
+
+    Hechos episódicos sobre la propia cuenta (nombre, mascota, gustos) con
+    catálogo cerrado de `fact_type`. Nunca se leen para otra cuenta ni se
+    mezclan con la memoria colectiva. Las versiones supersedidas conservan
+    historia interna (`valid_to`) pero solo una fila vigente por
+    `(owner, entity_key, fact_type)`. Si se borra la conversación de origen,
+    `source_message` en cascada borra el recuerdo derivado.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="memories",
+    )
+    entity_key = models.CharField(max_length=120)
+    fact_type = models.CharField(max_length=64)
+    value_text = models.TextField()
+    value_language = models.CharField(max_length=35, null=True, blank=True)
+    confidence = models.FloatField(default=0.8)
+    source_contribution = models.ForeignKey(
+        Contribution,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="user_memories",
+    )
+    source_message = models.ForeignKey(
+        Message,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="user_memories",
+    )
+    valid_from = models.DateTimeField(default=timezone.now)
+    valid_to = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "user_memories"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "entity_key", "fact_type"],
+                condition=Q(valid_to__isnull=True),
+                name="user_memories_one_current",
+            ),
+            models.CheckConstraint(
+                condition=Q(fact_type__in=list(USER_MEMORY_FACT_TYPES)),
+                name="user_memories_fact_type_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(confidence__gte=0, confidence__lte=1),
+                name="user_memories_confidence_range",
+            ),
+            models.CheckConstraint(
+                condition=Q(valid_to__isnull=True) | Q(valid_to__gte=F("valid_from")),
+                name="user_memories_validity_order",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["owner", "valid_to"], name="user_mem_owner_valid_idx"),
+            models.Index(fields=["owner", "entity_key"], name="user_mem_owner_entity_idx"),
+        ]
+
+
+class PendingQuestion(models.Model):
+    """Pregunta de curiosidad de Meli (S3, PROJECT_SPEC §8.1/§12).
+
+    Una sola `pending` viva por conversación (constraint parcial). Guarda el
+    hueco, la plantilla localizada y el contexto mínimo para resolverlo; las
+    filas históricas (answered/dismissed/expired) sirven de métrica y
+    anti-repetición. Nunca es conocimiento: la respuesta entra por el pipeline
+    normal o por validación determinista del hueco.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ANSWERED = "answered", "Answered"
+        DISMISSED = "dismissed", "Dismissed"
+        EXPIRED = "expired", "Expired"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    conversation = models.ForeignKey(
+        Conversation, on_delete=models.CASCADE, related_name="pending_questions"
+    )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="pending_questions",
+    )
+    gap_type = models.TextField()
+    status = models.TextField(choices=Status.choices, default=Status.PENDING)
+    subject_concept = models.ForeignKey(
+        Concept,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="pending_questions",
+    )
+    relation = models.TextField(null=True, blank=True)
+    attribute = models.TextField(null=True, blank=True)
+    language = models.TextField(default="es")
+    question_text = models.TextField()
+    context = models.JSONField(default=dict, blank=True)
+    asked_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    attempts = models.IntegerField(default=1)
+    answered_by_message = models.ForeignKey(
+        Message,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="answered_pending_questions",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "pending_questions"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["conversation"],
+                condition=Q(status="pending"),
+                name="pending_questions_one_alive_per_conversation",
+            ),
+            models.CheckConstraint(
+                condition=Q(gap_type__in=list(PENDING_GAP_TYPES)),
+                name="pending_questions_gap_type_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=list(PENDING_STATUSES)),
+                name="pending_questions_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(attempts__gte=0),
+                name="pending_questions_attempts_nonneg",
+            ),
+            models.CheckConstraint(
+                condition=Q(expires_at__gt=F("asked_at")),
+                name="pending_questions_expiry_after_asked",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["conversation", "status"],
+                name="pending_conv_status_idx",
+            ),
+            models.Index(
+                fields=["owner", "asked_at"],
+                name="pending_owner_asked_idx",
             ),
         ]

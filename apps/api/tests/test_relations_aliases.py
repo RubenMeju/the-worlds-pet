@@ -1,8 +1,6 @@
 """Sprint 5: canonicalización de relaciones, variantes de alias, aislamiento."""
 
 import pytest
-from rest_framework.test import APIClient
-
 from conftest import make_auth_api_client
 
 from worldpet import learning, retrieval, services

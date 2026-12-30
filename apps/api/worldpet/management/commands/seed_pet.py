@@ -13,10 +13,7 @@ class Command(BaseCommand):
         _pet, pet_created, personality_created = services.initialize_pet()
         if pet_created:
             self.stdout.write(
-                self.style.SUCCESS(
-                    "Semilla creada: mascota provisional con personalidad a 50 "
-                    "en los seis rasgos."
-                )
+                self.style.SUCCESS("Semilla creada: Meli con personalidad a 50 en los seis rasgos.")
             )
         elif personality_created:
             self.stdout.write(

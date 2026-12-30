@@ -24,6 +24,10 @@ from .managers import UserManager
 # un `ui_language` no soportado no pueda guardarse en un usuario.
 SUPPORTED_UI_LANGUAGES = ("es", "en")
 
+# Preferencia de iniciativa de Meli por cuenta (S3, PROJECT_SPEC §8.1/§9).
+# No cambia la personalidad global de la mascota.
+INITIATIVE_LEVELS = ("discreet", "balanced", "chatty")
+
 
 def validate_supported_ui_language(value):
     if value and value not in SUPPORTED_UI_LANGUAGES:
@@ -48,6 +52,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     # Preferencia opcional de idioma de contenido (enseñar/preguntar);
     # independiente del idioma de interfaz. None = sin preferencia guardada.
     preferred_content_language = models.CharField(max_length=35, null=True, blank=True)
+    initiative_level = models.CharField(max_length=16, default="balanced")
     date_joined = models.DateTimeField(default=timezone.now)
 
     objects = UserManager()
@@ -60,8 +65,10 @@ class User(AbstractBaseUser, PermissionsMixin):
         constraints = [
             # Unicidad insensible a mayúsculas/minúsculas garantizada por
             # PostgreSQL aunque se cree un usuario saltando el manager.
-            models.UniqueConstraint(
-                Lower("email"), name="accounts_user_email_lower_unique"
+            models.UniqueConstraint(Lower("email"), name="accounts_user_email_lower_unique"),
+            models.CheckConstraint(
+                condition=Q(initiative_level__in=list(INITIATIVE_LEVELS)),
+                name="accounts_user_initiative_level_valid",
             ),
         ]
 

@@ -55,9 +55,7 @@ def test_create_superuser_sets_flags_and_validates_them():
     assert admin.is_staff is True
     assert admin.is_superuser is True
     with pytest.raises(ValueError):
-        User.objects.create_superuser(
-            "otro@example.com", "clave-segura-123", is_staff=False
-        )
+        User.objects.create_superuser("otro@example.com", "clave-segura-123", is_staff=False)
 
 
 def test_ui_language_validator_only_allows_initial_supported():
@@ -76,13 +74,9 @@ def test_ui_language_validator_only_allows_initial_supported():
 
 def test_authenticate_correct_and_incorrect():
     user = User.objects.create_user("login@example.com", "clave-correcta-123")
-    assert (
-        authenticate(email="login@example.com", password="clave-correcta-123") == user
-    )
+    assert authenticate(email="login@example.com", password="clave-correcta-123") == user
     assert authenticate(email="login@example.com", password="incorrecta") is None
-    assert (
-        authenticate(email="nadie@example.com", password="clave-correcta-123") is None
-    )
+    assert authenticate(email="nadie@example.com", password="clave-correcta-123") is None
 
 
 # --- Sesión persistente y GET /api/auth/me ------------------------------------
@@ -96,7 +90,7 @@ def test_me_anonymous_gets_drf_default_403():
 
 
 def test_session_persists_between_requests_and_me_returns_profile():
-    user = User.objects.create_user(
+    User.objects.create_user(
         "Sesion@Example.com",
         "clave-correcta-123",
         ui_language="es",

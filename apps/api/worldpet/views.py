@@ -25,6 +25,7 @@ from accounts.authentication import CsrfEnforcingSessionAuthentication
 from accounts.permissions import IsVerifiedUser
 from accounts.throttling import (
     AskThrottle,
+    CareThrottle,
     CollectionThrottle,
     HistoryReadThrottle,
     MessagesThrottle,
@@ -34,15 +35,19 @@ from accounts.throttling import (
 from . import conversations as conversation_service
 from . import learning, retrieval, services
 from .ai import AIProviderError, create_ai_provider
-from .models import Conversation, Personality
+from .models import Concept, Contribution, Conversation, Memory, Personality, UserMemory
 from .serializers import (
     AskRequestSerializer,
     AskResponseSerializer,
+    CareRequestSerializer,
+    CareResponseSerializer,
+    ConceptListSerializer,
     ConversationCreateSerializer,
     ConversationSerializer,
     ConversationTitleSerializer,
     HealthSerializer,
     MessageOutSerializer,
+    PetHistoryEntrySerializer,
     PetNotSeededSerializer,
     PetStateSerializer,
     SendMessageRequestSerializer,
@@ -50,6 +55,7 @@ from .serializers import (
     TeachRequestSerializer,
     TeachResponseSerializer,
     TeachUnavailableSerializer,
+    UserMemorySerializer,
 )
 
 
@@ -159,7 +165,10 @@ def ask_view(request):
         provider = None
 
     answer = retrieval.answer_question(
-        data["question"], language=data.get("language"), provider=provider
+        data["question"],
+        language=data.get("language"),
+        provider=provider,
+        user=request.user,
     )
     body = AskResponseSerializer(
         {
@@ -208,29 +217,14 @@ def pet_view(request):
         return Response({"error": "pet_not_seeded"}, status=503)
 
     try:
-        personality = pet.personality
+        pet.personality
     except Personality.DoesNotExist:
         return Response({"error": "pet_not_seeded"}, status=503)
 
-    body = PetStateSerializer(
-        {
-            "id": pet.id,
-            "name": pet.name,
-            "birth_date": pet.birth_date,
-            "current_mood": pet.current_mood,
-            "energy": pet.energy,
-            "personality": {
-                "curiosity": personality.curiosity,
-                "sociability": personality.sociability,
-                "humor": personality.humor,
-                "courage": personality.courage,
-                "affection": personality.affection,
-                "patience": personality.patience,
-                "version": personality.version,
-            },
-        }
-    ).data
-    return Response(body)
+    state = services.compute_pet_state(pet)
+    if state is None:
+        return Response({"error": "pet_not_seeded"}, status=503)
+    return Response(PetStateSerializer(state.as_dict()).data)
 
 
 def _pagination(request):
@@ -285,9 +279,7 @@ def _create_conversation_response(request):
         title=serializer.validated_data.get("title") or None,
         content_language=serializer.validated_data.get("content_language"),
     )
-    return Response(
-        ConversationSerializer(conversation).data, status=status.HTTP_201_CREATED
-    )
+    return Response(ConversationSerializer(conversation).data, status=status.HTTP_201_CREATED)
 
 
 @extend_schema(
@@ -363,40 +355,38 @@ def _send_message_response(request, pk):
         provider = create_ai_provider()
     except AIProviderError:
         provider = None
-    if data["kind"] == "teach" and request.user.email_verified_at is None:
+    # S2b: sin `kind` el backend clasifica la intención; la verificación solo
+    # bloquea la enseñanza global dentro del servicio (la memoria privada y
+    # las preguntas funcionan con cuenta sin verificar). El `kind` legado
+    # explícito mantiene la puerta estricta anterior.
+    kind = data.get("kind")
+    if kind == "teach" and request.user.email_verified_at is None:
         raise PermissionDenied("Verifica tu email para enseñar.")
     try:
         sent = conversation_service.send_message(
             request.user,
             conversation,
-            kind=data["kind"],
+            kind=kind,
             content=data["content"],
             language=data["language"],
             idempotency_key=data["idempotency_key"],
             provider=provider,
         )
     except conversation_service.PetNotSeededError:
-        return Response(
-            {"error": "pet_not_seeded"}, status=status.HTTP_503_SERVICE_UNAVAILABLE
-        )
+        return Response({"error": "pet_not_seeded"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
     except conversation_service.ArchivedConversationError:
-        return Response(
-            {"detail": "Conversación archivada."}, status=status.HTTP_409_CONFLICT
-        )
+        return Response({"detail": "Conversación archivada."}, status=status.HTTP_409_CONFLICT)
     except conversation_service.OperationConflictError:
-        return Response(
-            {"detail": "Conflicto de idempotencia."}, status=status.HTTP_409_CONFLICT
-        )
+        return Response({"detail": "Conflicto de idempotencia."}, status=status.HTTP_409_CONFLICT)
     except conversation_service.OperationInProgressError:
-        return Response(
-            {"detail": "Operación en curso."}, status=status.HTTP_409_CONFLICT
-        )
+        return Response({"detail": "Operación en curso."}, status=status.HTTP_409_CONFLICT)
     body = SendMessageResponseSerializer(
         {
             "conversation": sent.conversation,
             "user_message": sent.user_message,
             "assistant_message": sent.assistant_message,
             "replayed": sent.replayed,
+            "intent": sent.intent,
         }
     ).data
     return Response(body)
@@ -431,5 +421,129 @@ def archive_conversation_view(request, pk):
 
 def _delete_conversation(request, pk):
     conversation = _owned(request.user, pk)
+    contribution_ids = list(
+        conversation.messages.filter(origin_contribution__isnull=False).values_list(
+            "origin_contribution_id", flat=True
+        )
+    )
+    # Borra mensajes (cascada) y, con ellos, los recuerdos privados derivados
+    # (source_message CASCADE). Las contribuciones que solo eran privadas
+    # (sin claim_sources que las respalde) también se eliminan; las que
+    # sostienen conocimiento colectivo se conservan.
     conversation.delete()
+    if contribution_ids:
+        Contribution.objects.filter(id__in=contribution_ids, claim_sources__isnull=True).delete()
     return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@extend_schema(
+    operation_id="listMyMemories",
+    tags=["me"],
+    responses={200: UserMemorySerializer(many=True)},
+)
+@api_view(["GET"])
+@authentication_classes([CsrfEnforcingSessionAuthentication])
+@permission_classes([IsAuthenticated])
+@throttle_classes([HistoryReadThrottle])
+def my_memories_view(request):
+    """Lo que Meli recuerda en privado de la cuenta autenticada (solo vigente)."""
+    memories = UserMemory.objects.filter(owner=request.user, valid_to__isnull=True).order_by(
+        "-updated_at"
+    )
+    return Response(UserMemorySerializer(memories, many=True).data)
+
+
+@extend_schema(
+    operation_id="deleteMyMemory",
+    tags=["me"],
+    responses={204: None},
+)
+@api_view(["DELETE"])
+@authentication_classes([CsrfEnforcingSessionAuthentication])
+@permission_classes([IsAuthenticated])
+@throttle_classes([HistoryReadThrottle])
+def delete_my_memory_view(request, pk):
+    """Borra un recuerdo privado propio (todas sus versiones, por entidad+tipo)."""
+    target = get_object_or_404(UserMemory.objects.filter(owner=request.user), pk=pk)
+    UserMemory.objects.filter(
+        owner=request.user,
+        entity_key=target.entity_key,
+        fact_type=target.fact_type,
+    ).delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@extend_schema(
+    operation_id="carePet",
+    tags=["pet"],
+    request=CareRequestSerializer,
+    responses={
+        200: CareResponseSerializer,
+        404: OpenApiTypes.OBJECT,
+        503: PetNotSeededSerializer,
+    },
+)
+@api_view(["POST"])
+@authentication_classes([CsrfEnforcingSessionAuthentication])
+@permission_classes([IsAuthenticated])
+@throttle_classes([CareThrottle])
+def care_view(request, action):
+    """Acción de cuidado sin IA (feed/pet/play): energía, mood y afectividad."""
+    if action not in services.CARE_ACTIONS:
+        return Response({"detail": "Acción no válida."}, status=status.HTTP_404_NOT_FOUND)
+    if services.get_pet() is None:
+        return Response({"error": "pet_not_seeded"}, status=503)
+    serializer = CareRequestSerializer(data=request.data or {})
+    serializer.is_valid(raise_exception=True)
+    try:
+        _contribution, state = services.apply_care(
+            action,
+            user=request.user,
+            language=serializer.validated_data.get("language") or "es",
+        )
+    except Personality.DoesNotExist:
+        return Response({"error": "pet_not_seeded"}, status=503)
+    body = CareResponseSerializer({"action": action, "pet": state.as_dict()}).data
+    return Response(body)
+
+
+@extend_schema(
+    operation_id="getPetHistory",
+    tags=["pet"],
+    responses={200: PetHistoryEntrySerializer(many=True)},
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def pet_history_view(request):
+    """Diario público: hitos y descubrimientos recientes desde `Memory`."""
+    limit, offset = _pagination(request)
+    entries = Memory.objects.order_by("-event_date", "-created_at")[offset : offset + limit]
+    return Response(PetHistoryEntrySerializer(entries, many=True).data)
+
+
+@extend_schema(
+    operation_id="listConcepts",
+    tags=["pet"],
+    responses={200: ConceptListSerializer},
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def concepts_view(request):
+    """Listado público paginado de conceptos aprendidos (accepted)."""
+    limit, offset = _pagination(request)
+    queryset = (
+        Concept.objects.filter(validation_status="accepted")
+        .prefetch_related("aliases")
+        .order_by("created_at", "canonical_key")
+    )
+    count = queryset.count()
+    page = queryset[offset : offset + limit]
+    body = ConceptListSerializer(
+        {
+            "count": count,
+            "limit": limit,
+            "offset": offset,
+            "results": page,
+        }
+    ).data
+    return Response(body)

@@ -47,6 +47,32 @@ def _env_list(name: str, default: str = "") -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ImproperlyConfigured(f"{name} debe ser un entero válido.")
+    if value < 0:
+        raise ImproperlyConfigured(f"{name} no puede ser negativo.")
+    return value
+
+
+def _env_float_or_none(name: str) -> float | None:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ImproperlyConfigured(f"{name} debe ser un número válido.")
+    if value < 0:
+        raise ImproperlyConfigured(f"{name} no puede ser negativo.")
+    return value
+
+
 DEBUG = _env_bool("DEBUG", default=False)
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
@@ -98,6 +124,8 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # AUD-02: cabecera anti-clickjacking (el frontend no se incrusta en iframes).
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -135,9 +163,7 @@ USE_TZ = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-CORS_ALLOWED_ORIGINS = _env_list(
-    "WEB_ORIGIN", "http://localhost:5173,http://127.0.0.1:5173"
-)
+CORS_ALLOWED_ORIGINS = _env_list("WEB_ORIGIN", "http://localhost:5173,http://127.0.0.1:5173")
 CSRF_TRUSTED_ORIGINS = _env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 # Sesiones persistidas en BD (Sprint 1): la cookie solo lleva el ID de sesión;
@@ -152,6 +178,37 @@ SESSION_COOKIE_AGE = 60 * 60 * 24 * 14
 CSRF_COOKIE_SAME_SITE = "Lax"
 CSRF_COOKIE_SECURE = _env_bool("CSRF_COOKIE_SECURE", default=not DEBUG)
 CSRF_COOKIE_HTTPONLY = False
+
+# --- Endurecimiento AUD-02 -----------------------------------------------------
+# Fuera de DEBUG (producción tras Caddy): redirección HTTPS, HSTS y detección
+# del esquema real mediante la cabecera que añade el proxy inverso. En
+# desarrollo (DEBUG=true) se mantiene HTTP local y HSTS a 0.
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "no-referrer"
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_SSL_REDIRECT = _env_bool("SECURE_SSL_REDIRECT", default=not DEBUG)
+SECURE_HSTS_SECONDS = _env_int("SECURE_HSTS_SECONDS", 3600 if not DEBUG else 0)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _env_bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=not DEBUG)
+SECURE_HSTS_PRELOAD = _env_bool("SECURE_HSTS_PRELOAD", default=not DEBUG)
+X_FRAME_OPTIONS = "DENY"
+
+# Caché compartida entre procesos (throttles): en producción usa la tabla de
+# PostgreSQL (crear con `manage.py createcachetable`), no LocMem por proceso
+# (2 workers de Gunicorn dividirían los límites). En desarrollo y tests,
+# LocMem para no requerir la tabla. Alternativa por entorno: CACHE_BACKEND /
+# CACHE_LOCATION.
+CACHE_LOCATION = os.environ.get("CACHE_LOCATION", "").strip()
+CACHES = {
+    "default": {
+        "BACKEND": os.environ.get("CACHE_BACKEND", "").strip()
+        or (
+            "django.core.cache.backends.locmem.LocMemCache"
+            if DEBUG
+            else "django.core.cache.backends.db.DatabaseCache"
+        ),
+        "LOCATION": CACHE_LOCATION or ("worlds_pet_cache" if not DEBUG else "worlds-pet-dev"),
+    }
+}
 
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
@@ -168,11 +225,13 @@ REST_FRAMEWORK = {
         "auth_reset_request": "5/day",
         "auth_token_confirm": "10/min",
         # Sprint 5: conversación/ask/teach/history por cuenta (valores
-        # iniciales configurables; la caché LocMem es por proceso).
+        # iniciales configurables; la caché compartida entre procesos está en
+        # CACHES, arriba).
         "conv_create": "30/day",
         "pet_ask": "30/min",
         "pet_teach": "10/min",
         "history_read": "120/min",
+        "pet_care": "60/min",
     },
 }
 
@@ -182,39 +241,12 @@ CORS_ALLOW_CREDENTIALS = True
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "THE WORLD'S PET API",
-    "DESCRIPTION": "API REST del backend Django (PROJECT_SPEC.md v0.5).",
+    "DESCRIPTION": "API REST del backend Django (PROJECT_SPEC.md v0.6).",
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
 # --- IA (PROJECT_SPEC.md §10) -------------------------------------------------
-
-
-def _env_int(name: str, default: int) -> int:
-    raw = os.environ.get(name, "").strip()
-    if not raw:
-        return default
-    try:
-        value = int(raw)
-    except ValueError:
-        raise ImproperlyConfigured(f"{name} debe ser un entero válido.")
-    if value < 0:
-        raise ImproperlyConfigured(f"{name} no puede ser negativo.")
-    return value
-
-
-def _env_float_or_none(name: str) -> float | None:
-    raw = os.environ.get(name, "").strip()
-    if not raw:
-        return None
-    try:
-        value = float(raw)
-    except ValueError:
-        raise ImproperlyConfigured(f"{name} debe ser un número válido.")
-    if value < 0:
-        raise ImproperlyConfigured(f"{name} no puede ser negativo.")
-    return value
-
 
 # --- Email (Sprint 4): verificación y recuperación ---------------------------
 # Desarrollo: console (0 USD, nada sale de la máquina). Tests: locmem.
@@ -226,9 +258,7 @@ EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "").strip() or (
     else "django.core.mail.backends.smtp.EmailBackend"
 )
 if not DEBUG and EMAIL_BACKEND.endswith("console.EmailBackend"):
-    raise ImproperlyConfigured(
-        "El backend de email console no está permitido fuera de DEBUG."
-    )
+    raise ImproperlyConfigured("El backend de email console no está permitido fuera de DEBUG.")
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "localhost").strip()
 EMAIL_PORT = _env_int("EMAIL_PORT", 587)
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "").strip()
@@ -240,21 +270,15 @@ DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "").strip() or (
 )
 if EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend":
     if not EMAIL_HOST or not DEFAULT_FROM_EMAIL:
-        raise ImproperlyConfigured(
-            "Con EMAIL_BACKEND=smtp faltan EMAIL_HOST o DEFAULT_FROM_EMAIL."
-        )
+        raise ImproperlyConfigured("Con EMAIL_BACKEND=smtp faltan EMAIL_HOST o DEFAULT_FROM_EMAIL.")
     if bool(EMAIL_HOST_USER) != bool(EMAIL_HOST_PASSWORD):
-        raise ImproperlyConfigured(
-            "EMAIL_HOST_USER y EMAIL_HOST_PASSWORD deben ir juntos."
-        )
+        raise ImproperlyConfigured("EMAIL_HOST_USER y EMAIL_HOST_PASSWORD deben ir juntos.")
 FRONTEND_BASE_URL = os.environ.get("FRONTEND_BASE_URL", "").strip().rstrip("/") or (
     CORS_ALLOWED_ORIGINS[0] if CORS_ALLOWED_ORIGINS else "http://127.0.0.1:5173"
 )
 EMAIL_VERIFY_TTL_HOURS = _env_int("EMAIL_VERIFY_TTL_HOURS", 24)
 PASSWORD_RESET_TTL_HOURS = _env_int("PASSWORD_RESET_TTL_HOURS", 1)
-EMAIL_TOKEN_RESEND_COOLDOWN_SECONDS = _env_int(
-    "EMAIL_TOKEN_RESEND_COOLDOWN_SECONDS", 60
-)
+EMAIL_TOKEN_RESEND_COOLDOWN_SECONDS = _env_int("EMAIL_TOKEN_RESEND_COOLDOWN_SECONDS", 60)
 if EMAIL_VERIFY_TTL_HOURS <= 0 or PASSWORD_RESET_TTL_HOURS <= 0:
     raise ImproperlyConfigured("Los TTL de tokens de email deben ser > 0.")
 
@@ -272,9 +296,28 @@ TEACH_MIN_CONFIDENCE_HINT = _env_float_or_none("TEACH_MIN_CONFIDENCE_HINT")
 if TEACH_MIN_CONFIDENCE_HINT is None:
     TEACH_MIN_CONFIDENCE_HINT = 0.3
 if not (0 <= TEACH_INITIAL_CONFIDENCE <= 1 and 0 <= TEACH_MIN_CONFIDENCE_HINT <= 1):
-    raise ImproperlyConfigured(
-        "Los valores TEACH_* de confianza deben estar en [0, 1]."
-    )
+    raise ImproperlyConfigured("Los valores TEACH_* de confianza deben estar en [0, 1].")
+
+# Curiosidad (S3, §8.1). Topes iniciales provisionales (P-15): cooldown en
+# intercambios de la conversación, tope diario por cuenta y caducidad de la
+# pregunta pendiente. La preferencia por cuenta (`initiative_level`) los modula.
+CURIOSITY_COOLDOWN_EXCHANGES = _env_int("CURIOSITY_COOLDOWN_EXCHANGES", 3)
+CURIOSITY_DAILY_LIMIT = _env_int("CURIOSITY_DAILY_LIMIT", 8)
+CURIOSITY_TTL_MINUTES = _env_int("CURIOSITY_TTL_MINUTES", 120)
+if CURIOSITY_COOLDOWN_EXCHANGES < 0 or CURIOSITY_DAILY_LIMIT < 1 or CURIOSITY_TTL_MINUTES < 1:
+    raise ImproperlyConfigured("Los valores CURIOSITY_* deben ser positivos.")
+
+# Vida/cuidado (S4, §9/§11). Decaimiento perezoso al leer (sin cron): la
+# energía baja con las horas desde el último cuidado y el mood se deriva.
+CARE_ENERGY_DECAY_PER_HOUR = _env_float_or_none("CARE_ENERGY_DECAY_PER_HOUR")
+if CARE_ENERGY_DECAY_PER_HOUR is None:
+    CARE_ENERGY_DECAY_PER_HOUR = 3.0
+CARE_SLEEP_AFTER_HOURS = _env_float_or_none("CARE_SLEEP_AFTER_HOURS")
+if CARE_SLEEP_AFTER_HOURS is None:
+    CARE_SLEEP_AFTER_HOURS = 8.0
+CARE_HAPPY_MINUTES = _env_int("CARE_HAPPY_MINUTES", 45)
+if CARE_ENERGY_DECAY_PER_HOUR < 0 or CARE_SLEEP_AFTER_HOURS <= 0 or CARE_HAPPY_MINUTES < 1:
+    raise ImproperlyConfigured("Los valores CARE_* deben ser válidos.")
 
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "mock").strip().lower()
 AI_TIMEOUT_MS = _env_int("AI_TIMEOUT_MS", 20_000)
@@ -294,9 +337,7 @@ OPENCODE_MODEL_CONVERSATION = os.environ.get("OPENCODE_MODEL_CONVERSATION", "")
 # Formato recomendado por el metadata de Go para muse-ember-1.1: responses.
 OPENCODE_API_FORMAT = os.environ.get("OPENCODE_API_FORMAT", "responses").strip().lower()
 if OPENCODE_API_FORMAT not in {"responses", "chat_completions"}:
-    raise ImproperlyConfigured(
-        "OPENCODE_API_FORMAT debe ser 'responses' o 'chat_completions'."
-    )
+    raise ImproperlyConfigured("OPENCODE_API_FORMAT debe ser 'responses' o 'chat_completions'.")
 # Header x-opencode-session para sesiones de evaluación (opcional, sin PII).
 OPENCODE_SESSION_ID = os.environ.get("OPENCODE_SESSION_ID", "").strip()
 

@@ -26,7 +26,7 @@ def test_pet_returns_seeded_singleton(client):
 
     assert response.status_code == 200
     body = response.json()
-    assert body["name"] == "Mascota"
+    assert body["name"] == "Meli"
     assert body["current_mood"] == "neutral"
     assert body["energy"] == 100
     assert "birth_date" in body

@@ -13,7 +13,7 @@ def test_seed_creates_singleton_pet_with_provisional_traits():
     assert pet_created is True
     assert personality_created is True
     assert pet.pk == PET_ID == 1
-    assert pet.name == "Mascota"
+    assert pet.name == "Meli"
     assert pet.current_mood == "neutral"
     assert pet.energy == 100
     assert pet.personality.curiosity == 50
@@ -97,9 +97,7 @@ def test_alias_uniqueness_is_per_concept_and_search_is_ambiguous():
     ConceptAlias.objects.create(
         concept=concept_b, language="en", term="bank", normalized_term="bank"
     )
-    assert (
-        ConceptAlias.objects.filter(language="en", normalized_term="bank").count() == 2
-    )
+    assert ConceptAlias.objects.filter(language="en", normalized_term="bank").count() == 2
 
     # Pero el mismo concepto no puede repetir alias normalizado en el mismo idioma.
     with transaction.atomic():

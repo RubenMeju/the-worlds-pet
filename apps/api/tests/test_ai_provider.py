@@ -1,8 +1,8 @@
 import json
 
+import pytest
 from django.test import override_settings
 from pydantic import ValidationError
-import pytest
 
 from worldpet.ai import (
     GeneratePetResponseInput,
@@ -47,16 +47,11 @@ def test_mock_unknown_response_in_spanish_and_english():
         "pet_state": PetStateInput(mood="neutral", energy=100),
     }
     assert (
-        "No sé"
-        in mock.generate_pet_response(
-            GeneratePetResponseInput(language="es", **base)
-        ).text
+        "No sé" in mock.generate_pet_response(GeneratePetResponseInput(language="es", **base)).text
     )
     assert (
         "don't know"
-        in mock.generate_pet_response(
-            GeneratePetResponseInput(language="en", **base)
-        ).text
+        in mock.generate_pet_response(GeneratePetResponseInput(language="en", **base)).text
     )
 
 
@@ -141,6 +136,72 @@ def test_http_adapter_extract_valid_response_and_usage():
     assert seen["body"]["model"] == "extract-1"
 
 
+def test_http_adapter_accepts_multi_concept_schema_and_candidates():
+    seen = {}
+
+    def transport(method, url, headers, body, timeout_s):
+        seen["body"] = body
+        return _ok_payload(
+            {
+                "scope": "global",
+                "language": "es",
+                "concepts": [
+                    {
+                        "ref": "airplane",
+                        "concept": "airplane",
+                        "category": "vehicle",
+                        "aliases": {"es": "avión", "en": "airplane"},
+                    },
+                    {
+                        "ref": "fly",
+                        "concept": "fly",
+                        "aliases": {"es": "volar", "en": "fly"},
+                    },
+                    {
+                        "ref": "engine",
+                        "concept": "engine",
+                        "aliases": {"es": "motor"},
+                    },
+                ],
+                "claims": [
+                    {
+                        "subject_ref": "airplane",
+                        "relation": "can",
+                        "object_ref": "fly",
+                        "claim_type": "fact",
+                        "polarity": "affirm",
+                    },
+                    {
+                        "subject_ref": "airplane",
+                        "relation": "uses",
+                        "object_ref": "engine",
+                        "qualifiers": {"activity": "volar"},
+                        "claim_type": "fact",
+                    },
+                ],
+                "confidence_hint": 0.9,
+            }
+        )
+
+    from worldpet.ai import ConceptRef
+
+    proposal = _provider(transport).extract_knowledge(
+        text="El avión vuela con motores",
+        language="es",
+        candidates=[ConceptRef(id="c-id-1", canonical_key="airplane")],
+    )
+    assert [item.ref for item in proposal.all_concepts] == ["airplane", "fly", "engine"]
+    assert proposal.concept == "airplane"
+    claims = proposal.all_claims
+    assert len(claims) == 2
+    assert claims[0].subject_ref == "airplane"
+    assert claims[0].object_ref == "fly"
+    assert claims[1].qualifiers == {"activity": "volar"}
+    user_text = seen["body"]["messages"][1]["content"]
+    assert "Existing candidate concepts" in user_text
+    assert "c-id-1" in user_text and "airplane" in user_text
+
+
 def test_http_adapter_generate_and_resolve():
     def transport(method, url, headers, body, timeout_s):
         if "Which concept" in str(body) or "candidate" in str(body).lower():
@@ -157,9 +218,7 @@ def test_http_adapter_generate_and_resolve():
             language="en",
             memory_context=MemoryContext(
                 claims=[
-                    MemoryClaim(
-                        relation="has", object_text="tres corazones", status="accepted"
-                    )
+                    MemoryClaim(relation="has", object_text="tres corazones", status="accepted")
                 ]
             ),
             personality=PersonalitySummary(),
@@ -204,9 +263,7 @@ def test_http_adapter_typed_errors():
     with pytest.raises(ProviderAuthenticationError):
         _provider(status_transport(401, {})).extract_knowledge(text="x")
     with pytest.raises(ProviderRateLimitError):
-        _provider(status_transport(429, {"error": "slow down"})).extract_knowledge(
-            text="x"
-        )
+        _provider(status_transport(429, {"error": "slow down"})).extract_knowledge(text="x")
     with pytest.raises(ProviderQuotaExceededError):
         _provider(
             status_transport(429, {"error": "monthly allowance quota exceeded"})
@@ -320,9 +377,7 @@ def test_go_provider_defaults_to_responses_format():
             session_id="eval-sprint4",
         )
     )
-    proposal = provider.extract_knowledge(
-        text="Los pulpos tienen tres corazones", language="es"
-    )
+    proposal = provider.extract_knowledge(text="Los pulpos tienen tres corazones", language="es")
     assert proposal.concept == "octopus"
     assert proposal.object_value == "tres corazones"
     assert seen["url"] == "https://opencode.ai/inference/go/openai/v1/responses"

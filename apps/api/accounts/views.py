@@ -20,12 +20,12 @@ Nota DRF: `SessionAuthentication` no define `authenticate_header`, así que
 un anónimo en un endpoint `IsAuthenticated` recibe **403** (no 401).
 """
 
-from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth import authenticate, get_user_model, update_session_auth_hash
 from django.contrib.auth import login as auth_login
 from django.contrib.auth import logout as auth_logout
-from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -48,6 +48,7 @@ from .emails import send_password_reset_email, send_verification_email
 from .models import EmailToken
 from .serializers import (
     ChangePasswordSerializer,
+    DeleteAccountSerializer,
     DetailSerializer,
     EmailOnlySerializer,
     LoginSerializer,
@@ -57,7 +58,7 @@ from .serializers import (
     ResetConfirmSerializer,
     TokenSerializer,
 )
-from .sessions import revoke_other_sessions
+from .sessions import revoke_all_sessions, revoke_other_sessions
 from .throttling import (
     AuthenticatedUserThrottle,
     LoginThrottle,
@@ -142,7 +143,7 @@ def login_view(request):
     operation_id="logoutAccount",
     tags=["auth"],
     request=OpenApiTypes.NONE,
-    responses={204: OpenApiTypes.NONE},
+    responses={204: None},
 )
 @api_view(["POST"])
 @authentication_classes([CsrfEnforcingSessionAuthentication])
@@ -282,7 +283,7 @@ def me_view(request):
         serializer = MeUpdateSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         updates = serializer.validated_data
-        for field in ("ui_language", "preferred_content_language"):
+        for field in ("ui_language", "preferred_content_language", "initiative_level"):
             if field in updates:
                 setattr(request.user, field, updates[field])
         if updates:
@@ -294,7 +295,7 @@ def me_view(request):
     operation_id="changePassword",
     tags=["auth"],
     request=ChangePasswordSerializer,
-    responses={204: OpenApiTypes.NONE},
+    responses={204: None},
 )
 @api_view(["POST"])
 @authentication_classes([CsrfEnforcingSessionAuthentication])
@@ -320,4 +321,51 @@ def change_password_view(request):
     request.user.save(update_fields=["password"])
     update_session_auth_hash(request, request.user)
     revoke_other_sessions(request.user, request.session.session_key)
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@extend_schema(
+    operation_id="deleteAccount",
+    tags=["auth"],
+    request=DeleteAccountSerializer,
+    responses={204: None, 400: DetailSerializer},
+)
+@api_view(["POST"])
+@authentication_classes([CsrfEnforcingSessionAuthentication])
+@permission_classes([IsAuthenticated])
+@throttle_classes([AuthenticatedUserThrottle])
+def delete_account_view(request):
+    """Baja de cuenta (S2a): borra lo privado y anonimiza la procedencia.
+
+    - Confirma la contraseña actual.
+    - Borra conversaciones/mensajes/operaciones, memorias privadas, tokens y
+      la propia cuenta (cascadas); revoca todas las sesiones.
+    - `Contribution.submitted_by` es SET_NULL: las aportaciones globales
+      conservan el conocimiento aceptado sin autoría.
+    """
+    serializer = DeleteAccountSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    user = request.user
+    if not user.check_password(serializer.validated_data["password"]):
+        return Response(
+            {"password": ["La contraseña actual no es correcta."]},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    from worldpet.models import Contribution
+
+    private_contribution_ids = list(
+        Contribution.objects.filter(submitted_by=user, claim_sources__isnull=True).values_list(
+            "id", flat=True
+        )
+    )
+    with transaction.atomic():
+        revoke_all_sessions(user)
+        user.delete()
+        # Baja de cuenta: lo privado se borra; las contribuciones que
+        # sostienen conocimiento colectivo quedan anonimizadas (SET_NULL).
+        if private_contribution_ids:
+            Contribution.objects.filter(
+                id__in=private_contribution_ids, claim_sources__isnull=True
+            ).delete()
+    request.session.flush()
     return Response(status=status.HTTP_204_NO_CONTENT)

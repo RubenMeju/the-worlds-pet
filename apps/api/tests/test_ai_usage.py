@@ -1,7 +1,7 @@
 import pytest
 from django.test import override_settings
 
-from worldpet.ai import MockAIProvider, ProviderUsage, ProviderTimeoutError
+from worldpet.ai import MockAIProvider, ProviderTimeoutError, ProviderUsage
 from worldpet.ai_usage import invoke_and_record
 from worldpet.models import AiInvocation
 

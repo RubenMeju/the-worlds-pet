@@ -3,11 +3,11 @@ import pytest
 from worldpet import personality as personality_service
 from worldpet import services
 from worldpet.ai import (
+    GeneratePetResponseInput,
+    MemoryContext,
     MockAIProvider,
     PersonalitySummary,
     PetStateInput,
-    GeneratePetResponseInput,
-    MemoryContext,
 )
 from worldpet.models import PET_ID, PersonalityEvent
 

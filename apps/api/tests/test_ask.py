@@ -1,8 +1,6 @@
 """Sprint 2: recuperación de memoria y POST /api/ask (solo lectura)."""
 
 import pytest
-from rest_framework.test import APIClient
-
 from conftest import make_auth_api_client
 
 from worldpet import retrieval, services

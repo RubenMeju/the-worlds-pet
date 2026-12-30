@@ -3,8 +3,6 @@
 import json
 
 import pytest
-from rest_framework.test import APIClient
-
 from conftest import make_auth_api_client
 
 from worldpet import learning, services
@@ -12,7 +10,6 @@ from worldpet.ai import (
     MockAIProvider,
     OpenAICompatibleConfig,
     OpenAICompatibleProvider,
-    ProviderTimeoutError,
 )
 from worldpet.models import (
     AiInvocation,

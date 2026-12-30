@@ -5,7 +5,7 @@ from rest_framework import serializers
 
 from worldpet.textnorm import canonicalize_language_tag
 
-from .models import SUPPORTED_UI_LANGUAGES
+from .models import INITIATIVE_LEVELS, SUPPORTED_UI_LANGUAGES
 
 
 def _validate_preferred_content_language(value):
@@ -15,9 +15,7 @@ def _validate_preferred_content_language(value):
     try:
         return canonicalize_language_tag(value)
     except ValueError:
-        raise serializers.ValidationError(
-            "Idioma de contenido no válido (se espera BCP 47)."
-        )
+        raise serializers.ValidationError("Idioma de contenido no válido (se espera BCP 47).")
 
 
 class MeSerializer(serializers.Serializer):
@@ -28,6 +26,7 @@ class MeSerializer(serializers.Serializer):
     is_email_verified = serializers.SerializerMethodField()
     ui_language = serializers.CharField(allow_null=True, required=False)
     preferred_content_language = serializers.CharField(allow_null=True, required=False)
+    initiative_level = serializers.CharField(required=False)
     date_joined = serializers.DateTimeField()
 
     def get_is_email_verified(self, obj) -> bool:
@@ -73,6 +72,7 @@ class MeUpdateSerializer(serializers.Serializer):
     preferred_content_language = serializers.CharField(
         required=False, allow_blank=True, allow_null=True, max_length=35
     )
+    initiative_level = serializers.ChoiceField(choices=INITIATIVE_LEVELS, required=False)
 
     def validate_preferred_content_language(self, value):
         return _validate_preferred_content_language(value)
@@ -94,3 +94,7 @@ class ResetConfirmSerializer(serializers.Serializer):
 class ChangePasswordSerializer(serializers.Serializer):
     current_password = serializers.CharField(trim_whitespace=False)
     new_password = serializers.CharField(trim_whitespace=False)
+
+
+class DeleteAccountSerializer(serializers.Serializer):
+    password = serializers.CharField(trim_whitespace=False)

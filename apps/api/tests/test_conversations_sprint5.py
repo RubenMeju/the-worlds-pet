@@ -8,19 +8,16 @@ determinista (sin red) que entiende «coches» para el escenario principal.
 import json
 
 import pytest
+from conftest import make_auth_api_client
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import Client
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from conftest import make_auth_api_client
 from worldpet import services
 from worldpet.ai import OpenAICompatibleConfig, OpenAICompatibleProvider
 from worldpet.models import (
-    Concept,
     Contribution,
-    Conversation,
     KnowledgeClaim,
     Message,
     MessageOperation,

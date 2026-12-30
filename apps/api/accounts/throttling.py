@@ -1,9 +1,9 @@
 """Throttles de auth por (email, IP) o por cuenta autenticada.
 
-El email entra en la clave solo hasheado. La caché por defecto de Django es
-LocMem (por proceso): correcto en desarrollo monoproceso; antes de un
-despliegue con varios workers hay que compartir caché (BD) — Sprint 7 —
-para que los límites no se dividan por worker.
+El email entra en la clave solo hasheado. En desarrollo/tests la caché es
+LocMem (monoproceso); fuera de DEBUG se usa DatabaseCache (PostgreSQL, tabla
+creada con `manage.py createcachetable`) para que los límites se compartan
+entre los workers de Gunicorn (S0). Alternativa por entorno: CACHE_BACKEND.
 """
 
 import hashlib
@@ -62,11 +62,7 @@ class PetUserThrottle(SimpleRateThrottle):
 
     def get_cache_key(self, request, view=None):
         user = getattr(request, "user", None)
-        ident = (
-            str(user.pk)
-            if user is not None and user.is_authenticated
-            else _client_ip(request)
-        )
+        ident = str(user.pk) if user is not None and user.is_authenticated else _client_ip(request)
         return self.cache_format % {"scope": self.scope, "ident": _digest(ident)}
 
 
@@ -80,6 +76,10 @@ class AskThrottle(PetUserThrottle):
 
 class TeachThrottle(PetUserThrottle):
     scope = "pet_teach"
+
+
+class CareThrottle(PetUserThrottle):
+    scope = "pet_care"
 
 
 class HistoryReadThrottle(PetUserThrottle):
@@ -143,9 +143,5 @@ class AuthenticatedUserThrottle(SimpleRateThrottle):
 
     def get_cache_key(self, request, view=None):
         user = getattr(request, "user", None)
-        ident = (
-            str(user.pk)
-            if user is not None and user.is_authenticated
-            else _client_ip(request)
-        )
+        ident = str(user.pk) if user is not None and user.is_authenticated else _client_ip(request)
         return self.cache_format % {"scope": self.scope, "ident": _digest(ident)}
