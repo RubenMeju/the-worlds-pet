@@ -15,10 +15,15 @@ learns becomes part of a single, persistent, global collective memory that
 belongs to the one shared pet — not to any individual user.
 
 This repository contains the code, documentation and specifications needed to
-build that creature. Phase 1 (the technical foundation) is committed; a local
-Phase 2 teach→persist→ask loop is implemented and manually demonstrated (see
-[Current development status](#current-development-status)). The collective,
-multi-user learning experience itself remains a later-phase goal.
+build that creature. Phase 1 (the technical foundation), a local Phase 2
+teach→persist→ask loop, Phase 3 accounts/private conversations and **Meli** (the
+Pip V4 3D pet) are implemented and tested (see
+[Current development status](#current-development-status)). The living product
+vision — natural conversation by text or self-hosted voice, private per-user
+memory, Meli's own curiosity questions and a speaking animated Meli — is
+specified in `PROJECT_SPEC.md` v0.6 and planned in
+[`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md). It is a
+later-phase goal, local only.
 
 ---
 
@@ -79,15 +84,22 @@ Everything it learns can be traced back to its origin: in general terms, it can
 remember what it learned first, in which language it was taught and when —
 without exposing personal data about who taught it.
 
-> **Honest status (updated 2026-12-29):** a local teach→persist→ask cycle now
-> exists and has been demonstrated manually from the interface (teach in
-> Spanish, reload the page, ask again, get the stored answer — see
-> [Primera demo local](#primera-demo-local)). This is a **single-machine local
-> demonstration**, not a public beta and not a demonstrated multi-user global
-> memory service: the write endpoints are unauthenticated and unthrottled,
-> moderation is a minimal ES/EN first layer, and the real AI provider
-> (OpenCode Go) remains **experimental and not authorised for public
-> production** until its terms of use are verified (P-03).
+> **Honest status (updated 2026-12-30):** a local teach→persist→ask cycle is
+> implemented and demonstrated manually from the interface (teach in Spanish,
+> reload the page, ask again, get the stored answer). Accounts with verified
+> email, private conversations, private per-user memory with transparency and
+> deletion, account deletion, and **Meli** (the Pip V4 3D creature with a facial
+> rig) are implemented and tested. The unified composer classifies intent and
+> answers greetings, user state and questions about Meli/Valo without AI; the
+> living vision (self-hosted voice, curiosity questions, animation director) is
+> still planned. This is a **single-machine local prototype**, not a public beta
+> and not a deployed multi-user service: production Docker/blocks are being
+> hardened (see
+> [`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md) S0),
+> moderation is a minimal ES/EN first layer, there is no review queue yet, and
+> the real AI provider (OpenCode Go) remains **experimental and not authorised
+> for public production** until its terms of use are verified (P-03). Do not
+> expose it publicly yet.
 
 ## The global collective memory
 
@@ -200,10 +212,13 @@ BCP 47 data by the architecture — `en`, `es`, `zh-Hans`, `zh-Hant`, `hi`, `ar`
 
 ## Current development status
 
-**Phase 1 (foundation) is committed. Phase 2's local teach→persist→ask loop is
+**Phase 1 (foundation), the local Phase 2 teach→persist→ask loop, Phase 3
+accounts/private conversations, private memory and Meli (the Pip V4 3D pet) are
 implemented and verified as described below — local only, not a public beta:**
-please do not mistake the local demonstration for a finished multi-user
-product.
+please do not
+mistake the local prototype for a finished multi-user product. The living
+product vision (v0.6) is specified in `PROJECT_SPEC.md` and planned by safe
+phases in [`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md).
 
 Status legend: ✅ implemented · 🧪 verified by automated tests ·
 🖐️ demonstrated manually from the UI · ⏳ implemented, pending fuller
@@ -212,7 +227,7 @@ validation · 🔜 not yet available.
 | Area | Status today |
 |---|---|
 | Project structure, tooling (uv/pnpm), settings by environment | ✅ Implemented |
-| Database schema & migrations (pet, personality, concepts, aliases, claims, contributions, memories, AI invocations) | ✅ Implemented 🧪 |
+| Database schema & migrations (pet, personality, concepts, aliases, claims, contributions, memories, AI invocations, accounts, conversations) | ✅ Implemented 🧪 |
 | The one pet: singleton identity enforced by PostgreSQL (`id = 1`), idempotent seed | ✅ Implemented and tested 🧪 |
 | Read API: `GET /health`, `GET /api/pet`, OpenAPI at `/api/schema/` | ✅ Implemented 🧪 |
 | `AIProvider` abstraction with a deterministic mock (no network, no cost) | ✅ Implemented (tests/development) 🧪 |
@@ -221,19 +236,32 @@ validation · 🔜 not yet available.
 | Persistence across page reloads / restarts (knowledge lives in PostgreSQL, not in the session) | ✅ Implemented 🧪 🖐️ local demo 2026-12-29 |
 | Cross-language retrieval (taught in Spanish, asked in English) | ✅ Implemented for the ES/EN paths exercised by tests 🧪 · ⏳ real-provider language matrix still to validate |
 | Real AI provider: OpenCode Go + Muse Ember 1.1 (Responses API) and a generic OpenAI-compatible lane | ✅ Implemented for local experimentation 🖐️ one manual demo · ⚠️ **experimental — not authorised for public production (P-03 open)** |
-| First-layer deterministic moderation (ES/EN lists, PII/URL/spam/manipulation patterns) | ✅ Implemented 🧪 · ⏳ full moderation (P-09) pending — **do not expose publicly yet** |
-| Frontend shell with i18n (ES/EN), teach/ask composer and visual pet placeholder | ✅ Implemented (placeholder, not the 3D pet) 🧪 |
-| Docker: PostgreSQL for development; production images (API + web/Caddy) prepared and built | ✅ Prepared — **not deployed** |
-| Authentication, throttling, review queue for `pending_review` teachings | 🔜 Not yet available — **the write endpoints are local-only for now** |
-| 3D pet (Three.js vs React Three Fiber spike, licensed asset) | 🔜 Phase 3 |
-| Evolving personality rules and effects | 🔜 Phase 4 |
-| Playable experience: care actions, diary, polished conversation | 🔜 Phase 5 |
-| Community identity, full moderation, anti-spam | 🔜 Phase 6 |
-| Public deployment on our own server, backups, monitoring | 🔜 Phase 7 |
+| Accounts: register, email verification/reset, sessions, CSRF, per-account throttling | ✅ Implemented 🧪 |
+| Private conversations per account (history, idempotency, ownership isolation) | ✅ Implemented 🧪 |
+| First-layer deterministic moderation (ES/EN lists, PII/URL/spam/manipulation patterns) applied to teachings, questions and voice transcripts (when they exist) | ✅ Implemented 🧪 · ⏳ full moderation (P-09) is pending — **do not expose publicly yet** |
+| Meli — Pip V4 3D rig (18 facial morphs), procedural gestures and CSS fallback — only creature in runtime, no creature/evaluation selector | ✅ Implemented 🧪 |
+| Speaking mouth in text mode (estimated speech clock, progressive text reveal) | ✅ Implemented (S1) 🧪·🖐️ manual check pending |
+| Frontend shell with i18n (ES/EN), auth pages, conversation history, teach/ask composer | ✅ Implemented 🧪 |
+| Docker: PostgreSQL for development; production images prepared (API image is being fixed in S0; not deployed) | ✅ Prepared — **not deployed** |
+| Shared throttle cache (DatabaseCache outside DEBUG, S0) | ✅ Implemented 🧪 |
+| Account deletion (password-confirmed; deletes private data, anonymizes global provenance, revokes sessions) | ✅ Implemented (S2a) 🧪 |
+| Review queue for `pending_review` teachings, removal of accepted knowledge | 🔜 Pending (pre-VPS gate) — **local-only for now** |
+| Conversations by text or self-hosted voice (STT/TTS local, no cloud, ephemeral audio) | 🔜 Planned (S5–S6) |
+| Private per-user memory, transparency and deletion (`GET/DELETE /api/me/memories`, UI panel, isolated from collective memory) | ✅ Implemented (S2a) 🧪 |
+| Natural single-composer conversation (backend intent/scope, 0/1 AI call per turn; legacy ask/teach routes remain supported wrappers) | ✅ Implemented (S2b) 🧪 |
+| Relational learning core (S2d): canonical predicates, claim `qualifiers`/`polarity`, multi-concept extraction with existing-concept candidates (1 AI call), cross-user merge/corroboration, contextual disputes, multi-concept comparison and inverse queries | ✅ Implemented (S2d) 🧪 |
+| Meli self-knowledge and lore (identity, Valo, Earth/Valo age, owner, learned count, capabilities; 0 AI), empathic user-state replies («me encuentro bien hoy», 0 AI, never saved as knowledge) | ✅ Implemented (S2c) 🧪 |
+| Meli's own curiosity questions (S3): `pending_questions` (one alive per conversation), deterministic gap detection (quantity, unknown term, ambiguity, missing alias, private breed), template follow-ups, validated answers, cooldown/daily limits/expiry, per-user `initiative_level` | ✅ Implemented (S3) 🧪 |
+| Animation director by priorities (`director.ts`), sleep by inactivity, care actions (feed/pet/play, 0 AI), lazy mood/energy decay, public diary `/api/pet/history` and concepts `/api/concepts` | ✅ Implemented (S4) 🧪 |
+| Evolving personality rules and effects | 🔜 Phase 4 / S4 |
+| Community full moderation, anti-spam, review/removal | 🔜 Phase 6 / S7 pre-VPS gate |
+| Public deployment on our own server, backups, monitoring | 🔜 Phase 7 — only after the product is finished (pre-VPS gate) |
 
 The authoritative project document is
-[`PROJECT_SPEC.md`](./PROJECT_SPEC.md) (v0.5); operational decisions are in
-[`docs/implementation-decisions.md`](./docs/implementation-decisions.md). The
+[`PROJECT_SPEC.md`](./PROJECT_SPEC.md) (v0.6); operational decisions are in
+[`docs/implementation-decisions.md`](./docs/implementation-decisions.md) and the
+phased implementation plan in
+[`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md). The
 audits validated this foundation, and their known, tracked hardening
 findings are not hidden.
 
@@ -293,11 +321,20 @@ Notes:
 | `pnpm db:migrate` / `pnpm db:seed` | Apply migrations / seed the singleton pet |
 | `pnpm api:check` | Django system check |
 | `pnpm api:schema` | Regenerate TypeScript types from OpenAPI (needs Django running) |
+| `uv --directory apps/api run ruff check .` | Backend lint (also run in CI) |
+
+CI runs the same checks on GitHub Actions (`.github/workflows/ci.yml`):
+backend tests against PostgreSQL + ruff + `pip-audit`, frontend typecheck/tests/
+build, OpenAPI + `schema.d.ts` drift, and a production API image smoke check.
 
 Production configuration (`docker-compose.prod.yml`, API image with Gunicorn,
 web image with Caddy, `Caddyfile`) is prepared for a future own server
-(Phase 7) but **nothing is deployed yet**. Real deployment — domain, secrets,
-backups and provider terms verification — belongs to that phase.
+(Phase 7) but **nothing is deployed yet**. Before starting the API outside
+DEBUG, apply migrations, create the shared throttle cache table and seed the
+pet (`manage.py migrate`, `manage.py createcachetable`, `manage.py seed_pet`),
+and provide the SMTP/email variables required by `DEBUG=false`. Real
+deployment — domain, secrets, backups and provider terms verification —
+belongs to the pre-VPS gate of Phase 7.
 
 ## Primera demo local
 
@@ -403,24 +440,33 @@ and will never require a CLA or a Pull Request. See also
 
 ## Roadmap
 
-Only steps already backed by the specification ([`PROJECT_SPEC.md` §15](./PROJECT_SPEC.md)):
+Only steps already backed by the specification ([`PROJECT_SPEC.md` §15](./PROJECT_SPEC.md))
+and the v0.6 product vision ([`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md)):
 
 1. **Phase 2 — Memory prototype:** the local learning pipeline now exists and
    was demonstrated end-to-end (teach in Spanish → reload → ask, answered from
    PostgreSQL). Still pending within Phase 2: the full real-provider language
-   matrix (teach ES → ask EN after a full restart), throttling/authentication,
-   fuller moderation, and resolving P-03 before any public use of OpenCode Go.
-2. **Phase 3 — The 3D pet:** engine spike (Three.js vs React Three Fiber),
-   licensed asset and basic animations driven by pet state.
-3. **Phase 4 — Personality:** gradual, explainable traits and their effects.
-4. **Phase 5 — First playable experience:** care actions, diary of discoveries,
-   full Spanish/English interface.
-5. **Phase 6 — Community:** visitor identity, recorded contributions,
-   anti-spam and complete moderation.
-6. **Phase 7 — Deployment:** security, backups and launch on our own server
-   with Caddy/HTTPS, gradually.
+   matrix (teach ES → ask EN after a full restart) and resolving P-03 before
+   any public use of OpenCode Go.
+2. **Phase 3 — The 3D pet:** implemented with Three.js vanilla and **Meli**
+   (the unique Pip V4 rigged asset, speaking mouth in text mode). Still pending:
+   the animation director (S4).
+3. **Phase 4 — Personality:** gradual, explainable traits and their effects;
+   curiosity initiative preference per user (S3/S4).
+4. **Phase 5 — First living experience:** single natural conversation, private
+   per-user memory, self-hosted voice (STT/TTS local, ephemeral audio), bounded
+   curiosity questions, care actions and diary. Development and tests happen
+   on the promoter's PC; voice starts in ES/EN.
+5. **Phase 6 — Community:** accounts, anti-spam, full moderation (questions
+   and voice transcripts included), review/removal queue, account deletion.
+6. **Phase 7 — Deployment (pre-VPS gate):** only when the product is finished —
+   security, backups and restore, provider decision, voice sizing in CPU-only,
+   launch on our own server with Caddy/HTTPS, gradually.
 7. **Phase 8 — Evolution only if demanded:** background processing, semantic
    search or caching, measured by real needs.
+
+See [`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md) for the
+safe phase order S0→S7 and each phase's acceptance gate.
 
 ## Acknowledgements
 

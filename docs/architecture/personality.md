@@ -2,6 +2,14 @@
 
 Complementa `PROJECT_SPEC.md` §9. La personalidad **no es un prompt**: es un servicio sobre la fuente persistente (`Personality` singleton + `PersonalityEvent`), independiente de cualquier proveedor de IA.
 
+> **Nota v0.6 (30 dic 2026):** la visión vigente añade una **preferencia de iniciativa
+> por usuario** (`initiative_level`: discreta/equilibrada/preguntona, defecto equilibrada)
+> que modula la frecuencia de preguntas de Meli pero **no** es un rasgo de la personalidad
+> global; los hechos que mueven rasgos incluyen también el cuidado (afectividad, con
+> topes) y el acierto al preguntar (sociabilidad); mood/energía se calculan al leer con
+> decaimiento temporal sin cron. Ver `PROJECT_SPEC.md` §8.1/§9 y
+> `docs/ROADMAP_PRODUCTO_VIVO.md` (S3/S4).
+
 ## 1. Fuente de verdad
 
 - `Pet` (id fijo = 1) + `Personality` (6 rasgos 0–100: curiosidad, sociabilidad, humor, valentía, afectividad, paciencia; `version`) + `PersonalityEvent` (rasgo, anterior, nuevo, motivo). Sobrevive a reinicios porque es PostgreSQL, no memoria de proceso.

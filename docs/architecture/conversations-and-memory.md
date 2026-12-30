@@ -3,6 +3,17 @@
 Complementa `PROJECT_SPEC.md` §7–§8 y el registro en
 `docs/implementation-decisions.md` (Fase 3, Sprints 1–5).
 
+> **Nota v0.6 (30 dic 2026):** este documento refleja el estado hasta la Fase 3. La
+> visión vigente añade **memoria privada por usuario** (`user_memories`, §7.6 del spec),
+> conversación natural con intención/ámbito en el backend (sin `kind` cerrado en el
+> cliente, §8), **curiosidad** con `pending_questions` (§8.1), moderación también en
+> preguntas (PII rechazada no se conserva) y **baja de cuenta** que borra conversaciones
+> y recuerdos privados y anonimiza procedencia. Las rutas legacy `/api/ask` y
+> `/api/interactions/teach` quedan soportadas como wrappers finos (S2b). S2c
+> añade intención `social`/estado de la persona y autoconocimiento de **Meli/Valo**
+> (`self_model.py`, 0 IA, nunca se guarda como conocimiento). S2d añade claims multi-concepto con `qualifiers`/`polaridad`, predicados canónicos, comparación y consultas inversas (ver `collective-memory.md` §14). Ver
+> `PROJECT_SPEC.md` §6.1/§7.6/§8/§12 y `docs/ROADMAP_PRODUCTO_VIVO.md` (S2a/S2b/S2c/S3).
+
 ## Principio
 
 Cuentas independientes, **una sola mascota** (`pet.id = 1`), una única
@@ -84,8 +95,9 @@ solo la baja.
 
 Throttles iniciales por cuenta: crear conversación 30/día, preguntar
 30/min, enseñar 10/min, lecturas 120/min (configurables en
-`DEFAULT_THROTTLE_RATES`). La caché es LocMem por proceso: antes de un
-despliegue multiproceso hay que compartirla (BD), sin meter Redis/Celery.
+`DEFAULT_THROTTLE_RATES`). En desarrollo/tests la caché es LocMem; fuera de
+DEBUG se usa `DatabaseCache` (PostgreSQL, requiere `manage.py createcachetable`)
+para compartir los límites entre workers, sin Redis/Celery (S0).
 
 ## Base de datos E2E manual
 

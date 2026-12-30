@@ -2,6 +2,14 @@
 
 **Estado:** implementado en este sprint (fundamentos). Complementa `PROJECT_SPEC.md` §10 (no lo modifica). Fecha de la evaluación de proveedores: 29 de diciembre de 2026, con documentación oficial pública consultada ese día.
 
+> **Nota v0.6 (30 dic 2026):** el spec vigente añade un **presupuesto de invocaciones
+> por turno** (§10.1: 0 llamadas para saludo/cuidado/plantillas, 1 para enseñanza o
+> pregunta con memoria, nunca encadenar clasificación→extracción→generación) y una capa
+> hermana **`VoiceProvider`** autogestionada (§10.2: sidecar local STT/TTS en CPU, audio
+> efímero, sin nube). La suscripción actual de OpenCode Go se mantiene como proveedor de
+> desarrollo en local hasta terminar el producto; P-03 (compatibilidad para público) es
+> puerta pre-VPS. Ver `docs/ROADMAP_PRODUCTO_VIVO.md` (S2b/S5/S6/S7).
+
 ## 1. Evaluación de OpenCode Go (P-03/P-04)
 
 **Clasificación: APTO SOLO PARA EXPERIMENTACIÓN.** No apto (sin verificación adicional) para atender público como API de la aplicación.

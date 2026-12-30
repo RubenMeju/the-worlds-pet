@@ -1,5 +1,11 @@
 # THE WORLD'S PET — Roadmap Fase 2: de la fundación a la primera mascota funcional
 
+> **Nota v0.6 (30 dic 2026):** este documento es histórico de la Fase 2 (Sprints 1–7).
+> El plan vigente del producto vivo está en `docs/ROADMAP_PRODUCTO_VIVO.md` y las
+> decisiones cerradas en `PROJECT_SPEC.md` v0.6 + `docs/implementation-decisions.md`
+> (sección «Visión de producto v0.6»). Las fases seguras S0–S7 no contradicen este
+> roadmap: lo retoman después de la Fase 3 (cuentas, 3D Pip V4).
+
 **Fecha:** 29 de diciembre de 2026 · **Estado:** documento de planificación + registro de ejecución (Sprints 1–7 implementados en el árbol local, **sin commits todavía** a la espera de la propuesta de commits aprobada por el propietario; primer hito funcional demostrado manualmente el 29-12-2026)
 **Base verificada:** repositorio local en `main` @ `3e812b8` («chore: prepare public release of Phase 1»), `PROJECT_SPEC.md` v0.5 (congelado, no modificado), `docs/implementation-decisions.md`, `docs/legal/*`, auditorías locales `docs/final-audit-report.md` y `docs/github-readiness-audit.md`.
 **Documentos complementarios:** `docs/architecture/pet-architecture.md`, `docs/architecture/collective-memory.md`, `docs/architecture/teaching-and-conversation-flows.md` (en esta entrega de planificación residen junto a este documento; al aprobarse deben copiarse a `docs/` del repo).

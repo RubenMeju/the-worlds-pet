@@ -2,6 +2,14 @@
 
 Referencia: `ejemplo.png`. La web se plantea como un **cuento nocturno full-bleed**: cielo índigo con estrellas, nebulosa, Tierra con continentes/nubes/atmósfera, luna, nubes, colinas, luciérnagas, halo cálido del orbe, cristal flotante y tipografía redondeada. Sin imágenes pesadas: fondo y planeta son SVG/CSS puros.
 
+> **Nota v0.6 (30 dic 2026, actualizada tras S1):** el «selector de mascotas», el
+> desplegable de evaluación y los assets de Claude/Pip V2/V3 descritos abajo eran
+> **temporales de evaluación**: **ya se retiraron en S1** y la UI es solo **Pip V4**
+> (`/pet/pip-baby-v4-rig.glb` + póster/avatar de Meli), con fallback CSS. La visión
+> sigue añadiendo composer único, micrófono push-to-talk, boca de habla (S1 ya mueve
+> la boca en texto) y director de animación (S4/S5/S6). Ver `PROJECT_SPEC.md`
+> §6.2/§11.
+
 ## Fases aplicadas
 
 | Fase | Contenido | Estado |
@@ -9,7 +17,7 @@ Referencia: `ejemplo.png`. La web se plantea como un **cuento nocturno full-blee
 | 1 | Sesión same-origin (proxy Vite `/api`+`/health` → API), avisos accionables en el composer; requisitos intactos (preguntar con sesión, enseñar con email verificado) | ✅ |
 | 2 | Vida visible: respiración más perceptible, deriva ocular ambiental con pausas, parpadeo doble ocasional (25 %), selector temporal «Probar gesto» (`?gesture=<acción>`), cache-busting del GLB (`?v=2`) | ✅ |
 | 3–4 | Mundo full-bleed (`components/NightSky.tsx`): cielo, estrellas titilantes, estrella fugaz, Tierra SVG con continentes/nubes/atmósfera, luna, nubes, colinas, rayos, luciérnagas, bokeh, viñeta y grano. Marca v2 (`Logo.tsx` + favicon), Fredoka/Nunito autoalojadas (`public/fonts/`, OFL, latino, `font-display: swap`), tokens nocturnos y glass v2 | ✅ |
-| 5 | Escena hero: saludo grande con degradado, Pip 3D con cámara baja hero + deriva/parallax de puntero, rig de luces cálida/fría de cine, orbe con glow multicapa/luz/chispas que reaccionan al estado, sombra de contacto; selector «Elige tu mascota» con avatares transparentes reales; toggle 3D/2D; carga con póster de Pip y fallback 2D ilustrado (sin blob emoji) | ✅ |
+| 5 | Escena hero: saludo grande con degradado, Meli 3D con cámara baja hero + deriva/parallax de puntero, rig de luces cálida/fría de cine, orbe con glow multicapa/luz/chispas que reaccionan al estado, sombra de contacto; selector «Elige tu mascota» con avatares transparentes reales; toggle 3D/2D; carga con póster de Meli y fallback 2D ilustrado (sin blob emoji) | ✅ |
 | 6 | Coreografía y deleite: entradas escalonadas, efectos de mundo por estado (halo/pulso en listening, anillo y tinte violeta en thinking, estallido dorado en learn, lluvia y desaturación en error), composer píldora blanca con botón circular, chat glass, personalidad con barras degradadas, pie con «¿Cómo funciona?»/«Una mascota para todos»/estado colapsable, responsive 1440/1024/390, `focus-visible`, `prefers-reduced-motion`/`reduced-transparency` | ✅ |
 
 ## Recursos visuales

@@ -181,3 +181,30 @@ inventadas ni homónimos); al enseñar se inserta el alias equivalente solo
 si está en el lexicón, y la recuperación además admite la
 `canonical_key` como término de búsqueda. Verificado solo en simulado;
 la confirmación real del escenario A queda pendiente de autorización.
+
+## 14. Aprendizaje relacional (S2d)
+
+- **Esquema:** `knowledge_claims` añade `qualifiers` (contexto/marco) y
+  `polarity` (`affirm|deny`) más el índice inverso `(relation, object_concept)`.
+  No se crean tablas nuevas: acciones y propiedades son conceptos normales
+  (`volar`, `motor`, `ala`) y los predicados canónicos (`is_a`, `can`,
+  `has_part`, `uses`, `lives_in`, `located_in`, `made_of`, `causes`,
+  `has_quantity_*`, `has_property`, `related_to`) viven en `relations.py`.
+- **Extracción:** una propuesta puede traer varios conceptos con `ref` local y
+  varias claims con `subject_ref`/`object_ref`, `qualifiers` y `polarity`.
+  Antes de llamar al extractor, el backend busca conceptos existentes
+  mencionados en el texto y se los pasa como `ConceptRef`; el proveedor puede
+  devolver `candidate_id` solo si es uno de los suyos y el backend lo valida.
+- **Fusión:** mismo sujeto+relación+tipo+contexto+objeto+polaridad = duplicado
+  (fuente/confianza); mismo contexto con objeto o polaridad distintos = disputa;
+  distinto `qualifiers` = contextos que conviven. Los alias se resuelven también
+  por variantes singular/plural ES/EN; los homónimos siguen siendo ambiguos.
+- **Recuperación:** varios conceptos mencionados con términos propios se
+  recuperan juntos (comparación); un concepto sin claims propios usado como
+  objeto ejecuta consulta inversa («¿qué puede volar?» → avión, pájaro). La
+  generación recibe `concepts`, sujeto, `qualifiers` y `polarity` por claim, con
+  refs validadas; sin proveedor hay fallback determinista acotado.
+- **Límites v1:** sin corrección/supersesión explícita todavía, sin reglas
+  generales de transitividad (solo joins directos), qualifiers como JSON
+  normalizado sin catálogo cerrado; la evaluación multi-dominio real con
+  OpenCode Go queda pendiente de prueba manual autorizada.

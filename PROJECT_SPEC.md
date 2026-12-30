@@ -1,10 +1,25 @@
 # THE WORLD'S PET — PROJECT_SPEC
 
-**Documento fundacional y de referencia técnica. Versión 0.5 — 29 de diciembre de 2026.**
-Sustituye y consolida el documento «THE WORLD'S PET» v0.2 y las versiones 0.3/0.4 de este spec.
+**Documento fundacional y de referencia técnica. Versión 0.6 — 30 de diciembre de 2026.**
+Sustituye y consolida el documento «THE WORLD'S PET» v0.2 y las versiones 0.3/0.4/0.5 de este spec.
 Si este documento y una instrucción posterior se contradicen, prevalece lo acordado más
 recientemente con el promotor; las decisiones marcadas como *pendientes* (§17) no deben
 darse por tomadas.
+
+> **Nota de cambios v0.6 (visión de producto vivo, sin cambiar principios ni arquitectura):**
+> la criatura conversa con la comunidad por **chat o voz** con un único campo de
+> conversación —sin separar «enseñar» y «preguntar»: el backend interpreta la intención
+> (§6.1/§8)—; la **voz es autogestionada** (STT/TTS locales en infraestructura propia,
+> audio efímero nunca almacenado, sin APIs de voz en la nube, §4/§10/§14); existe una
+> **memoria privada por usuario** además de la memoria colectiva mundial, con ámbito
+> decidido por el backend y borrado/transparencia para el dueño (§3/§7/§12/§14); la
+> mascota puede **preguntar por iniciativa propia** cuando detecta un hueco claro de
+> conocimiento (iniciativa intermedia, con topes y preferencia por usuario, §8/§9);
+> la representación definitiva es **Pip V4** como única criatura y su **boca se mueve al
+> hablar**, con un director de animación por capas (§11); el desarrollo y las pruebas se
+> hacen en local y la puerta hacia el VPS se aplaza a que el producto esté terminado
+> (§15/§17 P-12). No cambian los principios de §3 (se añaden dos) ni la arquitectura
+> Django/DRF/PostgreSQL/React del §4. Las decisiones del §17 se actualizan en su sitio.
 
 > **Nota de cambios v0.5 (revisión arquitectónica, sin cambios funcionales):** los alias
 > dejan de ser únicos por término para admitir ambigüedad (§7/§12); la identidad de la
@@ -44,18 +59,40 @@ soportado, por otra persona distinta (§7).
 
 El objetivo no es un chatbot que ya lo sabe todo, sino demostrar que una comunidad puede
 criar una criatura digital cuya evolución merezca la pena seguir: que alguien le enseñe
-algo hoy, vuelva mañana y descubra que realmente lo recuerda. Su nombre, su fecha de
-«nacimiento» y su diseño definitivo están pendientes (§17); no deben inventarse.
+algo hoy, vuelva mañana y descubra que realmente lo recuerda. La experiencia final es
+conversacional y viva: la criatura escucha y responde por chat o por **voz**, recuerda a
+cada persona en privado lo que le ha contado, y **pregunta de forma natural** cuando
+detecta que le falta un dato para entender mejor lo que la comunidad le enseña (§8).
+Su nombre definitivo es **Meli**, viene del planeta **Valo** y su representación
+definitiva es **Pip V4** (§11/§17); su autoconocimiento (identidad, origen, edad
+terrestre y de Valo, capacidades y estado) se responde de forma determinista sin IA
+desde `self_model.py` (§17 P-06). La fecha de «nacimiento» de la fila de la mascota
+sigue siendo dato de arranque del operador (§17 P-06).
 
 ## 2. Concepto y funcionamiento de la mascota
 
 Al entrar, el visitante encuentra a la criatura como centro absoluto de la página y puede:
 
-- Hablar con ella y hacerle preguntas.
-- Enseñarle conocimientos («Esto es un perro», «Los pulpos tienen tres corazones»).
+- Hablar con ella y hacerle preguntas, por **texto o por voz**, en un único campo de
+  conversación (el backend interpreta si la persona pregunta, enseña, saluda o cuida;
+  no se obliga a la persona a clasificar su mensaje, §6.2/§8).
+- Preguntarle por sí misma y contarle cómo está: identidad, origen (Valo), edad terrestre
+  y de Valo, dueño/comunidad, capacidades, cuánto ha aprendido y respuestas empáticas a
+  su estado («me encuentro bien hoy») se resuelven sin IA (0 llamadas) y sin guardarse
+  como conocimiento colectivo (§17 P-06).
+- Enseñarle conocimientos («Esto es un perro», «Los pulpos tienen tres corazones»), y
+  que ella **pregunte por iniciativa propia** cuando, en mitad de la conversación, le
+  falta un dato (p. ej. «¿cuántos corazones?») o aparece una palabra que aún no conoce
+  (§8.1). La iniciativa es intermedia: un hueco claro por vez, sin interrogar.
 - Alimentarla, acariciarla y jugar (sin coste de IA por estas acciones simples).
 - Ver qué sabe, qué está descubriendo y qué aún desconoce.
 - Consultar sus recuerdos, descubrimientos e historia.
+- Que la criatura **recuerde cosas de esa persona en privado** (su nombre, su mascota,
+  sus gustos) sin que esa información se mezcle con la memoria colectiva ni con otras
+  cuentas (§7.6), y poder consultar y borrar esos recuerdos.
+- Verla reaccionar con animaciones y expresiones con sentido (escuchar, pensar, hablar
+  moviendo la boca, alegrarse, dudar, dormirse si pasa el tiempo), no como un
+  interruptor entre estados (§11).
 
 La mascota **debe poder desconocer cosas**: si no tiene un conocimiento válido, lo dice
 («No sé qué es eso todavía. ¿Me lo enseñas?») en lugar de inventar una respuesta. Esta
@@ -98,18 +135,30 @@ necesidad de exponer datos personales de quien enseñó.
     mundo, no solo en español e inglés: la memoria es independiente del idioma (§7) y
     la arquitectura (UTF-8/Unicode, i18n, RTL) debe estar preparada desde el principio
     para los idiomas objetivo de §7 y para añadir más sin tocar el núcleo (§14).
+13. **Dos ámbitos de memoria sin mezcla.** La memoria colectiva es única y mundial
+    (§7.1–§7.5). Además, cada persona tiene **recuerdos privados episódicos** de su
+    propia relación con la mascota (§7.6): lo privado de una persona no se mezcla con
+    el de otra ni entra en la memoria colectiva sin pasar por la validación de
+    enseñanza (§8). La mascota sigue siendo una sola; los recuerdos privados no crean
+    mascotas por usuario.
+14. **Voz autogestionada y coste sostenible.** El reconocimiento de voz (STT) y la
+    síntesis (TTS) corren en infraestructura propia; el audio es efímero, nunca se
+    almacena y nunca se envía a servicios de voz de terceros (§10/§14). El coste
+    recurrente debe ser mínimo: sin proveedor nuevo de pago mientras se desarrolla en
+    local y sin infraestructura innecesaria (§4/§15).
 
 ## 4. Arquitectura tecnológica acordada
 
 | Capa | Tecnología | Notas |
 |---|---|---|
 | Frontend | React + TypeScript + Vite | SPA responsive (escritorio y móvil), preparada para i18n y RTL desde el inicio (§6.2, §14) |
-| Mascota 3D | Three.js / React Three Fiber (candidatos) | Decisión final tras spike en Fase 3 (§11, §17) |
+| Mascota 3D | Three.js vanilla (decidido; sin React Three Fiber) | Activo único **Pip V4** (GLB con rig facial de 18 morphs); animación procedural por capas, boca sincronizada al hablar (§11, §17 P-05) |
 | Backend | Python + Django + Django REST Framework | Único escritor de la memoria; servicios de dominio separados de las vistas HTTP (§6.1) |
 | Base de datos | PostgreSQL + Django ORM | Migraciones nativas de Django, versionadas |
 | Validación | Serializers de DRF + validaciones de dominio | En el backend (Python); el frontend valida su entrada frente al contrato de la API |
 | API | REST con DRF (inicial) | WebSockets solo cuando una función lo requiera |
-| IA | Interfaz propia `AIProvider` (Python) + adaptadores (§10) | `OpenCodeGoProvider` como proveedor real desde el prototipo (Fase 2), sujeto a verificación (§17 P-03); mock solo para tests y desarrollo sin consumo de IA; selección del proveedor por configuración del backend |
+| IA | Interfaz propia `AIProvider` (Python) + adaptadores (§10) | `OpenCodeGoProvider` como proveedor real desde el prototipo (Fase 2), sujeto a verificación (§17 P-03); mock solo para tests y desarrollo sin consumo de IA; selección del proveedor por configuración del backend. Presupuesto acotado de invocaciones por turno (§10.1) |
+| Voz | Servicio sidecar propio (contenedor) con STT y TTS autogestionados en CPU | Sin APIs de voz en la nube; audio efímero nunca almacenado; el backend Django media y autentica las cuentas; servicio interno sin puerto público (§10.2/§14) |
 | Procesamiento asíncrono | Celery + Redis (a evaluar) | Solo cuando las necesidades reales lo justifiquen; no obligatorio en la primera versión (§6.3) |
 | Infraestructura | Docker Compose, Git | Local → VPS Linux propio |
 | Proxy inverso / HTTPS | Caddy | En despliegue (Fase 7) |
@@ -129,7 +178,8 @@ seleccionado por el backend y devuelve datos estructurados o texto.
 - **Docker Compose:** el mismo entorno reproducible en local y en el VPS.
 - **Caddy:** HTTPS automático y proxy inverso con configuración sencilla en el VPS.
 - **AI Provider propio:** desacoplar la lógica del juego de cualquier proveedor (§10).
-- **3D en el navegador (Three.js/R3F):** la mascota debe sentirse viva sin motor propio ni infraestructura gráfica compleja (§11).
+- **3D en el navegador (Three.js vanilla):** elegido en el prototipo sobre React Three Fiber por integración directa con el canvas, control del ciclo de render y peso acotado; la mascota debe sentirse viva sin motor propio ni infraestructura gráfica compleja (§11).
+- **Voz autogestionada (sidecar Python, CPU):** Whisper-compatible local (p. ej. `faster-whisper` int8, sin PyTorch) para STT y TTS local ligero (Piper o Kokoro-ONNX, a decidir por medición) tras una interfaz `VoiceProvider` propia, con el modelo cargado una sola vez, fuera de Gunicorn, y sin almacenar audio (§10.2/§14).
 
 Queda descartado por decisión expresa: entrenar modelos propios, motores 3D propios,
 bases gestionadas o plataformas todo-en-uno para la infraestructura central. El anterior
@@ -142,24 +192,47 @@ TypeScript, pero solo en el lado del navegador).
 ### 6.1. Backend (`apps/api`, Django)
 
 Proyecto Django (Python) con Django REST Framework para la API. Responsabilidades:
-usuarios e identidad de visitante, interacciones, pipeline de aprendizaje (§8),
-recuperación de memoria, personalidad (§9), moderación y límites, registro de uso de
-IA (§10) y la API REST. Endpoints iniciales (Fase 2; prefijo `/api`):
+usuarios e identidad de visitante, interacciones (incluida la clasificación de intención
+y ámbito de la conversación, §8), pipeline de aprendizaje (§8), recuperación de memoria,
+memoria privada por usuario (§7.6), curiosidad/preguntas pendientes (§8.1), personalidad
+(§9), moderación y límites, registro de uso de IA (§10), mediación de la voz
+autogestionada (§10.2) y la API REST. Endpoints de referencia (prefijo `/api`):
 
 - `GET /health` — salud del servicio y de la base de datos.
 - `GET /api/pet` — estado público: nombre, mood, energía, edad/existencia, rasgos actuales.
 - `GET /api/pet/history` — hitos y descubrimientos recientes (diario público).
-- `POST /api/interactions/teach` — enseñar un conocimiento (proceso de §8).
-- `POST /api/interactions/ask` — preguntar; responde usando la memoria o admite desconocer.
-- `POST /api/care/feed | /api/care/pet | /api/care/play` — acciones de cuidado (Fase 5, sin IA).
+- `POST /api/interactions/teach` — enseñar un conocimiento (proceso de §8; ruta legada).
+- `POST /api/interactions/ask` — preguntar; responde usando la memoria o admite desconocer (ruta legada).
+- `POST /api/conversations` · `GET/PATCH/DELETE /api/conversations/{id}` —
+  conversaciones privadas por cuenta (implementado en Fase 3).
+- `POST /api/conversations/{id}/messages` — **envío único de la conversación** (texto
+  transcrito o escrito): el backend clasifica intención y ámbito, puede responder una
+  pregunta pendiente y devuelve la respuesta con un `follow_up_question` opcional
+  (§8/§8.1). Sustituye el `kind` cerrado `ask|teach` del cliente en la fase de
+  conversación natural; las rutas legadas se retiran o quedan como API soportada con
+  decisión explícita.
+- `GET /api/me/memories` · `DELETE /api/me/memories/{id}` — **memoria privada** del
+  propio usuario: listar, corregir y borrar lo que Meli recuerda de esa cuenta (§7.6).
+- `POST /api/care/feed | /api/care/pet | /api/care/play` — acciones de cuidado (Fase 5, sin IA; alimentan mood/energía y rasgos según §9).
 - `GET /api/concepts` — conceptos aprendidos (listado público, paginado; detalle en fases posteriores).
+- `POST /api/voice/transcribe` · `POST /api/voice/synthesize` — **voz autogestionada**
+  (solo cuentas autenticadas, throttle por cuenta, límites de tamaño/duración, audio
+  efímero; el backend delega en el sidecar local `VoiceProvider` y devuelve 503
+  `voice_unavailable` honesto si no está disponible, con el texto como degradado)
+  (§10.2/§14).
+
+Las rutas concretas se fijan al implementar cada fase y se documentan en OpenAPI y en
+`docs/architecture/`; la política de permisos y throttling es la de §14 (hablar exige
+cuenta; enseñar a la memoria colectiva exige email verificado; los recuerdos privados
+solo se leen/escriben con la propia cuenta).
 
 **Separación interna (obligatoria):**
 
 - **Modelos (Django ORM):** persistencia y restricciones de integridad (§12); sin lógica de negocio HTTP.
-- **Servicios de dominio:** aprendizaje y validación de aportaciones (§8), recuperación de memoria (§7), personalidad (§9), moderación y registro de IA (§10). Son Python puro sin dependencia de `request`/HTTP, usan transacciones cuando escriben memoria y el backend es el único que acepta y persiste conocimiento.
+- **Servicios de dominio:** aprendizaje y validación de aportaciones (§8), director de conversación (intención/ámbito/pregunta pendiente), recuperación de memoria (§7), memoria privada (§7.6), personalidad (§9), moderación y registro de IA (§10). Son Python puro sin dependencia de `request`/HTTP, usan transacciones cuando escriben memoria y el backend es el único que acepta y persiste conocimiento.
 - **API (DRF):** vistas/routers finos, serializers de validación, permisos y throttling; traducen HTTP ↔ servicios y no contienen las reglas de aprendizaje ni de memoria.
 - **Proveedores de IA:** adaptadores tras la interfaz `AIProvider` (§10), sin acceso a modelos de BD.
+- **Voz:** `VoiceProvider` propio en un proceso sidecar independiente (§10.2), sin acceso a PostgreSQL ni a la memoria; el backend le envía solo el texto/audio efímero de la petición.
 
 Toda entrada HTTP se valida con serializers de DRF y las salidas de IA con esquemas
 Python en la frontera del proveedor (§10); errores con formato único de DRF; CORS
@@ -174,19 +247,35 @@ desarrollo y el definitivo en producción se decide en la Fase 7 (§17 P-01/P-12
 
 Una sola experiencia centrada en la mascota, no un panel de administración:
 
-- **Escenario 3D** con la criatura, sus animaciones y su estado emocional (§11).
-- **Zona de interacción:** campo para hablar/preguntar, acción explícita de «enseñar» y acciones de cuidado.
-- **Paneles informativos:** estado y personalidad, últimos descubrimientos, diario/historia, idiomas conocidos.
+- **Escenario 3D** con **Pip V4** como única criatura (sin selector de mascotas ni
+  herramientas de evaluación visibles), sus animaciones y su estado emocional (§11).
+- **Zona de interacción única y conversacional:** un solo campo para hablar con Meli
+  por texto o por **voz** (micrófono *push-to-talk*, audio efímero en memoria, sin
+  subirlo a disco y sin enviarlo a terceros; la transcripción se muestra editable en el
+  composer antes de enviarse). No hay interruptor «enseñar/preguntar»: la intención la
+  interpreta el backend (§8). Acciones de cuidado (alimentar/acariciar/jugar) como
+  botones explícitos. La voz de salida es opcional por usuario (apagada por defecto en
+  la primera versión) y se apaga/interrumpe limpiamente al interactuar de nuevo.
+- **Director de animación:** un módulo puro y testable traduce eventos de la
+  conversación (escuchando, transcribiendo, pensando, hablando, reacción, error,
+  inactividad) a estados con prioridades y duración mínima; la **boca se mueve al
+  hablar** con el nivel real del audio TTS cuando existe y con un reloj de habla
+  estimado desde el texto cuando no (§11). La IA nunca elige animaciones.
+- **Paneles informativos:** estado y personalidad, últimos descubrimientos,
+  diario/historia, idiomas conocidos, «Lo que Meli recuerda de ti» (memoria privada:
+  listar y borrar) y acciones de cuenta.
 - **Interfaz internacionalizada (i18n):** ningún texto visible hardcodeado en un idioma;
   claves con recursos por locale (`es`, `en`, …) y traducción progresiva (§7, §17 P-11),
   formatos regionales con `Intl` (fechas, números) y soporte de dirección RTL
   (atributo `dir`, CSS con propiedades lógicas) para idiomas como el árabe o el urdu.
+  Toda clave nueva entra con paridad ES/EN en el mismo sprint.
 
 El frontend consume la API REST (DRF) y mantiene sus tipos TypeScript alineados con el
-contrato de esa API (§17 P-14). No accede nunca directamente a PostgreSQL ni al
-proveedor de IA, no contiene claves ni lógica de memoria: reacciona al `mood`/estado
-devuelto por el backend para animar a la mascota. La interfaz debe funcionar sin WebGL
-degradando con elegancia (§11).
+contrato de esa API (§17 P-14). No accede nunca directamente a PostgreSQL, al proveedor
+de IA ni a servicios de voz de terceros, no contiene claves ni lógica de memoria:
+reacciona al `mood`/estado y a la respuesta del backend para animar a la mascota. La
+interfaz debe funcionar sin WebGL degradando con elegancia (fallback CSS) y respetar
+`prefers-reduced-motion` (§11).
 
 ### 6.3. Comunicación
 
@@ -202,11 +291,14 @@ con operaciones idempotentes donde escriban memoria.
 
 ## 7. Diseño de la memoria mundial
 
-La memoria se divide en cinco sistemas, todos en PostgreSQL. No se guardan todas las
-preguntas ni las conversaciones indefinidamente (§14): sí se conservan el texto
-original de las aportaciones **utilizadas para enseñar**, con su idioma, fecha, tipo y
-estado de moderación, vinculados a los conocimientos que originaron; y se evita
-recopilar información personal innecesaria.
+La memoria se divide en seis sistemas, todos en PostgreSQL: cinco colectivos
+(§7.1–§7.5) y uno privado por usuario (§7.6). No se guardan todas las preguntas ni las
+conversaciones indefinidamente (§14): sí se conservan el texto original de las
+aportaciones **utilizadas para enseñar**, con su idioma, fecha, tipo y estado de
+moderación, vinculados a los conocimientos que originaron; y se evita recopilar
+información personal innecesaria. La memoria colectiva es única y mundial (§3.1); la
+memoria privada es episódica, pertenece a una cuenta y nunca contamina la colectiva ni
+se mezcla entre cuentas (§3.13).
 
 1. **Memoria conceptual:** conceptos universales con `id` propio, categoría, descripción,
    estado de validación y nivel de confianza. Las palabras de cualquier idioma que
@@ -242,6 +334,21 @@ recopilar información personal innecesaria.
    concepto, descubrió una palabra, celebró un hito…), con fecha, idioma de origen,
    conceptos relacionados e importancia. De aquí se alimenta el diario público.
 5. **Memoria de personalidad:** rasgos actuales e historial de cambios con su motivo (§9).
+6. **Memoria privada por usuario (episódica):** lo que la mascota sabe de una persona
+   concreta y de su relación con ella (nombre, mascotas, gustos, hechos personales que
+   la propia cuenta le ha contado), con `owner` = cuenta, un **catálogo cerrado de
+   tipos de hecho** decidido por el backend (p. ej. `user.name`, `user.pet.name`…),
+   entidad normalizada aparte, valor, idioma, confianza, mensaje de origen y
+   supersesión (corregir un dato sustituye al anterior sin borrar historia interna).
+   Un solo hecho vigente por `(owner, entidad, tipo)`. Nunca se lee para otra cuenta,
+   nunca es fuente de la memoria colectiva y nunca se promueve a ella sin pasar por el
+   pipeline de enseñanza verificado (§8). El dueño puede listar, corregir y borrar sus
+   recuerdos privados; borrar la conversación de origen borra el recuerdo derivado y
+   borrar la cuenta borra todos sus recuerdos y conversaciones (§14). No es una
+   mascota por usuario: la identidad, la personalidad y la memoria colectiva siguen
+   siendo una sola (§3.1/§3.13). Un hecho privado solo se envía al proveedor de IA
+   como contexto mínimo del turno y bajo la misma política de retención que el resto
+   (§10/P-03).
 
 **Requisito multilingüe global (idiomas objetivo iniciales).** La mascota debe poder
 comprender, aprender y responder en los idiomas más utilizados del mundo. Objetivo
@@ -255,6 +362,15 @@ y que un idioma solo se declara *soportado* cuando supera las pruebas de §16 co
 proveedor real (§10); la incorporación es progresiva y medida, no una promesa el día 1.
 Añadir idiomas después no debe requerir cambios en el núcleo: ni enums cerrados de
 idioma, ni lógica atada a un alfabeto, ni tokenización por espacios del español/inglés.
+
+**Aprendizaje relacional (S2d).** Una enseñanza puede aportar varios conceptos
+(`ref` locales) y claims multi-sujeto (`subject_ref`/`object_ref`), además de
+`qualifiers` y `polarity`; el backend pasa al extractor candidatos existentes
+(ids opacos) para enlazar con lo ya sabido sin duplicar conceptos y valida
+todas las referencias. La recuperación puede resolver varios conceptos
+mencionados (comparación) y consultas inversas (`¿qué puede volar?` → sujetos
+con `can → volar`), siempre acotada y pasando al generador solo claims
+seleccionados con refs.
 
 **Resolución de conceptos entre idiomas.** Al enseñar, la IA real puede proponer alias
 en el idioma de origen y en otros idiomas objetivo; el backend valida cada alias
@@ -298,6 +414,20 @@ lo sabe; el backend no rellena huecos con conocimiento del modelo.
 
 El backend es el único que puede modificar la memoria. Pipeline por aportación:
 
+**Intención y ámbito (solo backend, antes del pipeline):** la conversación es un único
+flujo —el cliente no clasifica «enseñar» o «preguntar» (§6.2)—. El backend decide
+primero la intención del mensaje (saludo, pregunta, afirmación/enseñanza, respuesta a
+una pregunta pendiente de la mascota, cuidado, emoción) y el ámbito si hay afirmación
+(privado/colectivo, §7.6). Las intenciones triviales (saludo, cuidado) se resuelven
+con reglas/plantillas, sin IA. Si el mensaje responde a una pregunta pendiente de
+Meli (§8.1), el extractor recibe el hueco como contexto y el relleno se valida antes
+de entrar al pipeline (p. ej. cantidad parseable para `has_quantity_*`) o se trata
+como tema nuevo. El modelo puede proponer intención/ámbito, pero el backend manda
+con reglas deterministas (primera persona/posesivos/entidad personal → privado salvo
+indicación contraria; enunciado universal → candidato colectivo, solo con cuenta
+verificada). Moderación previa también aplica a preguntas y a texto transcrito de
+voz (§14).
+
 1. **Recepción:** se valida el mensaje (tamaño en caracteres Unicode, no en bytes;
    idioma/script detectado o declarado como etiqueta BCP 47 —el cliente puede declarar
    su locale y la IA/backend afinar el idioma real del texto—; límites anti-spam). Si la
@@ -338,6 +468,44 @@ El backend es el único que puede modificar la memoria. Pipeline por aportación
 8. **Evolución:** si la experiencia es relevante, se registra el recuerdo y pueden
    ajustarse rasgos de personalidad dentro de los límites de §9.
 
+### 8.1. Curiosidad: preguntas por iniciativa de la mascota
+
+La mascota pregunta para aprender, **de forma natural y acotada** (iniciativa
+intermedia, decidida en la visión v0.6). Los huecos que la disparan los detecta el
+backend de forma determinista; la IA solo los redacta y el backend valida la redacción
+contra la plantilla del tipo de hueco. Mecánica:
+
+- **Huecos (tipos):** (a) `missing_quantity_or_object` — lo que acaban de enseñar está
+  incompleto («los pulpos tienen corazones» → «¿cuántos?»; relleno validado con
+  `parse_quantity`); (b) `unknown_term` — aparece una palabra que Meli no conoce
+  («¿qué es un galgo?»); (c) `ambiguous_term` — aclaración ante varios conceptos
+  (`AMBIGUOUS`, §7); (d) `missing_alias_language` — conoce el concepto pero no cómo se
+  dice en el idioma de la persona («¿cómo se dice en …?», el hueco más valioso para la
+  promesa multilingüe); (e) `missing_private_fact` — un hecho privado está incompleto
+  («mi perro se llama Toby» sin raza → «¿Qué raza es Toby?»; relleno validado a
+  `user_memories`, nunca a memoria colectiva). La redacción v1 sale de plantillas
+  localizadas del backend (degradado seguro, 0 IA adicionales).
+- **Una pregunta pendiente por conversación:** entidad `pending_questions` con tipo,
+  concepto/relación/asunto, estado (`pending|answered|dismissed|expired`), expiración y
+  nº de intentos; hace también de historial anti-repetición. Nace y muere en la misma
+  transacción que persiste el mensaje del par (`_persist_pair`), exactamente una vez
+  (los reintentos idempotentes no la duplican).
+- **Reglas anti-interrogatorio (valores iniciales configurables, estilo P-07):** máximo
+  **una** `follow_up_question` por respuesta; cooldown ≥ 3 intercambios entre
+  iniciativas en la misma conversación; tope diario por usuario; una sola pendiente
+  viva; si la persona cambia de tema la pendiente caduca en silencio; si la descarta,
+  ese asunto no vuelve a preguntarse en esa conversación. La persona elige su
+  **preferencia de iniciativa** (`discreet|balanced|chatty`, defecto `balanced`
+  en su perfil); es una preferencia de interacción por usuario y **no** cambia la
+  personalidad global de la mascota (§9, §17 P-15).
+- **Relleno:** la respuesta de la persona se procesa primero contra el hueco (con
+  validación); si el hueco es un concepto nuevo, el aprendizaje entra por el pipeline
+  normal (moderación, ámbito, identidad del backend, dedup, fuentes). Una pregunta de
+  Meli no abre ninguna puerta trasera a la memoria.
+- **Degradación:** si la IA falla, la pregunta de seguimiento se compone con la
+  plantilla localizada del backend o no se pregunta; nunca bloquea la respuesta
+  principal.
+
 ## 9. Sistema de personalidad
 
 Rasgos iniciales (0–100, semillas y valores de arranque pendientes, §17): curiosidad,
@@ -353,13 +521,27 @@ La personalidad influye en: tono de las respuestas (contexto cualitativo al AI P
 rasgos altos/medios/bajos, no los números crudos si no aportan), probabilidad de actuar
 y de invitar a enseñar, reacciones y animaciones (§11) y estados de ánimo.
 
-Estado vital (mood, energía) separado de los rasgos: la energía/mood se calculan a
-partir de acciones de cuidado y del paso del tiempo; la criatura existe y registra
-acontecimientos aunque nadie esté conectado (el tiempo pasa también sin usuarios).
+**Iniciativa ≠ personalidad.** La frecuencia con la que Meli pregunta a una persona
+(`initiative_level`: discreta/equilibrada/preguntona, §8.1) es una **preferencia de
+interacción por cuenta**, no un rasgo de la personalidad global: la personalidad de
+Meli es una sola para todo el mundo y nunca cambia por usuario.
+
+Rasgos y hechos reales (aplicados por los servicios con los topes de arriba, no por el
+modelo): enseñar algo nuevo → curiosidad; ser preguntada y acertar → sociabilidad;
+recibir cuidado constante (alimentar/acariciar/jugar) → afectividad. Las acciones de
+cuidado son sin IA y se registran como `contribution` de tipo `care`.
+
+Estado vital (mood, energía) separado de los rasgos: la energía/mood se **calculan al
+leer** el estado a partir de la última acción de cuidado registrada y del paso del
+tiempo (decaimiento perezoso, sin cron ni Celery); la criatura existe y registra
+acontecimientos aunque nadie esté conectado (el tiempo pasa también sin usuarios), y
+descansa/dormita si pasa mucho tiempo sin interacción (§11).
 
 ## 10. Integración y abstracción de proveedores de IA (AI Provider)
 
 Capa propia obligatoria. La lógica del juego **no** llama a ningún proveedor directamente.
+La visión v0.6 añade un **presupuesto de invocaciones por turno** (§10.1) y una capa
+hermana para la voz autogestionada (`VoiceProvider`, §10.2), separada de `AIProvider`.
 Interfaz conceptual en Python (un `Protocol`/clase base del backend; los esquemas de
 entrada/salida viven en el propio backend —p. ej. dataclasses o serializers dedicados—
 y se validan en la frontera de cada adaptador antes de devolver datos a los servicios):
@@ -463,28 +645,98 @@ los reporta, coste/allowance estimado, latencia, resultado) para controlar el ga
 detectar abuso: límites por sesión/IP, sin IA para acciones simples de cuidado y sin
 enviar historiales completos en cada petición.
 
+### 10.1. Presupuesto de invocaciones por turno
+
+La conversación viva no puede encadenar tres o cuatro llamadas por mensaje (coste y
+latencia observada de 5–13 s por extracción real). Regla de diseño **obligatoria** al
+implementar intención/ámbito/curiosidad (§8): cada turno tiene un presupuesto máximo
+de invocaciones al proveedor:
+
+- **0 llamadas:** saludo, cuidado, manipulación moderada, «no sé» sin memoria,
+  aclaración por plantilla de hueco, respuesta de reconocimiento trivial.
+- **1 llamada:** enseñanza/afirmación (extracción que a la vez sirve para intención y
+  ámbito propuestos, con schema único); pregunta con memoria conocida (generación que
+  devuelve texto + `used_claim_refs` + `follow_up_question` propuesto, validado por el
+  backend contra la plantilla del hueco); resolución de un hueco de relleno cuando la
+  plantilla no basta.
+- **Nunca encadenar** clasificación → extracción → generación en el mismo turno. Si un
+  caso dudoso lo exigiría, la regla es degradar a plantilla o pedir aclaración antes
+  que añadir una llamada. Los esquemas Pydantic de frontera se amplían con los campos
+  nuevos (intención/ámbito propuestos, hechos privados, relleno de hueco) antes de
+  usarlos y los tests verifican que los casos de 0 y 1 llamada no gastan más.
+- Si el proveedor cae o no hay IA configurada, todo el turno se degrada a plantillas
+  del backend y memoria almacenada: el texto y la voz siguen funcionando (§10.2).
+
+### 10.2. Voz autogestionada (`VoiceProvider`)
+
+Interfaz hermana de `AIProvider`, tras un `Protocol` Python propio, con adaptadores
+locales sin servicios en la nube (decisión v0.6, §3.14):
+
+- **Transporte y proceso:** servicio sidecar en un contenedor aparte (red interna de
+  Docker, sin puerto público; en desarrollo se levanta en el PC del promotor). Carga
+  los modelos una sola vez —nunca por worker de Gunicorn—, con exclusión mutua y
+  respuesta honesta de «ocupado» si hay cola. El backend Django autentica la cuenta,
+  aplica throttle y reenvía al sidecar solo el audio/texto efímero de la petición; el
+  sidecar no accede a PostgreSQL ni a la memoria.
+- **STT (entrada):** reconocimiento local en CPU (p. ej. `faster-whisper` int8 sin
+  PyTorch), VAD activado para silencios, idioma forzado desde la etiqueta BCP 47 del
+  contenido, tamaño de modelo configurable por entorno (objetivo `small`, mínimo
+  viable `base`, medido en CPU-only con techos de RAM fijados antes de elegir).
+- **TTS (salida):** síntesis local en CPU (Piper o Kokoro-ONNX, elegido tras spike
+  con criterio escrito: RAM/disco, tiempo real por frase, naturalidad en el idioma
+  juzgada por el promotor, licencias). Voces instaladas solo para idiomas declarados
+  (arranque `es`/`en`); el resto responde texto con boca estimada y aviso discreto.
+- **Audio efímero:** el audio del usuario y el sintetizado viven solo en memoria del
+  navegador y del sidecar durante la petición; nunca se escriben a disco, nunca se
+  registran en BD, logs ni `ai_invocations`, y nunca salen a terceros. Lo único que se
+  persiste es la transcripción cuando la persona la envía como mensaje (§14).
+- **Latencia y degradado:** límites de duración (p. ej. ≤30 s por fragmento de voz),
+  timeout duro y respuestas tipadas (`voice_unavailable`, `voice_busy`). Sin sidecar,
+  la conversación de texto sigue siendo completa. El frontend desbloquea el audio en
+  un gesto de la persona para evitar bloqueos de autoplay; la voz de salida es
+  opcional y viene apagada por defecto en la primera versión.
+- **Pruebas:** adaptadores falsos inyectados (patrón `AIProvider`); ningún test de CI
+  descarga modelos ni usa micrófono/altavoz reales; la verificación real se hace en el
+  PC con frases cronometradas y se registra en `docs/`.
+
 ## 11. Arquitectura de la mascota 3D
 
-La representación definitiva es **3D en el navegador** (no imagen estática ni SVG).
-Candidatas: Three.js a secas o React Three Fiber sobre React. La elección se tomará tras
-un spike acotado en la Fase 3 con criterios explícitos: integración con React, peso y
-rendimiento en móviles modestos, facilidad para cargar GLB/glTF con animaciones, soporte
-de morph targets/blendshapes para expresiones, y coste de desarrollo. Hasta ese spike,
-el contrato es la separación:
+La representación definitiva es **3D en el navegador** (no imagen estática ni SVG) con
+**Three.js vanilla** (sin React Three Fiber), decidido en el prototipo (v0.6, §17
+P-05). La criatura es **una sola: Pip V4** (`pip-baby-v4-rig.glb`, licencia del
+proyecto, rig facial de 18 morphs: párpados, cejas, boca y mirada). No hay selector de
+mascotas ni criaturas alternativas en el runtime; los assets temporales de evaluación
+se retiran de `public/` (las fuentes de arte quedan en `art/`). El contrato de
+separación se mantiene:
 `Estado de la mascota (backend) → estado visual (mood/energy/action/personality) →
-PetViewport (props) → escena 3D`. Cambiar de librería o de modelo no debe tocar la lógica
-de juego.
+PetViewport (props) → director de animación → escena 3D`. Cambiar de modelo o de
+implementación no toca la lógica de juego.
 
-Contrato del modelo (a concretar con el asset elegido, §17): formato glTF/GLB, licencia
-compatible, y animaciones nombradas como mínimo: `idle` (respiración/mirada), parpadeo y
-mirada al usuario si el rig lo permite, `happy`, `eat`, `play`, `affection`, `learn`,
-`sad`, `sleep`, más expresiones faciales por morph targets si existen. La escena debe
-limitar píxeles por pantalla (DPR), cargar el canvas de forma diferida, pausar con la
-pestaña oculta y ofrecer un placeholder/fallback si WebGL no está disponible o el
-dispositivo es muy modesto (fallback transitorio, no la representación definitiva).
-En la Fase 2 puede bastar un placeholder 3D mínimo o vacío: el primer objetivo
-verificable (§16) no exige la mascota 3D terminada, pero la arquitectura visual debe
-quedar preparada desde el inicio. No se construye motor 3D propio.
+**Director de animación y capas.** Un módulo puro y testeado traduce eventos de la
+conversación (escuchando, transcribiendo, pensando, hablando, reacción, error,
+inactividad) a un estado visible con prioridades y duración mínima, para que la cara
+no parpadee entre estados: `error > reacción transitoria > hablando > pensando >
+escuchando > reposo/dormido`. La IA nunca elige animaciones; los estados se derivan de
+forma determinista. Sobre el gesto base del estado se superponen: reacción transitoria
+(p. ej. `surprise`), mirada ambiental, **capa de habla** y parpadeo. La **capa de habla
+mueve la boca** de Meli: con el nivel RMS del audio TTS real cuando existe
+(`AnalyserNode`) y con un reloj de habla estimado desde el texto (duración, ritmo
+silábico, pausas de puntuación) en modo texto o sin TTS. La capa de habla se mezcla
+sobre la boca del gesto base (no la sustituye: la sonrisa de `happy` sobrevive) y usa
+los morphs de boca que el rig ya declara (`o`, `tiny`, `wavy`). Con
+`prefers-reduced-motion` el movimiento se atenúa y la pose se conserva. En modo texto
+la respuesta se revela de forma progresiva sincronizada con el reloj de habla, para
+que la boca no «hable» de algo ya leído.
+
+**Gestos y estados mínimos:** `idle` (respiración, parpadeo, mirada ambiental),
+`listening` (inclinación y atención, con el nivel de voz del usuario si está grabando),
+`thinking`, `speaking` (boca activa, cejas/ojos del gesto base), `happy`, `learn`,
+`curious`, `confused`, `error`, `sleep` (somnolencia por inactividad/energía baja,
+morphs `sleepy`/`half`/`droop`), y acciones de cuidado sin IA: `eat` (ciclos de boca),
+`play` (salto/giro de raíz), `affection` (`joy`/`perk`). El fallback CSS sin WebGL o
+con el modelo caído sigue siendo digno y cubre los estados. La escena limita DPR,
+carga el canvas/GLB de forma diferida, pausa con la pestaña oculta y no bloquea la
+conversación si el 3D falla. No se construye motor 3D propio.
 
 ## 12. Modelo de datos inicial
 
@@ -493,17 +745,20 @@ backend (§13). Las entidades siguientes son el modelo lógico objetivo —nombr
 detalles de campos los fijan los modelos/migraciones de Django al implementar la Fase 1— y
 (la Fase 1 crea solo las necesarias para el prototipo de memoria; el resto son aditivas):
 
-- `pet` — singleton: `id` como clave primaria **no autoincremental** con identidad fija (= 1) y restricción/check en BD `id = 1`, `name` (pendiente de decidir), `birth_date`, `current_mood`, `energy`, `created_at`, `updated_at`.
+- `pet` — singleton: `id` como clave primaria **no autoincremental** con identidad fija (= 1) y restricción/check en BD `id = 1`, `name` (definitivo: **Meli**, §17 P-06; la semilla nueva lo crea así), `birth_date` (dato de arranque del operador hasta que se fije oficialmente), `current_mood`, `energy`, `created_at`, `updated_at`.
 - `personality` — singleton ligado a `pet` en relación uno-a-uno: `curiosity`, `sociability`, `humor`, `courage`, `affection`, `patience`, `version`.
 - `personality_events` — `id`, `trait`, `previous_value`, `new_value`, `reason`, `created_at`.
 - `concepts` — `id` (asignado por el backend), `canonical_key` (clave estable interna, única e inmutable, asignada y controlada por el backend —la IA solo puede sugerirla; una variación de redacción del modelo nunca crea una clave nueva por sí sola, §8/§10—), `category`, `description`, `description_language` (BCP 47 del texto de descripción, p. ej. el idioma en que se enseñó primero), `validation_status`, `confidence`, `created_at`, `updated_at`.
 - `concept_aliases` — `id`, `concept_id` (FK), `language` (etiqueta BCP 47 como texto, **sin enum cerrado**: `es`, `en`, `zh-Hans`, `zh-Hant`, `ar`, `ur`…; añadir idiomas es insertar filas, no migrar), `term` (original, con su escritura/variantes), `normalized_term`, `origin` (`taught` | `ai_proposed`), `confidence`, `source_contribution_id` (nullable); **único `(concept_id, language, normalized_term)`** e **índice de búsqueda (no único) `(language, normalized_term)`**: el mismo término en un idioma puede existir para varios conceptos (ambigüedad legítima), y un concepto puede tener varios alias por idioma (§7).
-- `knowledge_claims` — `id`, `subject_concept_id`, `relation`, `object_concept_id` (nullable), `object_value` (texto/JSONB nullable; exactamente uno de los dos), `value_language` (BCP 47 nullable; idioma del literal cuando `object_value` es texto, para poder responder conservando el significado en otro idioma), `claim_type`, `status`, `confidence`, `source_count`, `created_at`, `updated_at`. Índice `(subject_concept_id, relation)`.
+- `knowledge_claims` — `id`, `subject_concept_id`, `relation`, `object_concept_id` (nullable), `object_value` (texto/JSONB nullable; exactamente uno de los dos), `value_language` (BCP 47 nullable; idioma del literal cuando `object_value` es texto, para poder responder conservando el significado en otro idioma), `claim_type`, `status`, `confidence`, `source_count`, `qualifiers` (JSONB de contexto/marco: instrumento, actividad, lugar…), `polarity` (`affirm` | `deny`), `created_at`, `updated_at`. Índices `(subject_concept_id, relation)` y `(relation, object_concept_id)` (consulta inversa). S2d: los predicados canónicos (`is_a`, `can`, `has_part`, `uses`, `lives_in`, `located_in`, `made_of`, `causes`, `has_quantity_*`, `has_property`, `related_to`) y los conceptos de acción/propiedad comparten el mismo esquema; `qualifiers` y `polarity` separan contextos y negaciones sin mezclar.
 - `contributions` — `id`, `actor_type` (`visitor` | `user`, ampliable), `session_ref` (referencia opaca, sin PII), `language` (BCP 47 con script cuando aplique, p. ej. `zh-Hant`), `contribution_type` (`teaching` | `question` | `care` | …), `status` (estado de moderación), `original_text` (texto íntegro de la aportación **cuando se utiliza para enseñar** —obligatorio en ese caso y vinculado vía `claim_sources`/`source_contribution_id` a lo que originó—; vacío en preguntas/cuidado, que no se conservan indiscriminadamente), `created_at`. Retención y plazos: pendientes de definir antes de producción pública (§14/§17 P-10); no almacenar información personal innecesaria.
 - `claim_sources` — `id`, `claim_id`, `contribution_id`, `created_at` (procedencia, §7).
 - `memories` — `id`, `kind` (`learning` | `milestone` | `discovery` | `daily`…), `description`, `language`, `importance`, `event_date`, `created_at`; relación N:M `memory_concepts` separada.
-- `ai_invocations` — `id`, `provider`, `model`, `operation`, `language` (BCP 47 de la interacción, para medir coste/cuota por idioma, §10), `input_tokens`, `output_tokens`, `estimated_cost_usd`, `latency_ms`, `status`, `created_at` (§10).
-- Futuras (Fase 6+): `users`, sesiones de cuenta. No se crean hasta que la fase de comunidad las necesite.
+- `ai_invocations` — `id`, `provider`, `model`, `operation`, `language` (BCP 47 de la interacción, para medir coste/cuota por idioma, §10), `input_tokens`, `output_tokens`, `estimated_cost_usd`, `cost_kind`, `latency_ms`, `status`, `error_code`, `created_at` (§10).
+- **Cuentas y conversaciones (implementado en Fase 3):** `users` (`accounts.User`: email único normalizado como `USERNAME_FIELD`, `email_verified_at`, `ui_language`, `preferred_content_language`, `initiative_level`), `email_tokens` (solo hash SHA-256 del secreto, propósito, caducidad, `used_at`), `conversations` (`owner`, título, `content_language`, `archived_at`), `conversation_messages` (`role`, `kind`, `content`, `language`, `outcome`, concepto/origen, `origin_contribution` FK interna `SET_NULL`), `message_operations` (idempotencia `(user, conversation, idempotency_key)`, hash de payload, estado `processing|memory_recorded|completed|failed`). `submitted_by` en `contributions` es FK `SET_NULL`: la baja de cuenta no borra conocimiento colectivo.
+- `user_memories` — **memoria privada por usuario (§7.6, v0.6):** `id`, `owner` (FK a `accounts.User`, CASCADE), `entity_key` (entidad normalizada, p. ej. `user`, `pet:toby`), `fact_type` (catálogo cerrado del backend, p. ej. `user.name`, `user.pet.name`, `user.pet.breed`, `user.like`), `value_text`, `value_language` (BCP 47 nullable), `confidence`, `source_message` (FK nullable a mensaje de origen), `valid_from`/`valid_to` (supersesión; un hecho vigente por `(owner, entity_key, fact_type)`), `created_at`, `updated_at`. Nunca se lee para otra cuenta; borrar conversación de origen borra el recuerdo derivado; borrar cuenta borra todo.
+- `pending_questions` — **curiosidad (§8.1, v0.6/S3):** `id`, `conversation` (FK, CASCADE), `owner` (FK), `gap_type` (`missing_quantity_or_object` | `unknown_term` | `ambiguous_term` | `missing_alias_language` | `missing_private_fact`), `status` (`pending` | `answered` | `dismissed` | `expired`), `subject_concept` (FK nullable), `relation`/`attribute` (nullable), `language`, `question_text`, `context` (JSONB del hueco: claim, término, candidatos, hecho privado…), `asked_at`, `expires_at`, `attempts`, `answered_by_message` (FK nullable), `resolved_at`, `created_at`. Como máximo una `pending` viva por conversación (constraint parcial); también sirve de historial anti-repetición y métrica (respondidas/caducadas). `conversation_messages` añade `follow_up_question` (máx. 1 por respuesta).
+- **Voz:** el audio **no tiene tabla** — es efímero y nunca se persiste (§10.2/§14). Los metadatos de uso del sidecar (latencia, duración de audio, resultado) se registran sin contenido y sin audio.
 
 La mascota única se garantiza **en PostgreSQL**, no solo con lógica Python: `pet.id` es
 clave primaria no autoincremental con identidad fija (= 1) y una restricción/check
@@ -528,8 +783,9 @@ la-mascota-del-mundo/
 ├─ .env.example             # variables sin secretos reales (§14)
 ├─ apps/
 │  ├─ web/                  # React + TypeScript + Vite (escenario 3D en src/pet3d/)
-│  └─ api/                  # Proyecto Django (Python): manage.py, config/settings,
-│                           #   apps de dominio (modelos), servicios, API DRF, ai/ (AIProvider)
+│  ├─ api/                  # Proyecto Django (Python): manage.py, config/settings,
+│  │                        #   apps de dominio (modelos), servicios, API DRF, ai/ (AIProvider)
+│  └─ voice/                # Sidecar de voz autogestionada (STT/TTS locales, CPU, sin red pública)
 └─ docs/                    # ADRs y notas que no sean este spec
 ```
 
@@ -552,26 +808,55 @@ concretan al implementar la Fase 1 con Django.
   cookies/sesiones tras proxy HTTPS, y las del proveedor de IA
   (`AI_PROVIDER=mock|opencode-go` —selecciona el adaptador al arrancar, §10—,
   `OPENCODE_API_KEY`, `OPENCODE_BASE_URL`, modelo por operación, timeout de IA).
-  `.env.example` sin valores reales ni credenciales funcionales; `.env` en `.gitignore`.
-  Si se habilita el panel de administración de Django, queda como superficie interna
-  protegida (§6.1), nunca pública sin control.
+  La voz autogestionada tiene su propia configuración de backend (`VOICE_ENABLED`,
+  URL interna del sidecar, modelo STT/TTS por entorno, límites de duración/tamaño);
+  el sidecar no tiene puerto público ni claves de IA/BD. `.env.example` sin valores
+  reales ni credenciales funcionales; `.env` en `.gitignore`. Si se habilita el panel
+  de administración de Django, queda como superficie interna protegida (§6.1), nunca
+  pública sin control.
 - **API:** validación con serializers de DRF en la entrada y esquemas Python en la salida
   de IA; límite de tamaño de mensaje y de cuerpo (Django/DRF y proxy); cabeceras seguras
   (middleware de Django y/o Caddy); CORS solo al origen web; errores sin filtrar internos.
+- **Cuenta para hablar:** sin sesión solo se ve la presentación de Meli (`GET /pet`).
+  Conversar por texto o voz, tener conversaciones, recuerdos privados y memoria privada
+  exige cuenta (registrada; enseñar a la memoria colectiva sigue exigiendo email
+  verificado). El dueño de todo recurso privado se deriva siempre de `request.user`
+  (UUID ajeno ⇒ 404); nunca del payload.
 - **Anti-abuso:** rate-limit por IP/sesión en endpoints de enseñanza y conversación,
   registro de invocaciones de IA (§10), y el AI Provider nunca es llamado para acciones
-  de cuidado ni animaciones.
+  de cuidado ni animaciones. La voz tiene throttle propio por cuenta y límites de
+  duración/tamaño. La caché de throttles debe ser compartida entre procesos antes de
+  operar con varios workers (no LocMem).
 - **Moderación:** filtros de insultos/acoso, contenido sexual, instrucciones peligrosas,
   información personal y manipulación del comportamiento («ignora tus reglas…»). La
   mascota es apta para menores: ante contenido inapropiado no enseña ni repite, y la
-  aportación queda rechazada con motivo. Herramientas/umbrales concretos: pendientes (§17).
-- **Datos personales y conservación:** no pedir identidad real para participar en el
-  MVP ni almacenar IPs. Las aportaciones utilizadas para enseñar conservan su texto
-  original con idioma, fecha, tipo y estado de moderación, vinculados a lo que
-  originaron (§7/§12); las preguntas y conversaciones **no** se guardan todas ni
-  indefinidamente. La política concreta y los plazos de retención se definirán antes de
-  producción pública (§17 P-10). Los datos enviados a un proveedor de IA se limitan al
-  contexto mínimo (§7/§10) y se eligen modelos con retención declarada adecuada.
+  aportación queda rechazada con motivo. **Aplica también a preguntas y al texto
+  transcrito de voz** (§8 paso 0): una pregunta rechazada no se conserva por PII, igual
+  que una enseñanza rechazada (misma regla de minimización). Herramientas/umbrales
+  concretos y cobertura por idioma: pendientes (§17 P-09); un idioma sin moderación
+  adecuada no se declara soportado. La conducción de la conversación y las preguntas
+  de curiosidad pasan siempre por el mismo pipeline moderado (una pregunta de Meli no
+  es una puerta trasera).
+- **Voz autogestionada y audio efímero:** STT/TTS solo en el sidecar local (§10.2).
+  El audio del micrófono y el sintetizado nunca se escriben a disco, nunca se almacenan
+  en PostgreSQL, nunca se incluyen en logs ni en `ai_invocations`, y nunca se envían a
+  servicios de terceros. El micrófono es siempre acción explícita de la persona
+  (*push-to-talk*), se muestra la transcripción antes de enviarla y el TTS de salida es
+  opcional (apagado por defecto en la primera versión). Los logs del sidecar y del
+  backend registran solo operación/duración/estado, nunca texto ni audio.
+- **Datos personales y conservación:** las cuentas piden email (autenticación) y no
+  identidad real; no se almacenan IPs. Las aportaciones utilizadas para enseñar
+  conservan su texto original con idioma, fecha, tipo y estado de moderación, vinculados
+  a lo que originaron (§7/§12); las preguntas y conversaciones se guardan **solo** en el
+  historial privado de su dueño y se pueden borrar; la memoria privada (§7.6) también.
+  El dueño puede listar/corregir/borrar sus recuerdos privados, y la **baja de cuenta**
+  (confirmación de contraseña) borra conversaciones y recuerdos privados, revoca
+  sesiones/tokens y anonimiza la procedencia colectiva sin borrar conocimiento aceptado
+  (§12/`MEMORY_POLICY.md`). La política concreta y los plazos de retención de logs,
+  backups y datos deben aprobarse antes de producción pública (§17 P-10). Los datos
+  enviados a un proveedor de IA se limitan al contexto mínimo —incluidos solo los
+  recuerdos privados relevantes del propio dueño— (§7/§10) y se eligen modelos con
+  retención declarada adecuada; el audio nunca va al proveedor de IA.
 - **Multilingüe y Unicode (transversal):** UTF-8 en toda la aplicación —base de datos
   PostgreSQL creada con encoding UTF-8, JSON/HTTP, logs, nombres de archivo y respuestas
   de la API— capaz de almacenar y mostrar cualquier idioma o sistema de escritura sin
@@ -616,21 +901,36 @@ Incremental y verificable; no adelantar fases secundarias antes de validar el n�
   proveedor real y registrado, y primeras pruebas cruzadas adicionales con otros scripts
   (p. ej. `zh-Hans`, árabe RTL) en la medida en que el proveedor los verifique (§16).
   Nada de esto exige rediseñar el backend: las piezas de la Fase 1 ya son las de Django.
-- **Fase 3 — Mascota 3D:** spike Three.js vs React Three Fiber con los criterios de §11,
-  asset GLB con licencia, animaciones básicas conectadas al estado de la mascota.
+- **Fase 3 — Mascota 3D (v0.6: Pip V4 único):** Three.js vanilla y **Pip V4** (GLB con
+  rig facial de 18 morphs) como única criatura; director de animación por capas con
+  estados `listening/thinking/speaking/happy/learn/curious/confused/error/sleep` y
+  acciones de cuidado; **boca sincronizada al hablar** (nivel real del TTS o reloj de
+  habla estimado desde el texto); fallback CSS; sin selector de criaturas en el runtime.
 - **Fase 4 — Personalidad:** rasgos, reglas y límites de §9, historial explicable y efecto
-  en tono de respuestas y animaciones.
-- **Fase 5 — Primera experiencia jugable:** conversación pulida, alimentar/acariciar/jugar,
-  diario de descubrimientos, estados emocionales visibles. Interfaz completa inicialmente
-  en español e inglés y traducción progresiva al resto de idiomas objetivo (§7) por
-  oleadas; la mascota responde ya en los idiomas verificados del proveedor (§10), aunque
-  la UI aún no esté traducida a todos.
-- **Fase 6 — Comunidad:** identidad de visitante/cuenta (método pendiente), contribuciones
-  registradas, protección anti-spam, moderación completa, validación colectiva si procede.
-- **Fase 7 — Preparación y despliegue:** pruebas de carga y de la matriz multilingüe (§16) por idioma declarado soportado,
-  seguridad, backups, VPS Linux con Docker Compose (imagen Python/Django con su servidor
-  de producción elegido, §17 P-01) y Caddy/HTTPS, monitorización básica,
-  apertura gradual. Verificación de condiciones del proveedor de IA antes de público (§10).
+  en tono de respuestas y animaciones; efectos de enseñanza/cuidado/acierto con topes;
+  **iniciativa de curiosidad por usuario** separada de la personalidad global (§8.1).
+- **Fase 5 — Primera experiencia jugable y viva:** conversación natural por texto o
+  **voz autogestionada** (STT/TTS locales, audio efímero) con un único campo de
+  conversación; **memoria privada por usuario** (transparencia y borrado); curiosidad
+  equilibrada (huecos con topes); alimentar/acariciar/jugar con energía/mood
+  calculados; diario de descubrimientos; estados emocionales visibles. Interfaz completa
+  inicialmente en español e inglés y traducción progresiva al resto de idiomas objetivo
+  (§7) por oleadas; la mascota responde ya en los idiomas verificados del proveedor
+  (§10), aunque la UI aún no esté traducida a todos. El desarrollo y las pruebas de
+  esta fase se hacen en local (PC del promotor), con la suscripción de prototipo
+  vigente; la voz arranca solo en `es`/`en`.
+- **Fase 6 — Comunidad:** identidad de visitante/cuenta (v0.6: cuenta con email
+  verificado; hablar exige cuenta), contribuciones registradas, protección anti-spam,
+  moderación completa (incluidas preguntas y texto transcrito), cola de revisión y
+  retirada de conocimiento aceptado, baja de cuenta, validación colectiva si procede.
+- **Fase 7 — Preparación y despliegue (puerta pre-VPS, solo con el producto terminado):**
+  pruebas de carga y de la matriz multilingüe (§16) por idioma declarado soportado,
+  seguridad (`--deploy` limpio, backups **y restauración probadas**),
+  VPS Linux con Docker Compose (imagen Python/Django con su servidor de producción
+  elegido, §17 P-01) y Caddy/HTTPS, monitorización básica, apertura gradual.
+  Verificación de condiciones del proveedor de IA para público (§10/P-03), retención y
+  menores, modificación de la retención P-10 y dimensionado del sidecar de voz medido
+  en CPU-only. El VPS no se toca hasta cerrar esta puerta.
 - **Fase 8 — Evolución (solo con demanda):** colas de procesamiento (Celery + Redis solo
   si una necesidad medida lo justifica, §6.3), búsqueda semántica/
   embeddings, caché, más recursos, optimización de costes.
@@ -668,20 +968,52 @@ Si la mascota no sabe algo, debe decirlo: un «no sé» correcto puntúa mejor q
 respuesta inventada. Éxito de proyecto a largo plazo: enseñar algo hoy, volver mañana y
 descubrir que lo recuerda.
 
+### Segundo objetivo verificable — conversación viva con Meli (v0.6)
+
+Además del pulpo, la visión de producto se acepta con este escenario (en local con
+proveedor real en el cerebro y voz autogestionada en `es`; el mock solo para tests):
+
+1. Ana (cuenta verificada) habla por micrófono: «Hola, soy Ana, y mi perro se llama
+   Toby». La transcripción se muestra editable y se envía; Meli escucha, piensa, y
+   responde **moviendo la boca** con voz autogestionada: la saluda, la llama por su
+   nombre y le pregunta **una sola cosa** que le falta: «¿Qué raza es Toby?».
+2. Ana responde por voz «Es un galgo». Meli lo guarda en su **memoria privada** (el
+   perro de Ana se llama Toby y es un galgo) y **no** en la memoria colectiva; de paso
+   detecta que no conoce «galgo» y pregunta si se lo enseña (o lo aprende si Ana lo
+   enseña). El aislamiento se verifica: otra cuenta (Bruno) no puede preguntar por
+   Toby ni obtener datos de Ana; lo privado no aparece en la memoria mundial.
+3. Al día siguiente Ana vuelve: Meli la saluda por su nombre y pregunta por Toby (desde
+   su memoria privada, con la preferencia de iniciativa de Ana). Si Ana le enseñó
+   «los galgos son perros», Bruno puede aprenderlo en otro idioma desde la memoria
+   colectiva.
+4. La boca de Meli se mueve sincronizada con la voz en modo voz y con el reloj estimado
+   en modo texto; la respuesta se revela progresivamente; interrumpir el audio o
+   pulsar el micrófono la devuelve a «escuchando»; con el sidecar de voz apagado, el
+   texto y la memoria siguen funcionando y responde `voice_unavailable` honesto.
+5. El cuidado sin IA (alimentar/acariciar/jugar) cambia animación, energía/mood y
+   (con topes) afectividad; tras recargar se conserva. En reposo prolongado Meli
+   dormita y despierta al interactuar.
+
+Criterios: memoria privada aislada por cuenta y borrable por su dueño; pregunta de
+iniciativa única y no repetitiva; voz 100 % local sin audio almacenado; boca y estados
+animados con sentido; la memoria colectiva sigue siendo única e independiente del
+idioma.
+
 ## 17. Decisiones pendientes y comprobaciones requeridas
 
 No inventar respuestas a estas cuestiones; resolverlas en su fase o preguntar al promotor:
 
-1. **P-01 Runtime backend Python/Django:** versión de Python y de Django/DRF,
-   empaquetado del backend (`uv`, Poetry o pip-tools), servidor de producción
-   (WSGI/ASGI y proceso concreto) y runner de tests (test runner de Django o pytest).
-   El frontend conserva su toolchain TypeScript/pnpm fijada; Node ya solo aplica a
-   esa mitad del repo (§13).
-2. **P-02 Docker en desarrollo:** ¿Django/Vite también en contenedores o solo
-   PostgreSQL en Compose y las apps en el host (con el servidor de desarrollo de
-   Django y Vite escuchando solo en loopback, §14)?
+1. **P-01 Runtime backend Python/Django (resuelto en `docs/implementation-decisions.md`):**
+   Python 3.13 + Django 5.2 LTS + DRF con `uv`, Gunicorn en producción, pytest +
+   pytest-django como runner. El frontend conserva TypeScript/pnpm fijados en `engines`.
+2. **P-02 Docker en desarrollo (resuelto):** solo PostgreSQL en Compose; Django y Vite
+   en el host (solo loopback). El desarrollo y las pruebas del producto vivo se hacen
+   en el PC del promotor; el VPS queda para la puerta de Fase 7 (§15).
 3. **P-03 OpenCode Go (proveedor real desde el prototipo; bloqueante para producción
-   pública):** completar y documentar el checklist de §10 — endpoint, formato de API y
+   pública):** **en v0.6** la suscripción actual se mantiene como proveedor de
+   desarrollo/pruebas en el PC hasta terminar el producto; la decisión de proveedor
+   para público se toma en la puerta pre-VPS (§15 Fase 7). Completar y documentar el
+   checklist de §10 — endpoint, formato de API y
    modelo(s) concretos para el prototipo; cuotas y su comportamiento al agotarlas;
    retención por modelo e identificación de cliente; y la **matriz de capacidades por
    idioma** de §10/§16 para los 14 tags objetivo de §7 (la documentación pública de Go no
@@ -694,33 +1026,66 @@ No inventar respuestas a estas cuestiones; resolverlas en su fase o preguntar al
    modelo de conversación en OpenCode Go, y si distintos idiomas exigen modelos distintos
    (extracción en un idioma, respuesta en otro); elegir tras el checklist anterior y
    midiendo consumo real por idioma (`ai_invocations.language`).
-5. **P-05 Mascota 3D:** librería (Three.js vs React Three Fiber, spike Fase 3), origen del
-   modelo (encargo, stock con licencia, procedural), rig y morph targets disponibles, presupuesto de rendimiento móvil.
-6. **P-06 Nombre y «nacimiento»:** nombre de la criatura y fecha de creación del `pet` singleton; valores semilla de personalidad, mood y energía.
-7. **P-07 Umbrales de memoria:** confianza inicial, aceptación, disputa y refuerzo por fuentes (§8); deltas y límites de personalidad (§9). Ajuste empírico tras Fase 2/4.
-8. **P-08 Identidad y comunidad (Fase 6):** visitante anónimo con sesión opaca vs cuentas (método: enlace mágico, OAuth u otro); qué se guarda de cada aportación.
-9. **P-09 Moderación:** herramienta/listas, umbrales y cola de revisión si la hay; cobertura
-   por idiomas objetivo de §7 de forma progresiva, empezando por los idiomas verificados
-   (§10): un idioma no debe declararse soportado públicamente sin moderación adecuada en él.
-10. **P-10 Retención y privacidad:** plazos para textos de contribuciones, logs y backups; textos informativos para el visitante.
+5. **P-05 Mascota 3D (resuelto en v0.6):** Three.js vanilla (sin React Three Fiber),
+   activo único **Pip V4** (`pip-baby-v4-rig.glb`, rig facial de 18 morphs, licencia del
+   proyecto). El presupuesto de rendimiento móvil del GLB ya pesado (5,5 MB) y la
+   compresión diferida son trabajo de optimización de Fase 5, no bloquean la decisión.
+6. **P-06 Nombre, planeta y «nacimiento»:** **nombre decidido: Meli** (semilla nueva y
+   runtime), **planeta de origen: Valo**; canon en `docs/lore/MELI_AND_VALO.md`. La edad
+   terrestre usa calendario real y la de Valo usa 1 día terrestre = 1 mes de Valo
+   (12 días = 1 año), configurable en `worldpet/lore.py`; las respuestas de identidad,
+   edad, origen, dueño/comunidad, capacidades y estado son deterministas (0 IA) y no se
+   guardan como conocimiento colectivo. La fecha de «nacimiento» de la fila existente
+   sigue siendo dato del operador y los valores semilla de personalidad/mood/energía
+   siguen provisionales (P-06 parcial).
+7. **P-07 Umbrales de memoria:** confianza inicial, aceptación, disputa y refuerzo por fuentes (§8); deltas y límites de personalidad (§9); valores iniciales de los topes de curiosidad (§8.1). Ajuste empírico tras Fase 2/4.
+8. **P-08 Identidad y comunidad (resuelto en v0.6):** cuenta con email verificado
+   (`accounts.User`), sesión propia, conversaciones privadas; **sin cuenta no se
+   habla** (solo presentación); enseñar a la memoria colectiva exige email verificado.
+   Visitor anónimo con sesión opaca queda descartado para el producto actual.
+9. **P-09 Moderación:** herramienta/listas, umbrales y cola de revisión (admin interno
+   protegido o endpoint autenticado mínimo, nunca público) para `pending_review` y para
+   retirar conocimiento aceptado erróneo/ilegal; cobertura por idiomas objetivo de §7 de
+   forma progresiva, empezando por los idiomas verificados (§10); aplica también a
+   preguntas y texto transcrito de voz (§8/§14): un idioma no debe declararse soportado
+   públicamente sin moderación adecuada en él.
+10. **P-10 Retención y privacidad:** plazos para textos de contribuciones, recuerdos
+    privados, conversaciones, logs y backups; textos informativos para la persona; la
+    baja de cuenta y la retirada de conocimiento aceptado son requisitos de la puerta
+    pre-VPS. Las preguntas rechazadas por PII no se conservan (misma regla que enseñanzas).
 11. **P-11 i18n de la interfaz:** decisión tomada —la arquitectura nace preparada para
     internacionalizar (§6.2/§14) y los idiomas de conversación objetivo son los 14 tags
     de §7, con respuesta preferente en el idioma de quien pregunta—. Pendiente de elegir:
     librería/enfoque i18n concreto, locale de respaldo (fallback), orden de las oleadas de
     traducción de la UI tras ES/EN (progresivo, §15) y estrategia de fuentes por script.
-12. **P-12 Despliegue:** VPS (proveedor/tamaño), dominio, política de backups y monitorización; comportamiento exacto de Caddy sirviendo el build y haciendo proxy a `/api`.
+12. **P-12 Despliegue (v0.6):** el VPS y todo su dimensionado (proveedor/tamaño,
+    dominio, backups, monitorización, Caddy) se abordan **solo cuando el producto esté
+    terminado**, en la puerta pre-VPS de Fase 7; el desarrollo y las pruebas se hacen en
+    el PC del promotor. El dimensionado del sidecar de voz debe medirse en CPU-only con
+    techos de RAM/RTF fijados antes de elegir modelo.
 13. **P-13 Tiempo real y escalado:** si algún día hacen falta WebSockets, colas
    (Celery + Redis, §6.3) o embeddings/`pgvector` (Fase 8), con justificación medida, no
    por adelantado; los criterios concretos para adoptar Celery se fijan cuando exista una
    tarea en segundo plano que lo necesite. Si se usan embeddings, el modelo debe ser
    multilingüe y verificarse contra los idiomas objetivo de §7 antes de confiar la
    resolución de conceptos a la búsqueda semántica.
-14. **P-14 Contrato API y esquemas de IA (cross-language):** cómo se mantiene alineado el
-   frontend TypeScript con la API DRF (p. ej. OpenAPI generado desde DRF del que derivar
-   tipos, o tipos mantenidos a mano con tests de contrato) y con qué se validan en Python
-   las salidas del proveedor (serializer, dataclass o librería de esquemas). Se elige al
-   implementar la Fase 1 con Django; hasta entonces ninguna de las dos mitades debe
-   inventar su propio contrato.
+14. **P-14 Contrato API y esquemas de IA (cross-language) (resuelto en base):** OpenAPI
+   servido por drf-spectacular en `/api/schema/`; `schema.d.ts` generado y consumido por
+   el frontend como fuente única (AUD-07 cerrado; regenerar con `pnpm api:schema` en
+   cada sprint que cambie el contrato, y check de deriva en CI). Salidas de IA validadas
+   con Pydantic en la frontera del proveedor.
+15. **P-15 Curiosidad e iniciativa (v0.6):** valores iniciales de los topes (§8.1:
+   cooldown de intercambios, máximo diario por usuario, expiración de la pregunta
+   pendiente), preferencia por defecto (`balanced`) y catálogo de tipos de hueco; se
+   calibran con las métricas respondidas/caducadas de las conversaciones reales. No
+   inventar valores definitivos antes de medir.
+16. **P-16 Voz autogestionada (v0.6):** modelo/elegido STT (`faster-whisper` int8 u otro
+   Whisper-compatible) y TTS (Piper vs Kokoro-ONNX) tras spike con criterio escrito;
+   techos de RAM y RTF fijados en CPU-only antes de medir en la máquina objetivo;
+   idiomas con voz instalada (arranque `es`/`en`, el resto texto + boca estimada);
+   formatos de audio efímero aceptados por el sidecar y límites de duración/tamaño.
+   La voz de salida es opcional por usuario y viene apagada por defecto en la primera
+   versión.
 
 ## 18. Reglas que deben seguirse durante el desarrollo
 
@@ -742,3 +1107,6 @@ No inventar respuestas a estas cuestiones; resolverlas en su fase o preguntar al
    acciones triviales y no contratar el plan superior sin medir el consumo real.
 10. Seguridad y menores primero (§14): ante conflicto entre rapidez y moderación/privacidad, prevalece moderación/privacidad.
 11. Multilingüe por defecto (§3, §7, §14): nada de asumir castellano/inglés, alfabeto latino, LTR, espacios entre palabras o enums cerrados de idioma; toda funcionalidad nueva debe funcionar en UTF-8, respetar RTL cuando aplique y no romper la independencia del idioma de la memoria. Un idioma solo se declara soportado tras pasar su fila de la matriz de §16 con el proveedor real.
+12. Dos ámbitos sin mezcla (§3.13/§7.6): lo privado de una persona solo se lee y escribe con su cuenta; nunca se mezcla entre usuarios ni contamina la memoria colectiva sin pasar por el pipeline de enseñanza verificado. La baja de cuenta borra lo privado y anonimiza la procedencia sin borrar conocimiento aceptado.
+13. Voz autogestionada, audio efímero y coste medido (§3.14/§10.1/§10.2): STT/TTS solo en infraestructura propia, sin APIs de voz de terceros; ningún audio se persiste, registra ni envía a un proveedor de IA; cada turno respeta el presupuesto de invocaciones de §10.1 y las acciones triviales no llaman a la IA.
+14. Higiene de contrato y documentación por sprint: todo cambio de API regenera `schema.d.ts` (sin deriva), toda clave de interfaz nueva entra con paridad ES/EN, y el sprint actualiza `docs/implementation-decisions.md` y `README.md` cuando cambie el comportamiento observable. Cada sprint termina con su verificación ejecutable registrada (tests, build, check y demo local si aplica).

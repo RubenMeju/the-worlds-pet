@@ -660,3 +660,495 @@ Detalle de diseño en `docs/architecture/conversations-and-memory.md`.
   extracción, paginación/título/archivo, 429) y 3 de frontend; suite total
   184 backend + 25 frontend. Sin llamadas al proveedor real (mock/falso).
 
+## Visión de producto v0.6 — conversación viva, memoria privada y voz autogestionada (30 dic 2026)
+
+El promotor cierra la visión de producto terminado y fija las decisiones
+que `PROJECT_SPEC.md` v0.6 recoge (este documento no las duplica: véase el
+spec para el detalle normativo y `docs/ROADMAP_PRODUCTO_VIVO.md` para el
+plan por fases). Resumen operativo:
+
+1. **Experiencia:** un único campo de conversación (sin separar enseñar/preguntar;
+   el backend clasifica intención y ámbito, §8 paso 0); voz autogestionada en
+   STT y TTS, audio efímero nunca almacenado ni enviado a terceros (§10.2/§14);
+   la voz de salida es opcional por usuario y viene apagada por defecto.
+2. **Memoria privada por usuario** (`user_memories`, `(owner, entity_key,
+   fact_type)` con catálogo cerrado de tipos de hecho, supersesión, borrado por
+   el dueño y con la baja de cuenta). Lo privado nunca se mezcla entre cuentas
+   ni alimenta la memoria colectiva sin pasar por el pipeline de enseñanza
+   verificado (§7.6/§3.13).
+3. **Curiosidad / iniciativa intermedia** (`pending_questions`, un hueco por
+   vez, topes duros configurables, preferencia `initiative_level` por usuario
+   separada de la personalidad global, §8.1/§9/§17 P-15).
+4. **Una sola mascota: Pip V4** (Three.js vanilla; sin selector de criaturas ni
+   herramientas de evaluación en el runtime; semilla nueva con nombre `Pip`).
+   La **boca se mueve al hablar**, con audio real (RMS) o reloj de habla
+   estimado en modo texto, con revelado progresivo; director de animación por
+   capas con prioridades (§11).
+5. **Presupuesto de invocaciones por turno (§10.1):** 0 llamadas para
+   saludo/cuidado/plantillas; 1 para enseñanza o pregunta con memoria; nunca
+   encadenar clasificación→extracción→generación. Se mantiene la suscripción
+   actual (OpenCode Go) como proveedor de desarrollo en el PC; la decisión de
+   proveedor público (P-03) es puerta pre-VPS.
+6. **Desarrollo y pruebas en el PC del promotor**; el VPS (Fase 7) no se toca
+   hasta que el producto esté terminado y haya cerrado la puerta pre-VPS
+   (hardening `--deploy`, backups y restauración probados, moderación/cola de
+   revisión/retirada, baja de cuenta, retención P-10, proveedor público).
+7. **Hablar exige cuenta** (registrada); enseñar a la memoria colectiva exige
+   email verificado; los recuerdos privados solo se leen/escriben con la
+   propia cuenta.
+
+**Bugs de la auditoría 2026-12-30 que bloquean el arranque (entran en la
+fase S0 del plan):** `apps/api/Dockerfile` no copia la app `accounts`
+(`ModuleNotFoundError` ejecutado en la imagen real); `docker-compose.prod.yml`
+no pasa la configuración SMTP/email que `DEBUG=false` exige (falla al arrancar)
+ni el resto de variables nuevas de `.env.example`; `check --deploy` sigue con
+AUD-02; la caché de throttles es LocMem por proceso; no hay CI. Detalle y
+evidencia ejecutada en la auditoría entregada el 30-12-2026.
+
+**Estado de la suite al fecha de este registro:** 184 tests backend + 62
+frontend verdes, `typecheck`/`build` OK, `check` y `makemigrations --check`
+limpios, `schema.d.ts` sin deriva frente a OpenAPI.
+
+### S0 — Saneamiento ejecutado (30 dic 2026)
+
+Primera fase del plan `docs/ROADMAP_PRODUCTO_VIVO.md`, sin cambios de producto:
+
+- **Imagen API de producción arreglada:** `apps/api/Dockerfile` copia también
+  la app `accounts` (antes fallaba al arrancar con `ModuleNotFoundError`).
+  Verificado en Docker real con `DEBUG=false`, PostgreSQL temporal, `migrate`,
+  `createcachetable`, `seed_pet`, Gunicorn y `GET /health` + `GET /api/pet`
+  detrás de cabecera de proxy HTTPS (301 HTTP→HTTPS, HSTS, X-Frame-Options,
+  nosniff, Referrer-Policy).
+- **`docker-compose.prod.yml` alineado con `.env.example`:** email SMTP
+  obligatorio (con `DEBUG=false` el backend exige `EMAIL_HOST` y
+  `DEFAULT_FROM_EMAIL`), `FRONTEND_BASE_URL`, `OPENCODE_BASE_URL` correcta
+  (`.../openai/v1`, formato/sesión), carril `openai-compatible`, precios,
+  límites de mensaje/confianza, flags de endurecimiento y documentación de
+  `migrate` + `createcachetable` + `seed_pet` antes del arranque.
+- **AUD-02:** `XFrameOptionsMiddleware` (`X-Frame-Options: DENY`),
+  `SECURE_SSL_REDIRECT`, `SECURE_HSTS_SECONDS` (3600 por defecto fuera de
+  DEBUG), HSTS include-subdomains/preload, `SECURE_PROXY_SSL_HEADER`
+  (`X-Forwarded-Proto`), `SECURE_CONTENT_TYPE_NOSNIFF`,
+  `SECURE_REFERRER_POLICY`; cookies seguras ya por defecto fuera de DEBUG.
+  `manage.py check --deploy` limpio en simulación `DEBUG=false` (y `check`
+  normal limpio). En desarrollo (`DEBUG=true`) todo sigue en HTTP local/HSTS 0.
+- **Caché compartida de throttles:** `CACHES` usa `DatabaseCache` (PostgreSQL,
+  tabla `worlds_pet_cache` vía `manage.py createcachetable`) fuera de DEBUG y
+  LocMem en desarrollo/tests; configurable con `CACHE_BACKEND`/
+  `CACHE_LOCATION`. Sin Redis ni Celery.
+- **CI (`.github/workflows/ci.yml`):** jobs `backend` (PostgreSQL 17 servicio,
+  `uv sync --frozen`, ruff, `manage.py check`, `makemigrations --check`,
+  pytest con mock, `pip-audit`), `frontend` (typecheck, Vitest, build,
+  `pnpm audit`), `contracts` (OpenAPI `spectacular --validate` + deriva de
+  `schema.d.ts`) y `docker-api` (build de la imagen API + `manage.py check`
+  dentro del contenedor).
+- **Lint:** `ruff` añadido a dev deps (`apps/api/pyproject.toml` + `uv.lock`),
+  configuración `[tool.ruff]` (E/F/I, línea 100, migraciones excluidas) y
+  correcciones de imports sin uso/orden en backend y tests; `ruff check .`
+  limpio.
+- **Verificación:** 184 tests backend + 62 frontend verdes, `typecheck`/`build`
+  OK, `check`/`check --deploy` (prod sim) limpios, `compose config` válido,
+  `pip-audit` y `pnpm audit` sin vulnerabilidades, smoke test Docker real OK.
+
+### S1 — Pip único y boca que habla en modo texto (30 dic 2026)
+
+Segunda fase del plan, sin cambios de backend salvo la semilla:
+
+- **Pip V4 como única criatura en runtime:** `expressions.ts` expone `PIP_V4`
+  y `RIG_MORPHS` (vocabulario canónico); se eliminan `CLAUDE_CREATURES`,
+  `CLAUDE_01_MORPHS`, `creatureById`, `DEFAULT_CLAUDE_CREATURE_ID` y las
+  variantes temporales. `PetViewport` queda sin selector «Elige tu mascota»,
+  sin desplegable de evaluación/gesto, sin overrides por query (`?creature=`,
+  `?gesture=`) y sin toggle 2D/3D: solo Pip 3D (con fallback CSS + póster).
+  Retirados de `apps/web/public/pet`: `claude/`, Pip V2/V3/V4 sin rig y
+  avatares Nimbo/Lumi/Mo; el runtime de `public/pet` baja de ~19 MB a ~6 MB.
+  Las fuentes de arte siguen en `art/`. Claves i18n de evaluación/selector
+  eliminadas en ES/EN (paridad mantenida); `placeholderNote` actualizado.
+- **Boca que habla en texto:** nuevo `pet3d/speech.ts` puro y determinista
+  (`estimateSpeechDurationMs`, `speechProgress`, `speechLevelAt`,
+  `visibleText`): duración ∝ longitud con pausas por puntuación (coma/pausa
+  corta, punto/interrogación/cierre larga), code points (emoji/CJK/RTL sin
+  romper), nivel 0..1 con envolvente y silencios en pausas. Nueva capa
+  `speechMouth(base, level, options)` en `rig.ts` que **mezcla** la apertura
+  (`o`, `tiny`, `wavy`) sobre la boca del gesto base sin sustituir
+  `smile`/`open_happy`/`frown` ni tocar párpados/cejas/mirada; con
+  `reducedMotion` devuelve la pose base (sin aleteo). `PetCanvas3D` la aplica
+  durante `action === "speaking"`; `composeMorphWeights` sigue normalizando
+  la apertura.
+- **Estados y UI:** nuevo estado `speaking` en `PetAction`/`GESTURES`; en
+  `App.tsx` la respuesta recién recibida arranca `speaking`, el transcript
+  revela el texto progresivamente sincronizado con `speechProgress` y al
+  terminar pasa al gesto del outcome (`actionForOutcome`); con
+  `prefers-reduced-motion` no hay boca animada ni revelado lento. Cancelar
+  envío, cambiar/borrar/archivar conversación o cerrar sesión corta el habla.
+- **Semilla:** `seed_pet` crea la mascota con nombre **Pip** (nuevas
+  instalaciones); la BD local ya sembrada «Mascota» se renombró con un
+  `UPDATE` revisado del operador (`Pet.objects.filter(pk=1,
+  name="Mascota").update(name="Pip")`), sin migración de datos que pise otros
+  entornos. Tests de pet/API actualizados.
+- **Verificación:** tests frontend nuevos de `speech.ts` y `speechMouth`
+  (reloj, pausas, code points, reducción de movimiento, mezcla sobre gesto);
+  `PetViewport` sin selector/evaluación verificado por test; 184 backend + 74
+  frontend verdes, `typecheck` y `build` OK; `ruff check` limpio;
+  `manage.py check` y `makemigrations --check` limpios.
+
+### S2a — Memoria privada y privacidad operable (30 dic 2026)
+
+Tercera fase del plan. Respeta los `kind` actuales (el toggle enseñar/preguntar
+sigue; el clasificador de intención llega en S2b).
+
+- **Modelo `UserMemory` (migración `worldpet.0004`):** `owner` CASCADE,
+  `entity_key`, `fact_type` con **catálogo cerrado** (`user.name`,
+  `user.pet.name`, `user.pet.breed`, `user.like`, con check en BD),
+  `value_text`, `value_language`, `confidence` 0–1, `source_contribution`
+  SET_NULL, `source_message` CASCADE (borrar conversación ⇒ borra el recuerdo
+  derivado), `valid_from`/`valid_to` (supersesión), timestamps; único vigente
+  por `(owner, entity_key, fact_type)` + checks e índices.
+- **Servicio `worldpet/private_memory.py`:** reglas de ámbito del backend
+  (`is_personal_text`: primera persona/posesivos ES/EN), validación contra
+  catálogo, normalización de entidad v1 (`user`, `pet`, `like:<tema>`),
+  `apply_facts` con supersesión e idempotencia, aislamiento por `owner`,
+  `context_facts` (nombre siempre; resto solo relevante), `matching_facts`
+  con puntuación y `render_answer` determinista localizado ES/EN (sin IA).
+- **Extracción IA (`ai.py`):** `KnowledgeProposal` admite `scope`
+  (`global|private`) y `private_facts` (`PrivateFactProposal`) sin exigir
+  claims globales para propuestas privadas; el prompt HTTP pide separar hechos
+  personales de mundo; `MockAIProvider` añade fixtures privadas deterministas
+  (nombre, mascota, raza, gustos). `MemoryContext` añade `private_facts`
+  separados de `claims`; el prompt de respuesta indica que no son conocimiento
+  mundial.
+- **Aprendizaje (`learning.py`):** lo personal o `scope=private` nunca entra
+  en la memoria colectiva: va a `user_memories` del dueño (contribución con
+  texto original, sin Concept/Claim) o a `pending_review` si no hay hechos
+  válidos; sin cuenta ⇒ `rejected/private_requires_account`. Arreglo de
+  **objeto ambiguo**: `_resolve_object_concept` ya no usa `.first()` ante
+  homónimos: devuelve `AMBIGUOUS` y la enseñanza va a `pending_review`
+  (`reason=ambiguous_object_concept`).
+- **Recuperación (`retrieval.py`):** moderación previa también en preguntas
+  (`rejected` con plantilla localizada, sin IA, sin leer memoria); estado
+  `rejected` añadido a `KnowledgeStatus`/serializer/TS; si no hay memoria
+  global pero sí un hecho privado que responde, respuesta determinista del
+  backend (`ai_used=False`); en `KNOWN` global se pasan al proveedor solo los
+  hechos privados relevantes del propio usuario en sección separada.
+- **Conversaciones (`conversations.py`):** `_persist_pair` usa el
+  `contribution_id` bloqueado de `MessageOperation` (verdad de la operación) y
+  enlaza los `UserMemory` destilados con el mensaje del usuario para la
+  cascada; preguntas rechazadas no guardan el texto del usuario (mismo
+  criterio que enseñanzas). Borrar conversación elimina además las
+  contribuciones privadas sin `claim_sources` que respaldaban.
+- **Endpoints/UI:** `GET /api/me/memories`, `DELETE /api/me/memories/{id}`
+  (solo dueño, 404 ajeno; borra todas las versiones del hecho);
+  `POST /api/auth/delete-account` (contraseña actual, borra conversaciones/
+  mensajes/operaciones/memorias privadas/tokens, revoca sesiones, borra
+  contribuciones privadas sin fuentes, `SET_NULL` en procedencia global y
+  conserva Concept/Claim aceptados). Panel «Lo que Pip recuerda de ti» con
+  borrado por recuerdo y formulario de baja con confirmación (ES/EN).
+- **Contrato:** `schema.d.ts` regenerado; además se corrigieron los
+  `responses={204: OpenApiTypes.NONE}` (que rompían `spectacular --validate`
+  con `schema: null`) a `204: None`, dejando la validación de CI limpia.
+- **Verificación:** 14 tests nuevos en `tests/test_private_memory.py`
+  (extracción privada, aislamiento A/B, respuestas localizadas, supersesión,
+  borrado de conversación, constraints BD, contexto del proveedor, moderación
+  de preguntas, objeto ambiguo, baja de cuenta, contrato HTTP privado) +
+  frontend de cliente/formulario; **198 backend + 77 frontend verdes**,
+  `typecheck`, `build`, `check`, `makemigrations --check`, `ruff` y
+  `spectacular --validate` limpios.
+
+### S2b — Conversación natural unificada (30 dic 2026)
+
+Cuarta fase del plan: el composer único deja de tener toggle enseñar/preguntar
+y el backend clasifica intención y ámbito con presupuesto de IA acotado.
+
+- **Intención determinista (`worldpet/conversation_flow.py`):**
+  `detect_intent` (ES/EN, 0 IA) clasifica `greeting`, `emotion`, `question` o
+  `teach` (por defecto). Un saludo con contenido personal («Hola soy Ana») NO
+  se traga como saludo corto: va a enseñanza/extracción. `smalltalk_answer`
+  responde saludo (personalizado con `user.name` si existe) y emoción/gracias
+  con plantillas localizadas, aplicando moderación previa; 0 llamadas IA.
+- **Envío único (`conversations.send_message`):** `kind` pasa a ser opcional
+  (compatibilidad transitoria con clientes viejos; si viene explícito se
+  respeta la puerta estricta de siempre). Sin `kind`: saludo/emoción →
+  plantilla (outcome `greeting`/`emotion`); pregunta → `retrieval` (0/1
+  llamada); resto → `learning.teach_pet` (1 extracción, ámbito backend).
+  `SendMessageResponse` añade `intent`; `SendMessageRequest.kind` es opcional.
+  Replay idempotente conserva `intent`; el hash de payload usa el `kind`
+  efectivo (`ask`/`teach`), compatible con las operaciones existentes.
+- **Verificación de email sin bloquear lo privado:** el `kind=teach` legado
+  sigue dando 403 a cuentas sin verificar; por el composer único, una cuenta
+  sin verificar puede enseñar hechos privados (`user_memories`) pero no
+  colectivos: `learning.teach_pet` devuelve `rejected/verification_required`
+  con mensaje localizado sin escribir Concept/Claim/Contribution y sin llamar
+  a generación (1 extracción como máximo). `ask`/`question` funciona con
+  cuenta sin verificar (como antes).
+- **Rutas legacy:** `/api/ask` y `/api/interactions/teach` se **mantienen
+  soportadas** como wrappers finos sobre los mismos servicios (documentado;
+  no se usan ya desde la UI). Se elimina del cliente web el código muerto
+  `askPet`/`teachPet`; `sendMessage` acepta `timeoutMs` opcional para pruebas.
+- **Frontend:** desaparece el toggle `ask/teach` y el estado `mode`; un solo
+  composer con ayuda/placeholder unificados (`composerHint`,
+  `composerPlaceholder`, `sendButton`), `maxLength` 1000, sin pre-bloqueo de
+  envío por verificación (el backend explica el rechazo si toca); aviso de
+  correo sin verificar sigue en el panel superior. `outcome` `greeting`/
+  `emotion` no muestran chip y animan `happy` (`ACTION_FOR_OUTCOME`).
+- **Contrato:** `schema.d.ts` regenerado (sin deriva); `sendMessage` sin
+  `kind`, con `intent` en la respuesta. Tests frontend actualizados (503/
+  timeout ahora ejercitan `sendMessage`; el cuerpo no lleva `"kind"`).
+- **Verificación:** 6 tests nuevos en `tests/test_conversation_natural.py`
+  (detección de intención, saludo/emoción 0 IA con nombre, teach+ask 1 llamada
+  por turno, sin verificar privado sí/global no, respuesta privada 0 IA,
+  replay con intención y 0 llamadas extra); **204 backend + 77 frontend
+  verdes**, `typecheck`, `build`, `check`, `makemigrations --check`, `ruff`,
+  `spectacular --validate` y deriva de `schema.d.ts` limpios.
+
+### S2b hotfix — preguntas sociales («¿Cómo estás?») (30 dic 2026)
+
+Detectado en la primera prueba manual: «hola» respondía bien, pero «¿Cómo
+estás?» se clasificaba como `question` y acababa en «No sé qué es eso todavía»
+(chip «Todavía no lo sabe»). Corregido:
+
+- **Nuevo `Intent.SOCIAL`** en `conversation_flow.py`, detectado antes de
+  `QUESTION` con reglas ES/EN exactas (y variantes sin tilde/signos):
+  `¿cómo estás? / how are you?`, `¿quién eres? / ¿cómo te llamas? / who are
+  you? / what's your name? / cuéntame algo de ti`, `¿qué puedes hacer? / what
+  can you do?`, `¿estás ahí? / are you there?`, admitiendo un saludo delante
+  («Hola, ¿cómo estás?»). Preguntas reales como «¿Qué es un avión?» o «Hola,
+  ¿qué es un avión?» siguen siendo `QUESTION`; «¿Qué tal?» sigue `GREETING`.
+- **Respuestas deterministas sin IA** (`smalltalk_answer`, outcome `social`):
+  estado («¡Estoy bien, gracias por preguntar! ¿Y tú?»), identidad (usa el
+  nombre real de la BD: «Soy Pip, una criatura compartida que aprende de las
+  personas.»), capacidades y presencia, en ES/EN; moderación previa y sin
+  persistir texto si se rechaza. 0 llamadas de IA.
+- **Conversaciones/UI:** `conversations.send_message` enruta `SOCIAL` por la
+  vía rápida; el replay conserva `intent=social`; `chipForOutcome` no muestra
+  chip para `social`/`greeting`/`emotion` y `ACTION_FOR_OUTCOME.social =
+  "happy"` (Pip sonríe).
+- **Verificación:** test de detección ampliado (incluye compuestas y no
+  regresión de preguntas reales) + test de API con 0 `AiInvocation`, respuestas
+  localizadas, transcripción con outcome `social` y unknown posterior;
+  **205 backend + 77 frontend verdes**; `typecheck`, `build`, `check`,
+  `makemigrations --check`, `ruff`, `spectacular --validate` y deriva de
+  `schema.d.ts` limpios.
+
+
+### S2c — Hotfix social/estado + autoconocimiento Meli/Valo + renombrado (30 dic 2026)
+
+Quinta fase del plan, con el nombre y el planeta ya confirmados por el
+promotor: **Meli** (mascota) y **Valo** (planeta). El activo de arte conserva
+su nombre interno `Pip V4` (`pip-baby-v4-rig.glb`); el nombre visible de la
+mascota pasa a ser Meli en semilla, BD local, UI, docs y tests. Las secciones
+históricas anteriores mencionan «Pip» como nombre provisional de entonces.
+
+- **Canon (`worldpet/lore.py` + `docs/lore/MELI_AND_VALO.md`):** Meli = *miel*
+  en griego (orbe dorado, parche crema, peluche); Valo = *luz* en finés (halo,
+  mundo de luz lenta y noche índigo). Tono adulto, tierno y sereno, con humor
+  seco; no tiene dueño (la cría la comunidad), no inventa conocimiento y las
+  respuestas sobre sí misma no se guardan como conocimiento colectivo. Edad de
+  Valo: 1 día terrestre = 1 mes de Valo; 12 días = 1 año (constantes en
+  `lore.py`).
+- **Autoconocimiento (`worldpet/self_model.py`, 0 IA):** identidad, edad
+  terrestre con calendario real (primeras 24 h «acabo de nacer»; después días,
+  meses y años, p. ej. «tengo 2 meses y 6 días terrestres»), edad de Valo,
+  fecha de nacimiento (`Pet.birth_date`), origen/Valo, dueño/comunidad,
+  conteo real de lo aprendido (Concept/Claim/Memory), capacidades, presencia y
+  bienestar; localizado ES/EN y con fechas inyectables para tests.
+- **Estado de la persona (`conversation_flow.py`):** frases como «me encuentro
+  bien hoy», «estoy cansado», «no estoy bien», «I'm fine», «I feel sad» se
+  clasifican como `social` (no `teach`), reciben respuesta empática localizada
+  según positivas/negativas, 0 llamadas IA, sin chip, sin escritura en memoria
+  ni contribución. Así se evita el error real observado con OpenCode Go
+  (`extract_knowledge` → `invalid_response` sobre chit-chat).
+- **Preguntas sociales ampliadas:** identidad, edad («¿qué edad tienes?»,
+  «q edad tienes?»), nacimiento, origen/Valo, dueño, cuánto ha aprendido,
+  capacidades, presencia y bienestar; se admiten sin tilde/signos y con saludo
+  delante, sin tragarse preguntas reales («¿Estoy cansado?» sigue `question`,
+  «Me llamo Ana» sigue `teach`).
+- **Renombrado:** `services.initialize_pet` crea `Meli`; `seed_pet` informa
+  Meli; textos visibles de frontend (`expressions.ts` `label`, i18n, docs,
+  `PROJECT_SPEC`, README) y tests actualizados; `schema.d.ts` actualizado
+  (comentario OpenAPI de memorias privadas). BD local: `UPDATE` revisado de la
+  fila única `Pet` (`Pip`→`Meli`) sin tocar energía/personalidad/fecha.
+- **Verificación:** tests nuevos en `tests/test_self_model_s2c.py` (detección
+  de estado/autoconocimiento, edades con fechas congeladas, respuestas de API
+  con datos reales y 0 IA, estado empático sin escrituras); **209 backend +
+  77 frontend verdes**; `ruff`, `makemigrations --check`, `check`, `typecheck`,
+  `build`, `spectacular --validate` y deriva de `schema.d.ts` limpios. BD e2e
+  aislada (`worlds_pet_e2e`) migrada/preparada y renombrada a Meli para las
+  pruebas manuales con mock (coste cero). Verificación real con OpenCode Go
+  (`muse-ember-1.1`): las tres extracciones de prueba («Los pulpos tienen tres
+  corazones», «Me llamo Ana», «Mi perro se llama Toby») devolvieron
+  `KnowledgeProposal` válido, sin `invalid_response`; las frases de estado ya
+  no llegan a extracción por diseño (0 IA).
+
+### S2d — Núcleo de aprendizaje relacional y escalable (30 dic 2026)
+
+Sexta fase del plan, tras replantear el aprendizaje para que Meli no solo
+almacene afirmaciones sueltas sino que integre y relacione conceptos de varios
+usuarios (caso avión/pájaro: ambos pueden volar, pero con motor y con alas).
+
+- **Memoria (`models.py`, migración `0005_knowledge_claim_context`):**
+  `knowledge_claims` añade `qualifiers` (JSONB de contexto/marco: actividad,
+  instrumento, lugar…), `polarity` (`affirm|deny`, check en BD) e índice
+  `(relation, object_concept)` para consultas inversas. Sin romper datos ni
+  esquema previo.
+- **Predicados canónicos (`relations.py`):** vocabulario controlado ES/EN
+  (`is_a`, `can`, `has_part`, `uses`, `lives_in`, `located_in`, `made_of`,
+  `causes`, `has_quantity_*`, `has_property`, `related_to`) con sinónimos
+  (`es un`, `puede`, `vuela con`, `está en`, `hecho de`…); lo desconocido
+  conserva su slug conservador. `qualifiers_semantic_key` normaliza contextos
+  para dedup/disputa.
+- **Propuesta multi-concepto (`ai.py`):** `ConceptProposal` (`ref`, `concept`,
+  `category`, `aliases`, `candidate_id`), `ClaimProposal` con
+  `subject_ref`/`object_ref`/`qualifiers`/`polarity`, y `KnowledgeProposal`
+  con `concepts` + campos legados compatibles. El adaptador HTTP pide el nuevo
+  formato y sigue aceptando el antiguo; `generate_pet_response` recibe sujeto,
+  qualifiers y polaridad por claim y puede comparar/responder consultas
+  inversas. `AIProvider.extract_knowledge` acepta candidatos existentes.
+- **Integración determinista (`learning.py`):** antes de extraer, el backend
+  busca conceptos existentes mencionados en el texto y se los pasa como
+  `ConceptRef` (ids opacos); el extractor puede devolver `candidate_id`, que
+  se valida contra esos candidatos. Resuelve todos los conceptos de la
+  propuesta por `canonical_key`, alias y variantes singular/plural; crea
+  aliases y conceptos nuevos una vez; persiste claims de varios sujetos.
+  Duplicados = mismo contexto/objeto/polaridad (suma fuente y confianza si es
+  otra identidad); conflicto = mismo contexto con objeto o polaridad distintos
+  (ambos en `disputed`); contexto distinto (`qualifiers`) = conviven sin
+  disputarse. Sigue siendo **1 llamada de extracción** por turno.
+- **Recuperación relacional (`retrieval.py`):** resuelve varios conceptos
+  mencionados con términos propios (p. ej. «avión y pájaro») y recupera sus
+  claims juntos con `subject_text`; ante un concepto sin claims propios pero
+  usado como objeto (p. ej. `volar` en «¿qué puede volar?») ejecuta consulta
+  inversa y lista los sujetos; la comparación/consulta inversa respeta
+  `qualifiers` y `polarity`; la redacción recibe `MemoryContext.concepts`,
+  sujeto/qualifiers/polaridad por claim y refs validadas. Fallback
+  determinista multi-concepto y ambigüedad de homónimos se conserva.
+- **Pruebas:** `tests/test_relational_learning.py` (6 tests: predicados y
+  qualifiers, avión+pájaro de dos usuarios con acción compartida, comparación,
+  consulta inversa, generación con contexto/qualifiers/polaridad, acumulación
+  y corroboración del mismo concepto con plurales, contextos que conviven y
+  conflicto de polaridad disputado, candidatos existentes y enlace validado) +
+  test del adaptador HTTP para el esquema multi-concepto/candidatos +
+  normalización de `has_part + quantity` al claim cuantitativo canónico;
+  **217 backend + 77 frontend verdes**. `ruff`, `check`,
+  `makemigrations --check`, `spectacular --validate` y deriva de
+  `schema.d.ts` limpios; BD local y e2e migradas con `0005`. Verificación
+  real con OpenCode Go (`muse-ember-1.1`): el nuevo prompt devolvió
+  conceptos múltiples y claims con refs para «El avión vuela con motores»
+  (airplane/fly/engine, can+uses) y «El pájaro vuela con alas»
+  (bird/fly/wing), y una propuesta válida para «Los pulpos tienen tres
+  corazones» (normalizada por backend a `has_quantity_heart=3`).
+
+
+### S3 — Curiosidad equilibrada (30 dic 2026)
+
+Séptima fase del plan: Meli pregunta una sola cosa cuando detecta un hueco
+claro, sin interrogar ni repetirse.
+
+- **Modelo (`models.py`, migración `0006_pending_questions`):** entidad
+  `pending_questions` con `gap_type` (`missing_quantity_or_object`,
+  `unknown_term`, `ambiguous_term`, `missing_alias_language`,
+  `missing_private_fact`), `status` (`pending|answered|dismissed|expired`),
+  `subject_concept`, `relation`, `attribute`, `language`, `question_text`,
+  `context` JSONB, `asked_at`, `expires_at`, `attempts`,
+  `answered_by_message`, `resolved_at`; constraint parcial de **una sola
+  `pending` viva por conversación** e índices por conversación/estado y
+  owner/fecha. `conversation_messages` añade `follow_up_question`;
+  `accounts.User` añade `initiative_level` (`discreet|balanced|chatty`,
+  defecto `balanced`, migración `accounts.0003`). `GET/PATCH /api/auth/me`
+  expone y valida la preferencia.
+- **Curiosidad (`worldpet/curiosity.py`):**
+  - Detección determinista tras enseñanza: hecho privado incompleto
+    (`user.pet.name` sin `user.pet.breed` → «¿Qué raza es Toby?»), término
+    de raza desconocido (`galgo` → pregunta encadenada solo si el tope
+    diario lo permite) y claim cuantitativo sin cantidad (`has_quantity_*`
+    no parseable o `has_part` con posesión plural → «¿Cuántos corazones?»).
+  - Detección tras pregunta: `UNKNOWN` con término extraíble → pendiente
+    `unknown_term`; `AMBIGUOUS` → pendiente con candidatos; `KNOWN` con
+    concepto sin alias en el idioma pedido → `missing_alias_language`.
+  - Plantillas localizadas ES/EN en el backend (0 llamadas IA extra); el
+    campo `follow_up_question` se separa del contenido principal y se
+    persiste en el mensaje; en `unknown_term`/`ambiguous_term` la respuesta
+    principal ya pregunta, así que no se duplica.
+  - **Nacimiento/muerte en `_persist_pair`:** resuelve/caduca la pendiente
+    anterior, caduca en silencio las ignoradas por tema nuevo y crea la
+    nueva con su `follow_up_question` en la misma transacción; replay y
+    `resume_memory` no la duplican. La dedupe key por conversación evita
+    repetir el mismo asunto (descartado o caducado).
+  - **Respuesta primero contra el hueco:** `Tres` actualiza el claim
+    `has_quantity_*` con validación `parse_quantity` sin IA; raza privada
+    «Es un galgo» valida hecho privado (`user_memories`), crea contribución
+    enlazada y encadena la duda de `galgo`; alias de idioma añade
+    `ConceptAlias` enseñado; ambigüedad selecciona candidato y responde la
+    pregunta original; `unknown_term` procesa la respuesta por el pipeline
+    de enseñanza normal; «no»/«pasa»/«skip» descarta la pendiente; si no
+    encaja, caduca y se procesa el tema nuevo.
+  - **Topes (settings P-15):** `CURIOSITY_COOLDOWN_EXCHANGES=3` (cuenta el
+    turno actual como intercambio), `CURIOSITY_DAILY_LIMIT=8`,
+    `CURIOSITY_TTL_MINUTES=120`; `initiative_level` modula cooldown/tope
+    (discreta ×2 cooldown, ÷3 diario; charlatana ÷2 cooldown, ×2 diario)
+    sin tocar la personalidad global. Métrica por filas históricas.
+- **Frontend:** `MessageOut` con `follow_up_question` y UI que lo muestra
+  junto a la respuesta (y lo incluye en el reloj de habla/revelado);
+  selector discreto «Iniciativa de Meli» en la cuenta; `schema.d.ts`
+  regenerado sin deriva.
+- **Pruebas (`tests/test_curiosity_s3.py`, 10 tests):** cantidad
+  pregunta/responde/replay, descarte, caducidad silenciosa, cooldown, tope
+  diario, flujo privado Ana/Toby → raza → `galgo` encadenado y respondido,
+  `unknown_term`, `ambiguous_term` con aclaración, `missing_alias_language`
+  ES↔EN e `initiative_level`/límites. **227 backend + 77 frontend verdes**;
+  `ruff`, `check`, `makemigrations --check`, `typecheck`, `build`,
+  `spectacular --validate`, deriva de esquema limpias; BD local y e2e
+  migradas (`worldpet.0006`, `accounts.0003`). Verificación real con
+  OpenCode Go del caso incompleto «Los pulpos tienen corazones»: devolvió
+  `has_part -> heart` sin cantidad, ruta cubierta por la detección
+  (`missing_quantity_or_object`).
+
+
+### S4 — Director de animación + vida/cuidado (30 dic 2026)
+
+Octava fase del plan: Meli se siente viva sin IA — estados con prioridades,
+cuidado real, decaimiento perezoso y caída a reposo/sueño.
+
+- **Director puro (`apps/web/src/pet3d/director.ts`):** `PetDirector` + eventos
+  (`focus/blur/interact`, `mic_start/mic_level/mic_stop`, `transcribing`,
+  `send`, `response`, `speech_done/reaction`, `care`, `audio_start/end`,
+  `error`, `idle_timeout`, `cancel`). Prioridades
+  `error > reacción transitoria > speaking > thinking > listening > idle/sleep`
+  con dwell mínimo (un estado de menor prioridad espera; uno mayor entra ya),
+  reacciones con duración y sueño tras 45 s sin interacción. `App.tsx` deja de
+  dispersar `setAction`: usa un único `dispatchDirector` + tick periódico;
+  focus/blur, puntero/teclado, envío, respuesta, habla terminada, error y
+  cuidado pasan por el director. `speech_done` mapea el outcome a la reacción
+  transitoria (`actionForOutcome`).
+- **Gestos/animación:** `PetAction` añade `eat`, `play`, `affection`, `sleep`;
+  `GESTURES`/`REACTIONS` (`delight`) y canvas añaden respiración lenta en
+  sueño, ciclo de boca al comer, salto/giro al jugar, cariño con pulso cálido
+  del orbe; capas existentes (mirada ambiental, boca, parpadeo, reduced-motion,
+  capacidades del rig) se mantienen. CSS de respaldo para los nuevos estados.
+- **Estado vital (`services.py`):**
+  `compute_pet_state` calcula energía/mood **al leer** con decaimiento
+  perezoso desde la última `Contribution` tipo `care` (sin cron/Celery):
+  `CARE_ENERGY_DECAY_PER_HOUR=3.0`, `CARE_SLEEP_AFTER_HOURS=8.0`,
+  `CARE_HAPPY_MINUTES=45`; energía ≤20 o inactividad ≥8 h → `sleepy`; cuidado
+  reciente → `happy`; el `happy` persistido caduca con la ventana.
+  `apply_care` registra `Contribution(contribution_type="care",
+  session_ref="care:feed|pet|play", original_text=null)` sin IA, sube
+  energía (feed +15, pet +5, play +10, tope 100), pone mood `happy` y aplica
+  `apply_trait_change(affection, +1)` con topes (si el tope diario se alcanza,
+  el cuidado sigue siendo válido).
+- **API:** `GET /api/pet` devuelve estado calculado; `POST
+  /api/care/feed|pet|play` (cuenta, CSRF, `CareThrottle` `pet_care=60/min`,
+  sin IA, 404 acción inválida) devuelve `{action, pet}`; `GET /api/pet/history`
+  (diario público desde `Memory`, paginado) y `GET /api/concepts` (conceptos
+  `accepted` paginados con aliases) implementados en S4 (no se difiere S4b).
+- **Frontend cuidado:** cliente `carePet`, botones discretos
+  Alimentar/Acariciar/Jugar (requieren cuenta), actualización inmediata de
+  `pet` y disparo del director (`feed→eat`, `pet→affection`, `play→play`);
+  textos ES/EN; `schema.d.ts` regenerado sin deriva.
+- **Pruebas:** `tests/test_care_s4.py` (6 tests: permisos/acción inválida,
+  cuidado sin IA con contribución/afectividad/evento, decaimiento a 10 h →
+  energía 70 y `sleepy`, ventana happy, tope diario de afectividad sin
+  bloquear cuidado, diario/conceptos públicos paginados) y
+  `director.test.ts` (6 tests: prioridades/dwell, send/response/speech_done,
+  error, cuidado, sueño/despertar, mic/cancel). **233 backend + 83 frontend
+  verdes**; `ruff`, `check`, `makemigrations --check`, `typecheck`, `build`,
+  `spectacular --validate` y deriva de `schema.d.ts` limpios.

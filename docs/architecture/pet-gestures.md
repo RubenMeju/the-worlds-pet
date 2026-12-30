@@ -3,6 +3,17 @@
 Complemento de [`pet-architecture.md`](./pet-architecture.md) §6 y `PROJECT_SPEC.md` §11.
 Etiquetas: **[DECIDIDO]** = vigente en código o spec · **[RECOMENDADO]** = propuesta de este contrato · **[PENDIENTE]** = decisión del propietario.
 
+> **Nota v0.6 (30 dic 2026, actualizada tras S1):** este documento describe el estado
+> hasta el rig de Pip V4. La visión vigente añade: Pip V4 como única criatura (S1:
+> retirados Claude, Pip V2/V3, avatares y selector de `public/`), director de animación
+> por capas con prioridades (`error > reacción > speaking > thinking > listening >
+> idle/sleep`; S4), estados `speaking` (S1) / `sleep` y acciones `eat`/`play`/`affection`
+> (S4), la **capa de habla** `speechMouth` que mueve la boca (S1: reloj de habla
+> estimado desde el texto; S6: RMS del TTS real; se mezcla sobre la boca del gesto base)
+> y `prefers-reduced-motion` atenuando el aleteo. Ver `PROJECT_SPEC.md` §11 y
+> `docs/ROADMAP_PRODUCTO_VIVO.md` (S1/S4/S6); las filas de Claude ronda 01 quedan
+> históricas.
+
 ## 1. Separación de capas
 
 ```
@@ -13,13 +24,13 @@ Evento/interacción ──► Estado + Reacción ──► Gestor de gestos ─�
 - **Estado:** situación sostenida derivada de la interacción. Hoy los 7 de `PetAction` (`idle`, `listening`, `thinking`, `happy`, `learn`, `curious`, `error`). **[DECIDIDO]**
 - **Reacción:** gesto transitorio que se superpone al estado y se apaga (p. ej. `surprise` al aprender). **[DECIDIDO]** en `expressions.ts` (`REACTIONS`, `REACTION_FOR_ACTION`).
 - **Gesto:** dato declarativo `{ face: pesos de morph, body: { tilt, hop } }`. Añadir un gesto no toca el canvas. **[DECIDIDO]**
-- **Rig:** lo que cada criatura puede hacer (morphs declarados en `CLAUDE_CREATURES[].morphs` + movimiento procedural de raíz). **[DECIDIDO]**
+- **Rig:** lo que la criatura puede hacer (morphs declarados en `PIP_V4.morphs` + movimiento procedural de raíz). **[DECIDIDO]**
 - **Quién decide:** la IA nunca elige gestos ni reacciones; `App.tsx` las deriva de `outcome/status` de forma determinista. **[DECIDIDO]**
 - **Personalidad:** podrá modular intensidad/duración/variedad de idle cuando los servicios de enseñanza invoquen `apply_trait_change`; nunca desbloquea gestos básicos. **[RECOMENDADO, Fase 3]**
 
 ## 2. Vocabulario canónico de morphs
 
-`CLAUDE_RIG_MORPHS` en `apps/web/src/pet3d/expressions.ts` es la única lista válida. Los nombres existentes son los de las cuatro criaturas de Claude ronda 01 (13 targets, idénticos en Nimbo/Pip/Lumi/Mo); no se inventan nombres nuevos donde ya existe uno.
+`RIG_MORPHS` en `apps/web/src/pet3d/expressions.ts` es la única lista válida (vocabulario canónico; incluye los morphs históricos de Claude ronda 01 y los de Pip V4). No se inventan nombres nuevos donde ya existe uno; el rig real de Pip V4 declara `PIP_V4_RIG_MORPHS` (18).
 
 | Familia | Morphs | Quién los tiene hoy |
 |---|---|---|
@@ -40,6 +51,7 @@ Un mismo morph se aplica a toda malla del GLB que lo declare (p. ej. `smile` afe
 | `idle` | `smile 0.25` | — | Ambiente: respiración, parpadeo y deriva ocular lenta (ver §8) |
 | `listening` | `perk 0.7`, `o 0.6`, `smile 0.15` | — | Deriva ocular reducida |
 | `thinking` | `half 0.55`, `wavy 0.7`, `droop 0.25`, `gaze_up 0.5`, `gaze_left 0.3` | — | Base de «intrigado» (ojos arriba-izquierda, boca oblicua) |
+| `speaking` | `smile 0.3` + **capa de habla** | — | S1: la boca la mueve `speechMouth` (reloj estimado en texto; RMS del TTS en S6). No toca ojos/cejas/mirada |
 | `happy` | `open_happy 0.85`, `smile 0.4`, `joy 0.8`, `perk 0.4` | `hop 0.045` | |
 | `learn` | `open_happy 1`, `smile 0.4`, `joy 0.9`, `perk 0.8` | `hop 0.045` | Dispara reacción `surprise` |
 | `curious` | `o 0.75`, `perk 0.6`, `smile 0.2`, `gaze_up 0.25` | `tilt -0.05` | Curiosidad / enseñanza en revisión; la inclinación es pose, no oscilación |
@@ -63,7 +75,8 @@ La pose base se mezcla hacia la reacción con la envolvente `sin(π·p)` y vuelv
 3. **Boca:** si `o + open_happy + tiny > 1`, se normalizan proporcionalmente.
 4. **Acotado:** todo peso en `[0, 1]`.
 5. **Capacidades:** solo se aplican morphs declarados en `creature.morphs` **y** presentes en los `targetNames` reales del GLB. Sin rig facial, el gesto degrada a solo movimiento procedural (Pip V2/V3 hoy; Pip V4 aplica párpados, cejas, boca y mirada, y omite `perk`/`droop` de cuerpo hasta que los tenga).
-6. **Reducción de movimiento:** `prefers-reduced-motion` desactiva respiración, salto, parpadeo y oscilación, pero **mantiene la pose** (inclinación, pesos faciales del estado/reacción, sin reacción animada).
+6. **Reducción de movimiento:** `prefers-reduced-motion` desactiva respiración, salto, parpadeo y oscilación, pero **mantiene la pose** (inclinación, pesos faciales del estado/reacción, sin reacción animada). Tampoco se anima la boca de habla (`speechMouth(..., { reducedMotion: true })` devuelve la pose base) ni se ralentiza el revelado del texto (S1).
+7. **Capa de habla (S1):** `speechMouth(base, level, options)` en `rig.ts` mezcla la apertura de boca sobre la boca del gesto base sin sustituirla (`smile`/`open_happy`/`frown` sobreviven; `wavy` cede protagonismo) usando `o`, `tiny` y `wavy`; la suma de apertura se normaliza después en `composeMorphWeights`. El reloj `speech.ts` es puro y determinista: duración ∝ texto + pausas por puntuación, revelado progresivo por code points y nivel 0..1 en pausas/antes/después.
 
 ## 6. Fases y estado
 
@@ -73,12 +86,13 @@ La pose base se mezcla hacia la reacción con la envolvente `sin(π·p)` y vuelv
 | 1 | `rig.ts` puro + `GESTURES`/`REACTIONS` + capacidades + tests | ✅ Hecho |
 | 2 | Rig facial de Pip V4 en Blender: párpados (`blink`, `half`, `sleepy`, `sad`, `lid_raise`), cejas (`brow_*`), boca (`smile`, `open_happy`, `o`, `frown`, `wavy`, `tiny`) y mirada (`gaze_*`) | ✅ Hecho (18 morphs) |
 | 3 | Separar `confused` de `error`, paridad CSS del fallback, firma de personalidad | ✅ Hecho |
+| 3b (S1 v0.6) | Pip V4 única criatura en runtime (fuera selector/evaluación/assets temporales), estado `speaking`, capa `speechMouth`, reloj `speech.ts` con revelado progresivo y boca animada en texto | ✅ Hecho |
 
 **Fuera de alcance explícito:** seguimiento de mirada con cursor, `perk/droop` de cuerpo en Pip V4, rig de V2/V3, XP/niveles. El diseño los admite sin rehacer el motor.
 
 ## 7. Rig facial de Pip V4 (Fase 2)
 
-- **Artefactos:** `art/mascot-design/pip-baby-v4/pip_baby_v4_rig.glb` y `.blend` (no se sobrescribe `pip_baby_v4.*`), copiado a `apps/web/public/pet/pip-baby-v4-rig.glb`; la entrada `pip-v4` de `expressions.ts` apunta al rig y declara `PIP_V4_RIG_MORPHS`. Reproducible con `add_pip_baby_v4_rig.py` sobre la escena `Pip_V4`; renders de verificación en `renders/v4_rig/`.
+- **Artefactos:** `art/mascot-design/pip-baby-v4/pip_baby_v4_rig.glb` y `.blend` (no se sobrescribe `pip_baby_v4.*`), copiado a `apps/web/public/pet/pip-baby-v4-rig.glb`; la entrada `pip-v4` de `expressions.ts` apunta al rig y declara `PIP_V4_RIG_MORPHS`. Reproducible con `add_pip_baby_v4_rig.py` sobre la escena `Meli_V4`; renders de verificación en `renders/v4_rig/`.
 - **Técnica (solo shape keys sobre mallas existentes, sin geometría nueva):**
   - `blink`: globo y brillos se aplastan en Z y se retiran atrás; `UpperLid` rota ~96° alrededor del eje X del ojo (línea de pestaña curva cerrada) y `UpperLidFold` ~74° (pliegue por encima); `LowerLid` sube.
   - `half`/`sleepy`/`sad`: mismos giros/apastado parciales (38°/55°/24°).
