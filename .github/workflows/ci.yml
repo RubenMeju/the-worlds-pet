@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # Valores dummy solo para CI (nunca reales). La BD de tests se deriva de
+  # DATABASE_URL con sufijo _test (AUD-03) y se crea/destruye por pytest.
+  DEBUG: "true"
+  DJANGO_SECRET_KEY: "ci-only-secret-key-not-used-in-production-0123456789abcdef"
+  DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1,testserver"
+  DATABASE_URL: "postgresql://worldspet:postgres@localhost:5432/worlds_pet"
+  AI_PROVIDER: "mock"
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: worldspet
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: worlds_pet
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U worldspet -d worlds_pet"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.7"
+          enable-cache: true
+      - name: Install backend dependencies
+        run: uv --directory apps/api sync --frozen
+      - name: Lint (ruff)
+        run: uv --directory apps/api run ruff check .
+      - name: Django checks and migrations check
+        run: |
+          uv --directory apps/api run python manage.py check
+          uv --directory apps/api run python manage.py makemigrations --check --dry-run
+      - name: Backend tests (pytest, mock provider)
+        run: uv --directory apps/api run pytest -q
+      - name: Python dependency audit
+        run: uvx pip-audit --path apps/api/.venv/lib/python3.13/site-packages --progress-spinner off
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --filter @worldspet/web run typecheck
+      - name: Frontend tests (Vitest)
+        run: pnpm --filter @worldspet/web run test
+      - name: Production build
+        run: pnpm --filter @worldspet/web run build
+      - name: JS dependency audit
+        run: pnpm audit --audit-level high
+
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.7"
+          enable-cache: true
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: |
+          uv --directory apps/api sync --frozen
+          pnpm install --frozen-lockfile
+      - name: Validate OpenAPI and check schema.d.ts drift
+        run: |
+          uv --directory apps/api run python manage.py spectacular --validate --file /tmp/openapi.yaml
+          pnpm --filter @worldspet/web exec openapi-typescript /tmp/openapi.yaml -o /tmp/schema.d.ts
+          diff -u apps/web/src/api/schema.d.ts /tmp/schema.d.ts
+
+  docker-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production API image
+        run: docker build -f apps/api/Dockerfile -t worlds-pet-api:ci .
+      - name: Check API image starts settings/app registry (no DB connection needed)
+        run: >-
+          docker run --rm
+          -e DJANGO_SECRET_KEY=ci-only-secret-key-not-used-in-production-0123456789abcdef
+          -e DATABASE_URL=postgresql://user:pass@db:5432/worlds_pet
+          -e DEBUG=false
+          -e EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend
+          -e EMAIL_HOST=localhost
+          -e DEFAULT_FROM_EMAIL=no-reply@example.com
+          worlds-pet-api:ci python manage.py check
