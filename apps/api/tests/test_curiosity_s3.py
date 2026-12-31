@@ -231,6 +231,7 @@ def test_cooldown_prevents_asking_on_every_turn(pet, monkeypatch):
     assert first.json()["assistant_message"]["follow_up_question"]
     answer = send(api, conv_id, "Tres", key="t2")
     assert answer.status_code == 200
+    assert answer.json()["assistant_message"]["follow_up_question"] is None
     immediate = send(api, conv_id, "Los gatos tienen patas", key="t3")
     assert immediate.status_code == 200, immediate.content
     assert immediate.json()["assistant_message"]["follow_up_question"] is None
@@ -256,7 +257,7 @@ def test_daily_limit_stops_more_questions(pet, monkeypatch):
     assert PendingQuestion.objects.count() == 1
 
 
-def test_private_ana_toby_asks_breed_then_unknown_breed_term(pet, monkeypatch):
+def test_private_ana_toby_asks_breed_without_chaining_unknown_term(pet, monkeypatch):
     api = client("ana@example.com")
     conv_id = create_conversation(api)
 
@@ -278,23 +279,14 @@ def test_private_ana_toby_asks_breed_then_unknown_breed_term(pet, monkeypatch):
     body = second.json()
     assert "Toby" in body["assistant_message"]["content"]
     assert "galgo" in body["assistant_message"]["content"]
-    assert "galgo" in (body["assistant_message"]["follow_up_question"] or "")
+    # Fase 4: responder una pendiente no encadena otra pregunta inmediata.
+    assert body["assistant_message"]["follow_up_question"] is None
     assert UserMemory.objects.filter(fact_type="user.pet.breed", value_text="galgo").exists()
 
     pendings = list(PendingQuestion.objects.filter(conversation_id=conv_id).order_by("asked_at"))
     assert [(p.gap_type, p.status) for p in pendings] == [
         (curiosity.GAP_MISSING_PRIVATE_FACT, "answered"),
-        (curiosity.GAP_UNKNOWN_TERM, "pending"),
     ]
-
-    third = send(api, conv_id, "Un galgo es un perro", key="t3")
-    assert third.status_code == 200, third.content
-    assert (
-        PendingQuestion.objects.filter(conversation_id=conv_id, gap_type=curiosity.GAP_UNKNOWN_TERM)
-        .get()
-        .status
-        == "answered"
-    )
 
 
 def test_unknown_term_question_creates_pending_and_teaching_answers_it(pet, monkeypatch):

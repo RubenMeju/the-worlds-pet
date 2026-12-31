@@ -95,7 +95,7 @@ def test_transcribe_busy_maps_to_503_code(client, monkeypatch):
         def transcribe(self, audio, *, language):
             raise VoiceBusyError("ocupado")
 
-        def synthesize(self, text, *, language):
+        def synthesize(self, text, *, language, preset=None):
             raise VoiceBusyError("ocupado")
 
     monkeypatch.setattr("worldpet.views.create_voice_provider", lambda: BusyProvider())
@@ -151,3 +151,54 @@ def test_synthesize_disabled_and_unsupported_language(client):
             format="json",
         )
     assert response.status_code == 400
+
+
+def test_synthesize_forwards_lab_preset_and_rejects_bad_ids(client, monkeypatch):
+    captured = {}
+
+    class PresetProvider:
+        name = "recording"
+
+        def transcribe(self, audio, *, language):
+            return "hola"
+
+        def synthesize(self, text, *, language, preset=None):
+            captured["text"] = text
+            captured["language"] = language
+            captured["preset"] = preset
+            return b"RIFF0000WAVE"
+
+    monkeypatch.setattr("worldpet.views.create_voice_provider", lambda: PresetProvider())
+    with override_settings(VOICE_ENABLED=True):
+        response = client.post(
+            "/api/voice/synthesize",
+            {"text": "Hola", "language": "es", "preset": "P1_clara"},
+            format="json",
+        )
+        assert response.status_code == 200
+        assert response.content == b"RIFF0000WAVE"
+        assert captured == {"text": "Hola", "language": "es", "preset": "P1_clara"}
+
+        bad = client.post(
+            "/api/voice/synthesize",
+            {"text": "Hola", "language": "es", "preset": "mal preset!"},
+            format="json",
+        )
+        assert bad.status_code == 400
+
+
+def test_http_provider_sends_preset_only_when_present(monkeypatch):
+    from worldpet.voice import HttpVoiceProvider
+
+    sent = []
+    provider = HttpVoiceProvider(base_url="http://sidecar.test")
+
+    def fake_request(path, *, data, content_type, timeout_s):
+        sent.append((path, data, content_type, timeout_s))
+        return b"RIFF0000WAVE"
+
+    monkeypatch.setattr(provider, "_request", fake_request)
+    provider.synthesize("Hola", language="es")
+    assert b'"preset"' not in sent[-1][1]
+    provider.synthesize("Hola", language="es", preset="P1_clara")
+    assert b'"preset": "P1_clara"' in sent[-1][1]

@@ -32,6 +32,11 @@ PENDING_GAP_TYPES = (
     "ambiguous_term",
     "missing_alias_language",
     "missing_private_fact",
+    # Fase 4: huecos cognitivos.
+    "contradiction",
+    "missing_relation",
+    "low_confidence",
+    "unanswered_user_question",
 )
 PENDING_STATUSES = ("pending", "answered", "dismissed", "expired")
 
@@ -261,6 +266,13 @@ class KnowledgeClaim(models.Model):
     # con objeto o polaridad distintos entra en disputa.
     qualifiers = models.JSONField(default=dict, blank=True)
     polarity = models.TextField(default="affirm")
+    # Fase 1 (contrato epistémico): dimensiones separadas de `status` legado.
+    # `modality` solo persiste asserted/reported; hipótesis y preguntas no se
+    # guardan como conocimiento. `epistemic_status` usa el vocabulario del
+    # contrato; `inferred` se calcula al vuelo y no debería persistirse aquí.
+    modality = models.TextField(default="asserted")
+    quantifier = models.TextField(default="typical")
+    epistemic_status = models.TextField(default="told")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -294,6 +306,34 @@ class KnowledgeClaim(models.Model):
                 condition=Q(polarity__in=["affirm", "deny"]),
                 name="knowledge_claims_polarity_valid",
             ),
+            models.CheckConstraint(
+                condition=Q(modality__in=["asserted", "reported"]),
+                name="knowledge_claims_modality_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    quantifier__in=[
+                        "universal",
+                        "typical",
+                        "existential",
+                        "instance",
+                        "unknown",
+                    ]
+                ),
+                name="knowledge_claims_quantifier_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    epistemic_status__in=[
+                        "told",
+                        "supported",
+                        "inferred",
+                        "disputed",
+                        "retracted",
+                    ]
+                ),
+                name="knowledge_claims_epistemic_status_valid",
+            ),
         ]
         indexes = [
             models.Index(
@@ -315,10 +355,18 @@ class ClaimSource(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # Fase 5: modalidad con la que esta fuente aportó el claim (una cita no
+    # corrobora una creencia propia aunque luego otro usuario la afirme).
+    modality = models.TextField(default="asserted")
+
     class Meta:
         db_table = "claim_sources"
         constraints = [
-            models.UniqueConstraint(fields=["claim", "contribution"], name="claim_sources_unique")
+            models.UniqueConstraint(fields=["claim", "contribution"], name="claim_sources_unique"),
+            models.CheckConstraint(
+                condition=Q(modality__in=["asserted", "reported"]),
+                name="claim_sources_modality_valid",
+            ),
         ]
 
 
@@ -399,6 +447,9 @@ class Conversation(models.Model):
     )
     title = models.CharField(max_length=200, null=True, blank=True)
     content_language = models.CharField(max_length=35, null=True, blank=True)
+    # Fase 3: memoria de trabajo privada de esta conversación (referentes,
+    # tema activo, última intención). Nunca es memoria colectiva.
+    working_memory = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     archived_at = models.DateTimeField(null=True, blank=True)

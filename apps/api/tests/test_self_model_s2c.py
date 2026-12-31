@@ -84,6 +84,12 @@ def test_intent_detection_state_and_self_questions():
         "¿Qué puedes hacer?": "capabilities",
         "¿Cómo estás?": "wellbeing",
         "¿Estás ahí?": "presence",
+        "¿Eres humana?": "ai",
+        "¿Eres una IA?": "ai",
+        "¿Qué eres?": "ai",
+        "Are you human?": "ai",
+        "Are you an AI?": "ai",
+        "What are you?": "ai",
     }
     for text, topic in topics.items():
         assert conversation_flow.detect_intent(text) is intent.SOCIAL, text
@@ -93,6 +99,11 @@ def test_intent_detection_state_and_self_questions():
     assert conversation_flow.detect_intent("¿Estoy cansado?") is intent.QUESTION
     assert conversation_flow.detect_intent("Los pulpos tienen tres corazones") is intent.TEACH
     assert conversation_flow.detect_intent("Me llamo Ana") is intent.TEACH
+
+    # Transparencia de IA (v0.7): respuesta determinista y honesta, 0 IA.
+    assert "inteligencia artificial" in self_model.answer_self("ai", "es")
+    assert "artificial intelligence" in self_model.answer_self("ai", "en")
+    assert "inteligencia artificial" in self_model.answer_self("identity", "es")
 
 
 def test_earth_and_valo_age_phrases_with_frozen_dates(pet):

@@ -107,6 +107,8 @@ def validate_facts(raw_facts, default_language: str | None = None) -> list[Valid
     out: list[ValidatedFact] = []
     seen: set[tuple[str, str]] = set()
     for raw in raw_facts or []:
+        if getattr(raw, "modality", "asserted") in {"hypothetical", "question"}:
+            continue
         fact = validate_fact(raw, default_language)
         if fact is None:
             continue

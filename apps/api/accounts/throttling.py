@@ -68,6 +68,17 @@ class ConstellationReadThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": ident}
 
 
+class TrialAskThrottle(SimpleRateThrottle):
+    """Prueba sin cuenta (v0.7): límite por IP; el límite por sesión se
+    controla además con cookie opaca y caché en la vista."""
+
+    scope = "trial_ask"
+
+    def get_cache_key(self, request, view=None):
+        ident = _digest(_client_ip(request))
+        return self.cache_format % {"scope": self.scope, "ident": ident}
+
+
 class PetUserThrottle(SimpleRateThrottle):
     """Base por cuenta: clave = hash del id de usuario (nunca el email)."""
 

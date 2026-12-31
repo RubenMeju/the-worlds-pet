@@ -66,7 +66,7 @@ class VoiceProvider(Protocol):
         """Audio efímero (contenedor del navegador) → texto. No persiste."""
         ...
 
-    def synthesize(self, text: str, *, language: str) -> bytes:
+    def synthesize(self, text: str, *, language: str, preset: str | None = None) -> bytes:
         """Texto → WAV efímero. No persiste ni cachea."""
         ...
 
@@ -140,8 +140,11 @@ class HttpVoiceProvider:
             raise VoiceUnavailableError("respuesta del sidecar no válida")
         return text
 
-    def synthesize(self, text: str, *, language: str) -> bytes:
-        data = json.dumps({"text": text, "language": language}).encode("utf-8")
+    def synthesize(self, text: str, *, language: str, preset: str | None = None) -> bytes:
+        body: dict[str, str] = {"text": text, "language": language}
+        if preset:
+            body["preset"] = preset
+        data = json.dumps(body).encode("utf-8")
         payload = self._request(
             "/v1/synthesize",
             data=data,
@@ -163,7 +166,7 @@ class FakeVoiceProvider:
             return "Hello, I am Ana, and my dog is called Toby."
         return "Hola, soy Ana, y mi perro se llama Toby."
 
-    def synthesize(self, text: str, *, language: str) -> bytes:
+    def synthesize(self, text: str, *, language: str, preset: str | None = None) -> bytes:
         buffer = io.BytesIO()
         with wave.open(buffer, "wb") as wf:
             wf.setnchannels(1)

@@ -27,6 +27,7 @@ class PetStateSerializer(serializers.Serializer):
     current_mood = serializers.CharField()
     energy = serializers.IntegerField()
     personality = PersonalitySerializer()
+    trial_ask_enabled = serializers.BooleanField(required=False)
 
 
 class PetNotSeededSerializer(serializers.Serializer):
@@ -204,6 +205,10 @@ class AskResponseSerializer(serializers.Serializer):
     candidate_count = serializers.IntegerField(required=False)
 
 
+class TrialAskResponseSerializer(AskResponseSerializer):
+    trial_remaining = serializers.IntegerField()
+
+
 class CareRequestSerializer(serializers.Serializer):
     language = serializers.CharField(required=False, allow_blank=True, max_length=35)
 
@@ -310,6 +315,13 @@ class ReviewActionResponseSerializer(serializers.Serializer):
     concept_term = serializers.CharField(allow_null=True, required=False)
 
 
+class AccountContributionsWithdrawResponseSerializer(serializers.Serializer):
+    contributions_withdrawn = serializers.IntegerField()
+    claims_affected = serializers.IntegerField()
+    claims_retracted = serializers.IntegerField()
+    claims_recalculated = serializers.IntegerField()
+
+
 class NotFoundDetailSerializer(serializers.Serializer):
     detail = serializers.CharField()
 
@@ -342,6 +354,9 @@ class VoiceTranscribeResponseSerializer(serializers.Serializer):
 class VoiceSynthesizeRequestSerializer(serializers.Serializer):
     text = serializers.CharField(max_length=500, trim_whitespace=True, allow_blank=False)
     language = serializers.CharField(required=False, allow_blank=True, max_length=35)
+    # Laboratorio de voz (provisional, solo desarrollo): el sidecar solo lo
+    # acepta si VOICE_LAB_ENABLED=true; en producción responde no soportado.
+    preset = serializers.RegexField(r"^[A-Za-z0-9_-]+$", required=False, max_length=64)
 
     def validate_language(self, value: str) -> str:
         try:

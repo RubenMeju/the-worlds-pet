@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from . import private_memory, self_model
-from .moderation import ModerationDecision, pre_moderate
+from .moderation import ModerationDecision, pre_moderate, response_text
 from .textnorm import canonicalize_language_tag
 
 
@@ -37,6 +37,12 @@ class QuickReply:
     outcome: str
     pet_text: str
     language: str
+
+
+@dataclass(frozen=True)
+class MixedMessage:
+    teach_text: str
+    question_text: str
 
 
 _REJECTED_TEMPLATES = {
@@ -70,8 +76,8 @@ _SOCIAL_HOW_ARE_YOU_RE = re.compile(
     r"how's it going|how are things|how do you feel)" + _PET_TAIL + r"$"
 )
 _SOCIAL_IDENTITY_RE = re.compile(
-    r"^(?:quien eres|que eres|como te llamas|cuentame (?:algo )?de ti|"
-    r"hablame de ti|presentate|who are you|what are you|what's your name|"
+    r"^(?:quien eres|como te llamas|cuentame (?:algo )?de ti|"
+    r"hablame de ti|presentate|who are you|what's your name|"
     r"what is your name|tell me about yourself)" + _PET_TAIL + r"$"
 )
 _SOCIAL_AGE_RE = re.compile(
@@ -86,8 +92,9 @@ _SOCIAL_BIRTH_RE = re.compile(
 )
 _SOCIAL_ORIGIN_RE = re.compile(
     r"^(?:de donde vienes|de donde eres|de que planeta vienes|de que planeta eres|"
-    r"donde naciste|donde vives|en que planeta vives|que es valo|donde esta valo|"
-    r"hablame de valo|where are you from|where do you come from|"
+    r"que planeta es el tuyo|de que planeta naciste|donde naciste|donde vives|"
+    r"en que planeta vives|que es valo|donde esta valo|hablame de valo|"
+    r"where are you from|where do you come from|what planet are you from|"
     r"where were you born|where do you live|what is valo|tell me about valo)" + _PET_TAIL + r"$"
 )
 _SOCIAL_OWNER_RE = re.compile(
@@ -105,8 +112,16 @@ _SOCIAL_CAPABILITIES_RE = re.compile(
     r"what can you do|what do you do)" + _PET_TAIL + r"$"
 )
 _SOCIAL_PRESENCE_RE = re.compile(
-    r"^(?:estas ahi|sigues ahi|me oyes|are you there|are you still there|"
-    r"can you hear me)" + _PET_TAIL + r"$"
+    r"^(?:estas ahi|sigues ahi|me oyes|me oyes bien|me escuchas|me escuchas bien|"
+    r"me estas escuchando|estas escuchando|puedes oirme|puedes escucharme|"
+    r"are you there|are you still there|can you hear me|do you hear me|"
+    r"are you listening)" + _PET_TAIL + r"$"
+)
+_SOCIAL_AI_RE = re.compile(
+    r"^(?:eres (?:una? )?(?:inteligencia artificial|ia|ai|persona|humana?|humano|"
+    r"robot|bot|maquina|programa|ordenador)|que eres|quien eres realmente|"
+    r"are you (?:an? )?(?:ai|artificial intelligence|human|person|real|"
+    r"robot|bot|machine|computer|program)|what are you|are you real)" + _PET_TAIL + r"$"
 )
 _LEADING_GREETING_RE = re.compile(
     r"^(?:hola|hello|hi|hey|buenas|buenos dias|buenas tardes|buenas noches|"
@@ -164,6 +179,7 @@ _SOCIAL_TOPICS: tuple[tuple[re.Pattern[str], str], ...] = (
     (_SOCIAL_LEARNED_RE, "learned"),
     (_SOCIAL_CAPABILITIES_RE, "capabilities"),
     (_SOCIAL_PRESENCE_RE, "presence"),
+    (_SOCIAL_AI_RE, "ai"),
 )
 
 
@@ -176,7 +192,9 @@ def _clean_folded(folded: str) -> str:
 def _fold(text: str) -> str:
     normalized = (text or "").replace("\u2019", "'")
     decomposed = unicodedata.normalize("NFD", normalized.casefold())
-    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    folded = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    # Abreviatura de chat habitual en español: «q edad» → «que edad».
+    return re.sub(r"\bq\b", "que", folded)
 
 
 def _has_question_mark(raw: str) -> bool:
@@ -197,12 +215,30 @@ def _is_user_state(text: str) -> bool:
     return bool(_USER_STATE_ES_RE.match(clean) or _USER_STATE_EN_RE.match(clean))
 
 
-def social_topic(text: str) -> str | None:
-    """Tema de cortesía/autoconocimiento si el texto es una pregunta social."""
+def _text_segments(text: str) -> list[str]:
     folded = " ".join(_fold(text or "").split())
-    candidate = _social_candidate(_clean_folded(folded))
+    return [part.strip() for part in re.split(r"[.!?;,\n]+", folded) if part.strip()]
+
+
+def _social_topic_in_candidate(candidate: str) -> str | None:
     for pattern, topic in _SOCIAL_TOPICS:
         if pattern.match(candidate):
+            return topic
+    return None
+
+
+def social_topic(text: str) -> str | None:
+    """Tema de cortesía/autoconocimiento si alguna parte del mensaje lo es."""
+    folded = " ".join(_fold(text or "").split())
+    candidate = _social_candidate(_clean_folded(folded))
+    topic = _social_topic_in_candidate(candidate)
+    if topic is not None:
+        return topic
+    # Mensajes compuestos: «estoy bien. q edad tienes?» → la segunda frase.
+    for segment in _text_segments(text):
+        segment_candidate = _social_candidate(_clean_folded(" ".join(segment.split())))
+        topic = _social_topic_in_candidate(segment_candidate)
+        if topic is not None:
             return topic
     return None
 
@@ -216,7 +252,11 @@ _INTERROGATIVES = {
     "porque",
     "cuanto",
     "cuanta",
+    "cuantos",
+    "cuantas",
     "cual",
+    "cuales",
+    "quienes",
     "what",
     "how",
     "who",
@@ -246,6 +286,13 @@ _QUESTION_STARTS = (
 )
 
 
+_QUESTION_PREFIX_RE = re.compile(
+    r"^(?:de|a|con|en|por|para|sobre|desde|hasta)\s+"
+    r"(?:que|quien|quienes|como|cuando|donde|cual|cuales|cuanto|cuanta|"
+    r"cuantos|cuantas)\b"
+)
+
+
 def detect_intent(text: str) -> Intent:
     """Intención determinista (ES/EN) sin IA; por defecto, enseñanza."""
     raw = (text or "").strip()
@@ -271,6 +318,8 @@ def detect_intent(text: str) -> Intent:
     if tokens and tokens[0] in _INTERROGATIVES:
         return Intent.QUESTION
     if any(clean.startswith(prefix) for prefix in _QUESTION_STARTS):
+        return Intent.QUESTION
+    if _QUESTION_PREFIX_RE.match(clean):
         return Intent.QUESTION
     return Intent.TEACH
 
@@ -309,13 +358,37 @@ def _state_reply(text: str, primary: str) -> str:
     return "Me alegra que hoy te encuentres bien. ¿Ha pasado algo bonito o es un día tranquilo?"
 
 
+def _state_sentiment(text: str) -> str | None:
+    for segment in _text_segments(text):
+        segment_raw = segment.strip()
+        if _is_user_state(segment_raw):
+            folded = " ".join(_fold(segment_raw).split())
+            clean = _social_candidate(_clean_folded(folded))
+            return "negative" if _STATE_NEGATIVE_RE.search(clean) else "positive"
+    return None
+
+
 def _social_text(text: str, language: str) -> str:
     primary = (language or "es").split("-")[0]
     if _is_user_state(text):
         return _state_reply(text, primary)
     topic = social_topic(text)
     if topic is not None:
-        return self_model.answer_self(topic, primary)
+        answer = self_model.answer_self(topic, primary)
+        sentiment = _state_sentiment(text)
+        if sentiment == "positive":
+            prefix = (
+                "I'm glad you're doing well! " if primary == "en" else "¡Me alegra que estés bien! "
+            )
+            return f"{prefix}{answer}"
+        if sentiment == "negative":
+            prefix = (
+                "I'm sorry you're feeling that way. "
+                if primary == "en"
+                else "Siento que te sientas así. "
+            )
+            return f"{prefix}{answer}"
+        return answer
     return (
         "I'm fine, thanks for asking! How about you?"
         if primary == "en"
@@ -334,10 +407,11 @@ def smalltalk_answer(
     if intent not in (Intent.GREETING, Intent.EMOTION, Intent.SOCIAL):
         raise ValueError("smalltalk_answer solo atiende greeting/emotion/social")
     lang = canonicalize_language_tag(language) or "es"
-    if pre_moderate(text).decision is ModerationDecision.REJECT:
+    moderation = pre_moderate(text, lang)
+    if moderation.decision is not ModerationDecision.ACCEPT:
         return QuickReply(
             outcome="rejected",
-            pet_text=_template(_REJECTED_TEMPLATES, lang),
+            pet_text=response_text(moderation, lang, context="ask"),
             language=lang,
         )
     primary = lang.split("-")[0]
@@ -368,3 +442,80 @@ def smalltalk_answer(
             else "¡Qué bonito! Me alegra mucho que te sientas así."
         )
     return QuickReply(outcome="emotion", pet_text=pet_text, language=lang)
+
+
+_DISCOURSE_ONLY_RE = re.compile(
+    r"^(?:(?:hola|hello|hi|hey|buenas|buenos\s+d[ií]as|buenas\s+tardes|"
+    r"buenas\s+noches|oye|oiga|mira|perdona|perd[oó]n|escucha|vale|ok|"
+    r"bueno|pues|entonces|y|pero|no\s+s[eé]|no\s+lo\s+s[eé]|ni\s+idea|"
+    r"dunno|i\s+don'?t\s+know|well|so|and|but|thanks|gracias|por\s+favor|"
+    r"please|claro|s[ií]|no|ah|eh|oh)\s*[,.;:!]*\s*)+$",
+    re.IGNORECASE,
+)
+
+
+def _is_discourse_only(text: str) -> bool:
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return True
+    return bool(_DISCOURSE_ONLY_RE.match(cleaned))
+
+
+def _valid_mixed(teach_text: str, question_text: str) -> MixedMessage | None:
+    teach_text = " ".join((teach_text or "").split()).strip(" ,.;:!¡")
+    question_text = (question_text or "").strip()
+    if not teach_text or not question_text:
+        return None
+    if _is_discourse_only(teach_text) or len(teach_text.split()) < 2:
+        return None
+    if detect_intent(teach_text) is not Intent.TEACH:
+        return None
+    if detect_intent(question_text) is not Intent.QUESTION:
+        return None
+    return MixedMessage(teach_text=teach_text, question_text=question_text)
+
+
+_ENGLISH_QUESTION_LEAD = re.compile(
+    r"^(?:what|how|who|where|when|why|which|do|does|did|can|could|is|are|"
+    r"tell\s+me|what\s+about)\b",
+    re.IGNORECASE,
+)
+
+
+def split_mixed_message(text: str) -> MixedMessage | None:
+    """Separa una enseñanza y una pregunta en el mismo mensaje.
+
+    «Los pájaros vuelan con alas, ¿y los pingüinos?» → teach + question.
+    No parte saludos ni preguntas sueltas; conserva el texto de ambas partes.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    # 1) Español con apertura de interrogación tras el prefijo.
+    opening = raw.find("¿")
+    if opening > 0:
+        candidate = _valid_mixed(raw[:opening].strip(" ,.;:\n\t"), raw[opening:].strip())
+        if candidate is not None:
+            return candidate
+    # 2) Varias frases: separar las que preguntan de las que afirman.
+    segments = [part.strip() for part in re.split(r"(?<=[.!?])\s+", raw) if part.strip()]
+    if len(segments) > 1:
+        question_segments = [part for part in segments if "?" in part or "¿" in part]
+        teach_segments = [part for part in segments if "?" not in part and "¿" not in part]
+        if question_segments and teach_segments:
+            candidate = _valid_mixed(" ".join(teach_segments), " ".join(question_segments))
+            if candidate is not None:
+                return candidate
+    # 3) Inglés: coma antes de una pregunta explícita al final.
+    match = re.match(
+        r"^(?P<teach>.+?)[,;]\s*(?P<question>[^.?!]*\?)\s*$",
+        raw,
+        re.DOTALL,
+    )
+    if match is not None:
+        question = match.group("question").strip()
+        if _ENGLISH_QUESTION_LEAD.match(question) or "?" in question:
+            candidate = _valid_mixed(match.group("teach"), question)
+            if candidate is not None:
+                return candidate
+    return None

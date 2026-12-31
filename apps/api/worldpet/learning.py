@@ -30,6 +30,7 @@ from django.utils import timezone
 from . import private_memory, services
 from .ai import ClaimProposal, ConceptProposal, ConceptRef, KnowledgeProposal
 from .ai_usage import invoke_and_record
+from .consolidation import recompute_claim_standing
 from .models import (
     Concept,
     ConceptAlias,
@@ -38,13 +39,21 @@ from .models import (
     Memory,
     MemoryConcept,
 )
-from .moderation import ModerationDecision, pre_moderate
+from .moderation import (
+    ModerationDecision,
+    ModerationResult,
+    moderate_output,
+    pre_moderate,
+    response_text,
+)
+from .reasoning import would_create_taxonomy_cycle
 from .relations import (
     canonicalize_relation,
     object_semantic_key,
     parse_quantity,
     qualifiers_semantic_key,
 )
+from .safety_policy import ContentCategory, policy_for
 from .textnorm import (
     alias_variants,
     canonicalize_language_tag,
@@ -55,8 +64,6 @@ from .textnorm import (
 )
 
 # Reintento idempotente: misma sesión + mismo texto = misma petición.
-_DUPLICATE_BUMP = 0.05
-_MAX_CONFIDENCE = 0.95
 
 
 class TeachOutcome(StrEnum):
@@ -78,41 +85,78 @@ class TeachResult:
     # ID interno de la contribución creada (o de la ya existente en reintento
     # idempotente). Nunca se serializa en respuestas públicas.
     contribution_id: object = None
+    # Fase 3: conceptos tocados por la enseñanza para la memoria de trabajo
+    # privada de la conversación (no se serializa).
+    concept_ids: tuple = ()
 
 
 _TEMPLATES = {
     TeachOutcome.ACCEPTED: {
-        "es": "¡He aprendido algo nuevo! Lo guardaré en mi memoria: {term}.",
-        "en": "I learned something new! I will keep it in my memory: {term}.",
+        "es": "¡Ah, gracias! He aprendido algo nuevo sobre {term}.",
+        "en": "Oh, thanks! I learned something new about {term}.",
     },
     TeachOutcome.DUPLICATE: {
-        "es": "¡Eso ya estaba en mi memoria! Ahora también tengo esta aportación como referencia.",
-        "en": "I already knew that! Now I also have this contribution as a reference.",
+        "es": "¡Ah, sí! Eso ya lo sabía. Gracias por contármelo igualmente.",
+        "en": "Oh yes, I already knew that. Thanks for telling me anyway.",
     },
     TeachOutcome.DISPUTED: {
-        "es": "He guardado lo que me has enseñado, pero contradice algo que ya sabía. Lo dejo marcado como información en disputa, sin elegir una versión.",
-        "en": "I saved what you taught me, but it contradicts something I already knew. I am marking it as disputed, without choosing a version.",
+        "es": (
+            "Gracias por contármelo. Eso choca con otra cosa que creía saber, "
+            "así que lo dejo en duda por ahora."
+        ),
+        "en": (
+            "Thanks for telling me. That clashes with something else I thought I knew, "
+            "so I'll leave it as uncertain for now."
+        ),
     },
     TeachOutcome.PENDING_REVIEW: {
-        "es": "He recibido lo que me has enseñado, pero necesito comprobarlo antes de incorporarlo a mi memoria.",
-        "en": "I received what you taught me, but I need to check it before adding it to my memory.",
+        "es": "Gracias. Déjame comprobarlo un poco antes de darlo por bueno.",
+        "en": "Thanks. Let me check that a little before taking it as true.",
     },
     TeachOutcome.REJECTED: {
-        "es": "No puedo incorporar esa información a mi memoria.",
-        "en": "I cannot add that information to my memory.",
+        "es": "Eso no puedo tomarlo como algo que sepa.",
+        "en": "I can't take that as something I know.",
     },
 }
 
 
 def _pet_text(outcome: TeachOutcome, language: str, term: str | None = None) -> str:
     template = _TEMPLATES[outcome].get(language.split("-")[0], _TEMPLATES[outcome]["es"])
-    return template.format(term=term or "")
+    text = template.format(term=term or "")
+    if outcome is TeachOutcome.ACCEPTED and not term:
+        return (
+            "Oh, thanks! I learned something new."
+            if language.split("-")[0] == "en"
+            else "¡Ah, gracias! He aprendido algo nuevo."
+        )
+    return text
 
 
 _PRIVATE_TEMPLATES = {
-    "es": "¡Me acuerdo! Lo guardaré en mi memoria privada: {value}.",
-    "en": "Got it! I'll keep it in my private memory: {value}.",
+    "es": "¡Ya está! Ahora sé que {value}. Esa charla es privada, entre tú y yo.",
+    "en": "Got it! Now I know: {value}. That's private, just between us.",
 }
+
+# La reacción del extractor es solo texto de conversación: jamás debe hablar
+# de memoria/almacenamiento ni colarse si es demasiado larga.
+_REPLY_META_RE = re.compile(
+    r"\b(?:memor\w*|almacen\w*|registr\w*|guard\w*|base de datos|"
+    r"referencia\w*|claim\w*|memory|stored|store|records?|database|reference|remember)\b",
+    re.IGNORECASE,
+)
+
+
+def _validated_reply(reply: str | None, language: str | None = None) -> str | None:
+    if not isinstance(reply, str):
+        return None
+    cleaned = " ".join(reply.split()).strip()
+    if not cleaned or len(cleaned) > 280:
+        return None
+    if _REPLY_META_RE.search(cleaned):
+        return None
+    if moderate_output(cleaned, language).decision is not ModerationDecision.ACCEPT:
+        return None
+    return cleaned
 
 
 def _private_pet_text(language: str, value: str | None) -> str:
@@ -470,15 +514,66 @@ def teach_pet(
             contribution_id=existing.id,
         )
 
-    moderation = pre_moderate(text)
+    moderation = pre_moderate(text, declared_language)
     if moderation.decision is ModerationDecision.REJECT:
         # No se persiste el texto rechazado ni se llama a la IA.
         return TeachResult(
             TeachOutcome.REJECTED,
-            _pet_text(TeachOutcome.REJECTED, declared_language),
+            response_text(moderation, declared_language, context="teach"),
             declared_language,
             reason=moderation.reason_code,
         )
+    if moderation.decision is ModerationDecision.BOUNDARY:
+        # Límite sereno: no se aprende ni se conserva el texto.
+        return TeachResult(
+            TeachOutcome.REJECTED,
+            response_text(moderation, declared_language, context="teach"),
+            declared_language,
+            reason=moderation.reason_code,
+        )
+    if moderation.decision is ModerationDecision.REVIEW:
+        # Tema sensible: no se consolida; queda en la cola de revisión humana.
+        with transaction.atomic():
+            pending_contribution = Contribution.objects.create(
+                actor_type=actor_type,
+                submitted_by=submitted_by,
+                session_ref=session_ref,
+                language=declared_language,
+                contribution_type="teaching",
+                status="pending_review",
+                original_text=preserve_original(text),
+            )
+        return TeachResult(
+            TeachOutcome.PENDING_REVIEW,
+            response_text(moderation, declared_language, context="teach"),
+            declared_language,
+            reason=moderation.reason_code,
+            contribution_id=pending_contribution.id,
+        )
+    if moderation.decision is ModerationDecision.ACCEPT and moderation.category is not None:
+        policy = policy_for(moderation.category)
+        if not policy.learnable_as_fact and not policy.learnable_as_norm:
+            if moderation.category is ContentCategory.PROFANITY_USE:
+                pet_text = (
+                    "Vaya, suena a que ha sido un día duro. ¿Quieres contarme qué ha pasado?"
+                    if declared_language.split("-")[0] == "es"
+                    else "Sounds like a rough day. Want to tell me what happened?"
+                )
+                return TeachResult(
+                    TeachOutcome.REJECTED,
+                    pet_text,
+                    declared_language,
+                    reason="profanity_use",
+                )
+            boundary = ModerationResult(
+                ModerationDecision.BOUNDARY, moderation.reason_code, moderation.category
+            )
+            return TeachResult(
+                TeachOutcome.REJECTED,
+                response_text(boundary, declared_language, context="teach"),
+                declared_language,
+                reason=moderation.reason_code,
+            )
 
     if provider is None:
         from .ai import create_ai_provider
@@ -505,8 +600,25 @@ def teach_pet(
     # revisión. Así «Mi perro se llama Toby» no contamina los conceptos.
     personal = private_memory.is_personal_text(text)
     if personal or (proposal.scope == "private" and proposal.private_facts):
+        raw_facts = list(proposal.private_facts or [])
+        persistable_facts = [
+            fact
+            for fact in raw_facts
+            if getattr(fact, "modality", "asserted") in {"asserted", "reported"}
+        ]
+        if raw_facts and not persistable_facts:
+            return TeachResult(
+                TeachOutcome.REJECTED,
+                (
+                    "Eso es una hipótesis o una pregunta, no algo que pueda dar por sabido."
+                    if proposal_language.split("-")[0] == "es"
+                    else "That is a hypothesis or a question, not something I can take as known."
+                ),
+                proposal_language,
+                reason="non_asserted_modality",
+            )
         facts = private_memory.validate_facts(
-            proposal.private_facts, default_language=proposal_language
+            persistable_facts, default_language=proposal_language
         )
         if submitted_by is None:
             return TeachResult(
@@ -547,7 +659,8 @@ def teach_pet(
         primary_value = facts[0].value_text
         return TeachResult(
             TeachOutcome.ACCEPTED,
-            _private_pet_text(proposal_language, primary_value),
+            _validated_reply(proposal.reply, proposal_language)
+            or _private_pet_text(proposal_language, primary_value),
             proposal_language,
             concept_term=preserve_original(primary_value),
             learned_from_language=proposal_language,
@@ -632,6 +745,23 @@ def teach_pet(
         resolutions[item.ref] = resolved_concept
 
     fused_claims = _fuse_proposal_claims(proposal.all_claims, proposal_language)
+    persistable_claims = [
+        claim
+        for claim in fused_claims
+        if (claim.modality or "asserted") in {"asserted", "reported"}
+    ]
+    if fused_claims and not persistable_claims:
+        return TeachResult(
+            TeachOutcome.REJECTED,
+            (
+                "Eso es una hipótesis o una pregunta, no algo que pueda dar por sabido."
+                if proposal_language.split("-")[0] == "es"
+                else "That is a hypothesis or a question, not something I can take as known."
+            ),
+            proposal_language,
+            reason="non_asserted_modality",
+        )
+    fused_claims = persistable_claims
     for claim_proposal in fused_claims:
         for ref in (claim_proposal.subject_ref, claim_proposal.object_ref):
             if ref is not None and ref not in resolutions:
@@ -681,6 +811,61 @@ def teach_pet(
                 contribution_id=pending_contribution.id,
             )
         object_resolutions[label] = resolved_object
+
+    # Validación taxonómica Fase 2: un subclass_of no puede cerrar un ciclo.
+    concept_by_ref = {item.ref: item for item in concept_proposals}
+    for claim_proposal in fused_claims:
+        relation_check = canonicalize_relation(
+            claim_proposal.relation,
+            object_concept=claim_proposal.object_concept or claim_proposal.object_ref,
+            object_value=claim_proposal.object_value,
+            language=proposal_language,
+        )
+        if relation_check != "subclass_of":
+            continue
+        subject_ref_check = claim_proposal.subject_ref or main_ref
+        subject_resolved = resolutions.get(subject_ref_check)
+        object_id = None
+        object_new_slug = None
+        if claim_proposal.object_ref is not None:
+            object_resolved = resolutions.get(claim_proposal.object_ref)
+            if isinstance(object_resolved, Concept):
+                object_id = object_resolved.id
+            else:
+                obj_item = concept_by_ref.get(claim_proposal.object_ref)
+                object_new_slug = _slug(obj_item.concept) if obj_item is not None else None
+        elif claim_proposal.object_concept is not None:
+            resolved_oid = object_resolutions.get(claim_proposal.object_concept)
+            if resolved_oid is not None:
+                object_id = resolved_oid
+            else:
+                object_new_slug = _slug(claim_proposal.object_concept)
+        if isinstance(subject_resolved, Concept) and object_id is not None:
+            if would_create_taxonomy_cycle(subject_resolved.id, object_id):
+                return TeachResult(
+                    TeachOutcome.REJECTED,
+                    (
+                        "Eso crearía un círculo en cómo se relacionan los conceptos; no lo voy a aprender así."
+                        if proposal_language.split("-")[0] == "es"
+                        else "That would create a loop in how the concepts relate; I won't learn it that way."
+                    ),
+                    proposal_language,
+                    reason="taxonomy_cycle",
+                )
+        if not isinstance(subject_resolved, Concept) and object_id is None:
+            subject_item = concept_by_ref.get(subject_ref_check)
+            subject_new_slug = _slug(subject_item.concept) if subject_item is not None else None
+            if subject_new_slug and object_new_slug and subject_new_slug == object_new_slug:
+                return TeachResult(
+                    TeachOutcome.REJECTED,
+                    (
+                        "Eso crearía un círculo en cómo se relacionan los conceptos; no lo voy a aprender así."
+                        if proposal_language.split("-")[0] == "es"
+                        else "That would create a loop in how the concepts relate; I won't learn it that way."
+                    ),
+                    proposal_language,
+                    reason="taxonomy_cycle",
+                )
 
     initial_confidence = float(getattr(settings, "TEACH_INITIAL_CONFIDENCE", 0.55))
     outcome = TeachOutcome.ACCEPTED
@@ -791,73 +976,94 @@ def teach_pet(
             new_key = _proposal_object_key(claim_proposal, object_concept_id, relation)
             qualifiers_key = qualifiers_semantic_key(qualifiers_data)
             polarity = claim_proposal.polarity or "affirm"
-            existing_claims = list(
-                KnowledgeClaim.objects.filter(
-                    subject_concept=subject_concept,
-                    relation=relation,
-                    claim_type=claim_proposal.claim_type,
-                    status__in=["accepted", "disputed"],
-                ).select_related("object_concept")
+            modality = claim_proposal.modality or "asserted"
+            quantifier = claim_proposal.quantifier or "typical"
+            existing_query = KnowledgeClaim.objects.filter(
+                subject_concept=subject_concept,
+                relation=relation,
+                claim_type=claim_proposal.claim_type,
+                status__in=["accepted", "disputed"],
             )
+            existing_claims = list(existing_query.select_related("object_concept"))
             same_context = [
                 claim
                 for claim in existing_claims
                 if qualifiers_semantic_key(claim.qualifiers) == qualifiers_key
             ]
-            duplicate = next(
-                (
-                    claim
-                    for claim in same_context
-                    if _object_key(claim) == new_key and claim.polarity == polarity
-                ),
-                None,
-            )
-
-            if duplicate is not None:
-                _source, created_source = duplicate.sources.get_or_create(contribution=contribution)
-                any_duplicate = True
-                if created_source:
-                    # Independencia por identidad real: otra cuenta distinta
-                    # (o, en legado sin cuenta, otra sesión). La misma cuenta
-                    # repitiendo no corrobora su propio claim.
-                    other_sources = duplicate.sources.exclude(
-                        contribution=contribution
-                    ).select_related("contribution")
-                    if submitted_by is not None:
-                        independent = any(
-                            src.contribution.submitted_by_id is not None
-                            and src.contribution.submitted_by_id != submitted_by.pk
-                            for src in other_sources
-                        )
-                    elif session_ref:
-                        independent = any(
-                            src.contribution.session_ref
-                            and src.contribution.session_ref != session_ref
-                            for src in other_sources
-                        )
-                    else:
-                        independent = other_sources.exists()
-                    if independent:
-                        duplicate.confidence = min(
-                            _MAX_CONFIDENCE, duplicate.confidence + _DUPLICATE_BUMP
-                        )
-                    duplicate.source_count = duplicate.sources.count()
-                    duplicate.save(update_fields=["confidence", "source_count", "updated_at"])
-                continue
-
-            conflicts = [
+            matching = [
                 claim
                 for claim in same_context
-                if _object_key(claim) != new_key or claim.polarity != polarity
+                if _object_key(claim) == new_key and claim.polarity == polarity
             ]
+            if modality == "asserted":
+                # Preferir un claim propio; si solo existe una cita equivalente,
+                # se reutiliza y se promueve a asserted.
+                duplicate = next(
+                    (claim for claim in matching if claim.modality == "asserted"),
+                    matching[0] if matching else None,
+                )
+            else:
+                duplicate = matching[0] if matching else None
+
+            if duplicate is not None:
+                any_duplicate = True
+                if modality == "reported":
+                    # Una cita no corrobora ni eleva confianza de un hecho propio.
+                    if duplicate.modality == "reported":
+                        _source, created_source = duplicate.sources.get_or_create(
+                            contribution=contribution,
+                            defaults={"modality": "reported"},
+                        )
+                        if created_source:
+                            duplicate.source_count = duplicate.sources.count()
+                            duplicate.save(update_fields=["source_count", "updated_at"])
+                    continue
+                _source, created_source = duplicate.sources.get_or_create(
+                    contribution=contribution,
+                    defaults={"modality": modality},
+                )
+                if created_source:
+                    if duplicate.modality == "reported":
+                        # Lo que era una cita pasa a creencia propia al ser afirmado.
+                        duplicate.modality = "asserted"
+                        duplicate.epistemic_status = "told"
+                    standing = recompute_claim_standing(duplicate, save=False)
+                    duplicate.confidence = standing.confidence
+                    duplicate.epistemic_status = standing.epistemic_status
+                    duplicate.source_count = duplicate.sources.count()
+                    duplicate.save(
+                        update_fields=[
+                            "modality",
+                            "epistemic_status",
+                            "confidence",
+                            "source_count",
+                            "updated_at",
+                        ]
+                    )
+                continue
+
+            conflicts = []
+            if modality == "asserted":
+                # Solo una creencia propia (no una cita) puede entrar en disputa.
+                conflicts = [
+                    claim
+                    for claim in same_context
+                    if claim.modality == "asserted"
+                    and (_object_key(claim) != new_key or claim.polarity != polarity)
+                ]
             claim_status = "accepted"
+            epistemic_status = "told"
+            claim_confidence = (
+                min(initial_confidence, 0.35) if modality == "reported" else initial_confidence
+            )
             if conflicts:
                 claim_status = "disputed"
+                epistemic_status = "disputed"
                 any_disputed = True
                 KnowledgeClaim.objects.filter(
                     id__in=[claim.id for claim in conflicts],
                     status="accepted",
-                ).update(status="disputed")
+                ).update(status="disputed", epistemic_status="disputed")
 
             new_claim = KnowledgeClaim.objects.create(
                 subject_concept=subject_concept,
@@ -873,12 +1079,15 @@ def teach_pet(
                 else None,
                 claim_type=claim_proposal.claim_type,
                 status=claim_status,
-                confidence=initial_confidence,
+                epistemic_status=epistemic_status,
+                modality=modality,
+                quantifier=quantifier,
+                confidence=claim_confidence,
                 source_count=1,
                 qualifiers=qualifiers_data,
                 polarity=polarity,
             )
-            new_claim.sources.create(contribution=contribution)
+            new_claim.sources.create(contribution=contribution, modality=modality)
             if claim_status == "accepted":
                 any_new = True
                 accepted_subject_refs.add(subject_ref)
@@ -920,13 +1129,19 @@ def teach_pet(
         )
         concept_term = preserve_original(source_term)
 
+    accepted_text = (
+        _validated_reply(proposal.reply, proposal_language)
+        if outcome is TeachOutcome.ACCEPTED
+        else None
+    )
     result = TeachResult(
         outcome=outcome,
-        pet_text=_pet_text(outcome, proposal_language, concept_term),
+        pet_text=accepted_text or _pet_text(outcome, proposal_language, concept_term),
         language=proposal_language,
         concept_term=concept_term,
         learned_from_language=proposal_language,
         contribution_id=contribution.id,
+        concept_ids=tuple(dict.fromkeys(c.id for c in concept_entities.values())),
     )
 
     # Personalidad: solo tras persistir, con tope diario ya aplicado por el

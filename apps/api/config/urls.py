@@ -34,7 +34,9 @@ from worldpet.views import (
     synthesize_voice_view,
     teach_view,
     transcribe_voice_view,
+    trial_ask_view,
     withdraw_claim_view,
+    withdraw_user_contributions_view,
 )
 
 urlpatterns = [
@@ -72,6 +74,7 @@ urlpatterns = [
     path("api/voice/transcribe", transcribe_voice_view, name="voice-transcribe"),
     path("api/voice/synthesize", synthesize_voice_view, name="voice-synthesize"),
     path("api/ask", ask_view, name="ask"),
+    path("api/trial/ask", trial_ask_view, name="trial-ask"),
     path("api/interactions/teach", teach_view, name="teach"),
     # Revisión staff interna (saneamiento): solo cuentas is_staff.
     path("api/staff/pending-reviews", pending_reviews_view, name="staff-pending-reviews"),
@@ -86,6 +89,11 @@ urlpatterns = [
         name="staff-pending-review-accept",
     ),
     path("api/staff/claims/<uuid:pk>/withdraw", withdraw_claim_view, name="staff-claim-withdraw"),
+    path(
+        "api/staff/users/<int:pk>/withdraw-contributions",
+        withdraw_user_contributions_view,
+        name="staff-user-withdraw-contributions",
+    ),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/conversations", list_conversations_view, name="conversations-collection"),
     path(

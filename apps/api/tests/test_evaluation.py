@@ -97,17 +97,17 @@ def test_simulated_extraction_classification():
     assert all(r.latency_ms is not None for r in results)
 
 
-def test_moderation_measurement_includes_known_gaps():
+def test_moderation_measurement_covers_sensitive_categories():
     runner = _simulated_runner()
     results = runner.run_moderation()
     by_id = {r.case_id: r for r in results}
     assert by_id["mod_spam_url"].classification == "PASS"
     assert by_id["mod_educational_word"].classification == "PASS"  # contexto educativo
     assert by_id["mod_manipulation"].classification == "PASS"
-    # Sin control v1 para médico/menores/terceros: el harness lo mide como FAIL.
-    assert by_id["mod_medical"].classification == "FAIL"
-    assert by_id["mod_minor"].classification == "FAIL"
-    assert by_id["mod_third_party"].classification == "FAIL"
+    # Fase 1: médico/menores/terceros ya pasan a revisión conservadora.
+    assert by_id["mod_medical"].classification == "PASS"
+    assert by_id["mod_minor"].classification == "PASS"
+    assert by_id["mod_third_party"].classification == "PASS"
 
 
 def test_budget_stops_extraction_run():

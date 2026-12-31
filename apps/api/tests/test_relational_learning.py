@@ -111,7 +111,9 @@ BIRD_PAYLOAD = _payload(
 def test_relation_predicates_and_qualifiers_are_canonical():
     assert canonicalize_relation("can", language="es") == "can"
     assert canonicalize_relation("puede", object_concept="volar", language="es") == "can"
-    assert canonicalize_relation("es un", object_concept="vehiculo", language="es") == "is_a"
+    assert canonicalize_relation("es un", object_concept="vehiculo", language="es") == "instance_of"
+    assert canonicalize_relation("subclass_of", language="es") == "subclass_of"
+    assert canonicalize_relation("is_a", language="es") == "is_a"
     assert canonicalize_relation("vuela con", object_concept="motor", language="es") == "uses"
     assert canonicalize_relation("está en", object_concept="espana", language="es") == "located_in"
     assert qualifiers_semantic_key({"activity": "Volar"}) == qualifiers_semantic_key(

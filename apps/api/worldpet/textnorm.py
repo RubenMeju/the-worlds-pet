@@ -199,6 +199,19 @@ def singularize_last_token(term: str, language: str | None) -> str:
     return " ".join(parts)
 
 
+def pluralize_last_token(term: str, language: str | None) -> str:
+    """Pluraliza el último token de un término (ES/EN) para texto natural."""
+    if not term:
+        return term
+    primary = _primary_subtag(language)
+    func = {"es": _pluralize_es, "en": _pluralize_en}.get(primary or "")
+    if func is None:
+        return term
+    parts = term.split(" ")
+    parts[-1] = func(parts[-1])
+    return " ".join(parts)
+
+
 def alias_variants(normalized: str, language: str | None) -> set[str]:
     """{original, singular, plural} del último token (determinista)."""
     if not normalized:
@@ -320,3 +333,37 @@ def spanish_equivalent(normalized_term_en: str) -> str | None:
     """Traducción ES verificada (lexicón) de un término EN singular, o None."""
     singular = _single_token_singular(normalized_term_en, "en")
     return _EN_ES_EQUIVALENTS.get(singular) if singular else None
+
+# --- Sinónimos léxicos ES/EN controlados (Fase 5) -----------------------------
+# Expansión de búsqueda únicamente: no crea alias ni fusiona conceptos. Si dos
+# conceptos distintos coinciden en el mismo grupo, la recuperación conserva
+# la ambigüedad (clave compartida ~syn:<grupo>).
+_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("coche", "automovil", "carro", "car", "automobile"),
+    ("avion", "aeroplano", "airplane", "plane", "aircraft"),
+    ("ordenador", "computadora", "computador", "computer"),
+    ("movil", "celular", "telefono movil", "mobile phone", "cell phone", "cellphone"),
+    ("medico", "doctor", "doctora", "physician"),
+    ("casa", "hogar", "home", "house"),
+    ("libro", "book", "volume"),
+)
+
+
+def _synonym_fold(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", (text or "").casefold())
+    return " ".join(
+        "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").split()
+    )
+
+
+_SYNONYM_INDEX: dict[str, tuple[int, frozenset[str]]] = {}
+for _group_index, _group in enumerate(_SYNONYM_GROUPS):
+    _folded_group = frozenset(_synonym_fold(term) for term in _group)
+    for _term in _folded_group:
+        _SYNONYM_INDEX[_term] = (_group_index, _folded_group)
+
+
+def synonym_group(term: str) -> tuple[int, frozenset[str]] | None:
+    """(id_grupo, términos plegados) si el término pertenece a un grupo."""
+    key = _synonym_fold(normalized_term(term))
+    return _SYNONYM_INDEX.get(key)

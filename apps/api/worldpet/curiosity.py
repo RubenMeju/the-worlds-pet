@@ -9,8 +9,10 @@ el hueco caduca en silencio.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import types
+import unicodedata
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -20,6 +22,7 @@ from django.utils import timezone
 
 from . import private_memory
 from .models import (
+    ClaimSource,
     Concept,
     ConceptAlias,
     Contribution,
@@ -41,6 +44,11 @@ GAP_UNKNOWN_TERM = "unknown_term"
 GAP_AMBIGUOUS = "ambiguous_term"
 GAP_MISSING_ALIAS = "missing_alias_language"
 GAP_MISSING_PRIVATE_FACT = "missing_private_fact"
+# Fase 4: huecos cognitivos.
+GAP_CONTRADICTION = "contradiction"
+GAP_MISSING_RELATION = "missing_relation"
+GAP_LOW_CONFIDENCE = "low_confidence"
+GAP_UNANSWERED_QUESTION = "unanswered_user_question"
 
 _DISMISSAL_RE = re.compile(
     r"^(?:no|no\s+se|no\s+s[eé]|pasa|paso|d[eé]jalo|olv[ií]dalo|no\s+importa|"
@@ -355,6 +363,192 @@ def plan_unknown_term_after_answer(
     )
 
 
+def _claim_value_text(claim: KnowledgeClaim, language: str) -> str:
+    if claim.object_concept_id is not None and claim.object_concept is not None:
+        return _concept_term(claim.object_concept, language)
+    value = claim.object_value
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else str(value)
+
+
+def _plan_contradiction(
+    user, conversation, claim: KnowledgeClaim, language: str, *, now=None
+) -> dict | None:
+    subject = claim.subject_concept
+    subject_term = _concept_term(subject, language)
+    if not subject_term:
+        return None
+    candidates = list(
+        KnowledgeClaim.objects.filter(
+            subject_concept=subject,
+            relation=claim.relation,
+            claim_type=claim.claim_type,
+            status="disputed",
+        )
+        .select_related("subject_concept", "object_concept")
+        .order_by("created_at")
+    )
+    if len(candidates) < 2:
+        return None
+    options = []
+    for item in candidates:
+        value_text = _claim_value_text(item, language)
+        if not value_text:
+            continue
+        options.append(
+            {
+                "claim_id": str(item.id),
+                "polarity": item.polarity,
+                "value_text": value_text,
+                "term": value_text,
+            }
+        )
+    if len(options) < 2:
+        return None
+    dedupe_key = f"contradiction:{subject.id}:{claim.relation}"
+    if not _allowed(user, conversation, dedupe_key, now=now):
+        return None
+    if _is_es(language):
+        question = f"Sobre {subject_term} he oído versiones distintas. ¿Cuál es la buena según tú?"
+    else:
+        question = (
+            f"I've heard different versions about {subject_term}. "
+            "Which one is right according to you?"
+        )
+    return _make_plan(
+        gap_type=GAP_CONTRADICTION,
+        language=language,
+        question_text=question,
+        follow_up_question=question,
+        context={
+            "dedupe_key": dedupe_key,
+            "subject_concept_id": str(subject.id),
+            "subject_term": subject_term,
+            "relation": claim.relation,
+            "options": options,
+        },
+        relation=claim.relation,
+        subject_concept_id=subject.id,
+    )
+
+
+def _plan_missing_relation(
+    user, conversation, claim: KnowledgeClaim, language: str, *, now=None
+) -> dict | None:
+    subject = claim.subject_concept
+    part = claim.object_concept
+    if part is None or claim.relation != "has_part":
+        return None
+    subject_term = _concept_term(subject, language)
+    part_term = _concept_term(part, language)
+    if not subject_term or not part_term:
+        return None
+    if KnowledgeClaim.objects.filter(
+        subject_concept=subject,
+        relation="uses",
+        status__in=["accepted", "disputed"],
+    ).exists():
+        return None
+    dedupe_key = f"missing_relation:{subject.id}:{part.id}:uses"
+    if not _allowed(user, conversation, dedupe_key, now=now):
+        return None
+    question = (
+        f"¿Para qué usa {subject_term} {part_term}?"
+        if _is_es(language)
+        else f"What does {subject_term} use {part_term} for?"
+    )
+    return _make_plan(
+        gap_type=GAP_MISSING_RELATION,
+        language=language,
+        question_text=question,
+        follow_up_question=question,
+        context={
+            "dedupe_key": dedupe_key,
+            "subject_concept_id": str(subject.id),
+            "subject_term": subject_term,
+            "part_concept_id": str(part.id),
+            "part_term": part_term,
+        },
+        relation="uses",
+        subject_concept_id=subject.id,
+    )
+
+
+def _plan_low_confidence(
+    user, conversation, claim: KnowledgeClaim, language: str, *, now=None
+) -> dict | None:
+    if claim.object_concept_id is not None and claim.object_concept is None:
+        return None
+    subject_term = _concept_term(claim.subject_concept, language)
+    if not subject_term:
+        return None
+    dedupe_key = f"confidence:{claim.id}"
+    if not _allowed(user, conversation, dedupe_key, now=now):
+        return None
+    question = (
+        f"¿Me confirmas eso sobre {subject_term}?"
+        if _is_es(language)
+        else f"Can you confirm that about {subject_term}?"
+    )
+    return _make_plan(
+        gap_type=GAP_LOW_CONFIDENCE,
+        language=language,
+        question_text=question,
+        follow_up_question=question,
+        context={
+            "dedupe_key": dedupe_key,
+            "claim_id": str(claim.id),
+            "subject_term": subject_term,
+            "value_text": _claim_value_text(claim, language),
+            "relation": claim.relation,
+        },
+        relation=claim.relation,
+        subject_concept_id=claim.subject_concept_id,
+    )
+
+
+def _plan_unanswered_question(
+    user,
+    conversation,
+    answer,
+    content: str,
+    language: str,
+    *,
+    now=None,
+) -> dict | None:
+    normalized_question = normalized_term(content or "")
+    if not normalized_question:
+        return None
+    question_hash = hashlib.sha256(normalized_question.encode("utf-8")).hexdigest()[:16]
+    concepts = list(getattr(answer, "resolved_concepts", []) or [])
+    concept = concepts[0] if concepts else None
+    concept_id = str(concept.id) if concept is not None else None
+    term = getattr(answer, "concept_term", None) or (
+        _concept_term(concept, language) if concept is not None else None
+    )
+    dedupe_key = f"unanswered:{concept_id or question_hash}"
+    if not _allowed(user, conversation, dedupe_key, now=now):
+        return None
+    question_text = (
+        "No sé todavía. ¿Me lo cuentas?"
+        if _is_es(language)
+        else "I don't know yet. Will you tell me?"
+    )
+    return _make_plan(
+        gap_type=GAP_UNANSWERED_QUESTION,
+        language=language,
+        question_text=question_text,
+        follow_up_question=None,
+        context={
+            "dedupe_key": dedupe_key,
+            "concept_id": concept_id,
+            "term": term,
+        },
+        subject_concept_id=concept.id if concept is not None else None,
+    )
+
+
 def _quantity_question(attribute: str | None, language: str) -> str:
     label = (attribute or "").strip()
     if _is_es(language):
@@ -513,6 +707,20 @@ def plan_after_teaching(
         plan = _quantity_plan_from_claim(user, conversation, claim, text, lang, now=now)
         if plan is not None:
             return plan
+    for claim in claims:
+        if claim.status != "accepted":
+            continue
+        plan = _plan_missing_relation(user, conversation, claim, lang, now=now)
+        if plan is not None:
+            return plan
+    low_confidence_max = float(getattr(settings, "CURIOSITY_LOW_CONFIDENCE_MAX", 0.45))
+    for claim in claims:
+        if claim.status != "accepted":
+            continue
+        if float(claim.confidence) < low_confidence_max:
+            plan = _plan_low_confidence(user, conversation, claim, lang, now=now)
+            if plan is not None:
+                return plan
     return None
 
 
@@ -574,16 +782,18 @@ def plan_after_question(
         )
     if status == "unknown":
         term = _extract_unknown_term(content, requested)
-        if not term or term_is_known(term, requested):
-            return None
-        return _plan_unknown_term(
-            user,
-            conversation,
-            term,
-            lang,
-            original_question=content,
-            follow_up_question=None,
-            now=now,
+        if term and not term_is_known(term, requested):
+            return _plan_unknown_term(
+                user,
+                conversation,
+                term,
+                lang,
+                original_question=content,
+                follow_up_question=None,
+                now=now,
+            )
+        return _plan_unanswered_question(
+            user, conversation, answer, content, lang, now=now
         )
     if status == "known":
         concepts = list(getattr(answer, "resolved_concepts", []) or [])
@@ -839,9 +1049,294 @@ def answer_ambiguous(
 def plan_after_pending_private(
     user, conversation, outcome: PendingAnswerOutcome, language: str | None
 ) -> dict | None:
-    if outcome.related_term is None:
+    """Fase 4: responder una pregunta de Meli no encadena otra inmediatamente."""
+    return None
+
+
+def plan_after_dispute(
+    user,
+    conversation,
+    result,
+    language: str | None,
+    *,
+    now=None,
+) -> dict | None:
+    if result is None or getattr(result.outcome, "value", None) != "disputed":
         return None
-    return plan_unknown_term_after_answer(user, conversation, outcome.related_term, language)
+    if user is None or not getattr(user, "is_authenticated", False):
+        return None
+    contribution_id = getattr(result, "contribution_id", None)
+    if contribution_id is None:
+        return None
+    lang = _canonical(language)
+    claims = list(
+        KnowledgeClaim.objects.filter(
+            sources__contribution_id=contribution_id,
+            status="disputed",
+        )
+        .select_related("subject_concept", "object_concept")
+        .distinct()
+        .order_by("created_at")
+    )
+    for claim in claims:
+        plan = _plan_contradiction(user, conversation, claim, lang, now=now)
+        if plan is not None:
+            return plan
+    return None
+
+
+_AFFIRMATIVE_RE = re.compile(
+    r"^(?:s[ií]|claro|correcto|verdad|es\s+verdad|confirmo|exacto|por\s+supuesto|"
+    r"yes|yeah|right|correct|sure|of\s+course|true)[!.,\s]*$",
+    re.IGNORECASE,
+)
+_ORDINALS = {
+    "primera": 0,
+    "primero": 0,
+    "first": 0,
+    "1": 0,
+    "1ª": 0,
+    "1a": 0,
+    "segunda": 1,
+    "segundo": 1,
+    "second": 1,
+    "2": 1,
+    "2ª": 1,
+    "2a": 1,
+    "tercera": 2,
+    "tercero": 2,
+    "third": 2,
+    "3": 2,
+    "3ª": 2,
+    "3a": 2,
+}
+
+
+def _match_fold(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", (text or "").casefold())
+    return " ".join(
+        "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").split()
+    )
+
+
+def answer_contradiction(
+    pending: PendingQuestion,
+    content: str,
+    language: str | None,
+    provider=None,
+    user=None,
+) -> PendingAnswerOutcome | None:
+    context = pending.context or {}
+    options = list(context.get("options") or [])
+    if len(options) < 2:
+        return None
+    raw = _match_fold(content or "")
+    if not raw:
+        return None
+    chosen_index = None
+    ordinal_tokens = raw.split()
+    if len(ordinal_tokens) <= 4:
+        for token in ordinal_tokens:
+            if token in _ORDINALS:
+                chosen_index = _ORDINALS[token]
+                break
+    chosen = None
+    if chosen_index is not None and 0 <= chosen_index < len(options):
+        chosen = options[chosen_index]
+    if chosen is None:
+        matches: list[tuple[int, dict]] = []
+        for option in options:
+            value_text = _match_fold(str(option.get("value_text") or ""))
+            if not value_text:
+                continue
+            if value_text in raw or raw in value_text:
+                matches.append((len(value_text), option))
+            else:
+                value_tokens = value_text.split()
+                if value_tokens and all(token in raw for token in value_tokens):
+                    matches.append((len(value_text), option))
+        if matches:
+            matches.sort(key=lambda item: item[0], reverse=True)
+            if len(matches) == 1 or matches[0][0] > matches[1][0]:
+                chosen = matches[0][1]
+    if chosen is None:
+        return None
+    lang = _canonical(language or pending.language)
+    subject_term = context.get("subject_term") or ""
+    with transaction.atomic():
+        chosen_claim = KnowledgeClaim.objects.select_for_update().filter(
+            pk=chosen.get("claim_id")
+        ).first()
+        if chosen_claim is None:
+            return None
+        contribution = Contribution.objects.create(
+            actor_type="user" if user is not None and getattr(user, "is_authenticated", False) else "visitor",
+            submitted_by=user if user is not None and getattr(user, "is_authenticated", False) else None,
+            language=lang,
+            contribution_type="teaching",
+            status="accepted",
+            original_text=preserve_original(content),
+        )
+        chosen_claim.sources.get_or_create(
+            contribution=contribution, defaults={"modality": "asserted"}
+        )
+        chosen_claim.status = "accepted"
+        chosen_claim.epistemic_status = "supported"
+        chosen_claim.confidence = min(0.95, max(chosen_claim.confidence, 0.55) + 0.05)
+        chosen_claim.source_count = chosen_claim.sources.count()
+        chosen_claim.save(
+            update_fields=[
+                "status",
+                "epistemic_status",
+                "confidence",
+                "source_count",
+                "updated_at",
+            ]
+        )
+        for option in options:
+            if str(option.get("claim_id")) == str(chosen_claim.id):
+                continue
+            other = KnowledgeClaim.objects.select_for_update().filter(
+                pk=option.get("claim_id")
+            ).first()
+            if other is not None:
+                other.status = "rejected"
+                other.epistemic_status = "retracted"
+                other.save(update_fields=["status", "epistemic_status", "updated_at"])
+    if _is_es(lang):
+        pet_text = "¡Gracias! Me quedo con esa versión."
+        if subject_term:
+            pet_text = f"¡Gracias! Me quedo con esa versión sobre {subject_term}."
+    else:
+        pet_text = "Thanks! I'll go with that version."
+        if subject_term:
+            pet_text = f"Thanks! I'll go with that version about {subject_term}."
+    return PendingAnswerOutcome(
+        handled=True,
+        pet_text=pet_text,
+        language=lang,
+        outcome="accepted",
+        intent="teach",
+        pending_status="answered",
+        contribution_id=contribution.id,
+        concept_term=subject_term or None,
+        learned_from_language=lang,
+    )
+
+
+def answer_missing_relation(
+    pending: PendingQuestion,
+    content: str,
+    language: str | None,
+    provider=None,
+    user=None,
+) -> PendingAnswerOutcome | None:
+    raw = (content or "").strip()
+    if not raw or "?" in raw or "¿" in raw:
+        return None
+    context = pending.context or {}
+    subject_term = context.get("subject_term")
+    part_term = context.get("part_term")
+    if not subject_term or not part_term:
+        return None
+    lang = _canonical(language or pending.language)
+    answer = raw.strip(" .!¡?¿")
+    answer = re.sub(r"^(?:para|to)\s+", "", answer, flags=re.IGNORECASE)
+    if _is_es(lang):
+        sentence = f"{subject_term} usa {part_term} para {answer}."
+    else:
+        sentence = f"{subject_term} uses {part_term} to {answer}."
+    from . import learning
+    from .ai import AIProviderError
+
+    try:
+        result = learning.teach_pet(
+            sentence,
+            language=lang,
+            provider=provider,
+            submitted_by=user if user is not None and getattr(user, "is_authenticated", False) else None,
+        )
+    except AIProviderError:
+        return None
+    if result.outcome.value == "rejected":
+        return None
+    return PendingAnswerOutcome(
+        handled=True,
+        pet_text=result.pet_text,
+        language=result.language,
+        outcome=result.outcome.value,
+        intent="teach",
+        pending_status="answered",
+        contribution_id=result.contribution_id,
+        concept_term=result.concept_term,
+        learned_from_language=result.learned_from_language,
+    )
+
+
+def answer_low_confidence(
+    pending: PendingQuestion,
+    content: str,
+    language: str | None,
+    provider=None,
+    user=None,
+) -> PendingAnswerOutcome | None:
+    context = pending.context or {}
+    claim_id = context.get("claim_id")
+    if not claim_id:
+        return None
+    raw = " ".join((content or "").split()).strip(" .,;:!¡?")
+    if not _AFFIRMATIVE_RE.match(raw):
+        return None
+    lang = _canonical(language or pending.language)
+    with transaction.atomic():
+        claim = KnowledgeClaim.objects.select_for_update().filter(pk=claim_id).first()
+        if claim is None:
+            return None
+        contribution = Contribution.objects.create(
+            actor_type="user" if user is not None and getattr(user, "is_authenticated", False) else "visitor",
+            submitted_by=user if user is not None and getattr(user, "is_authenticated", False) else None,
+            language=lang,
+            contribution_type="teaching",
+            status="accepted",
+            original_text=preserve_original(content),
+        )
+        ClaimSource.objects.get_or_create(
+            claim=claim, contribution=contribution, defaults={"modality": "asserted"}
+        )
+        claim.confidence = min(0.95, max(claim.confidence, 0.55) + 0.05)
+        claim.source_count = claim.sources.count()
+        if claim.epistemic_status == "disputed":
+            claim.epistemic_status = "told"
+            claim.status = "accepted"
+        claim.save(
+            update_fields=[
+                "status",
+                "epistemic_status",
+                "confidence",
+                "source_count",
+                "updated_at",
+            ]
+        )
+    subject_term = context.get("subject_term") or ""
+    if _is_es(lang):
+        pet_text = "¡Gracias! Lo tomo como confirmado."
+        if subject_term:
+            pet_text = f"¡Gracias! Lo tomo como confirmado sobre {subject_term}."
+    else:
+        pet_text = "Thanks! I'll take that as confirmed."
+        if subject_term:
+            pet_text = f"Thanks! I'll take that as confirmed about {subject_term}."
+    return PendingAnswerOutcome(
+        handled=True,
+        pet_text=pet_text,
+        language=lang,
+        outcome="accepted",
+        intent="teach",
+        pending_status="answered",
+        contribution_id=contribution.id,
+        concept_term=subject_term or None,
+        learned_from_language=lang,
+    )
 
 
 def create_pending_row(plan: dict, conversation, owner_id, now=None) -> PendingQuestion | None:

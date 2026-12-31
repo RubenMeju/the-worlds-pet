@@ -254,12 +254,24 @@ def answer_self(
             return (
                 f"Me llamo {name}, que significa «{lore.PET_NAME_MEANING}» en griego. "
                 f"Vengo del planeta {lore.HOME_PLANET}, que significa "
-                f"«{lore.PLANET_NAME_MEANING}». Soy una criatura que aprende de la gente."
+                f"«{lore.PLANET_NAME_MEANING}». Soy una inteligencia artificial: una "
+                "criatura digital que aprende de la gente."
             )
         return (
             f"I'm {name}, which means “{lore.PET_NAME_MEANING}” in Greek. "
             f"I come from planet {lore.HOME_PLANET}, which means "
-            f"“{lore.PLANET_NAME_MEANING}”. I'm a creature who learns from people."
+            f"“{lore.PLANET_NAME_MEANING}”. I'm an artificial intelligence: a digital "
+            "creature who learns from people."
+        )
+    if topic == "ai":
+        if es:
+            return (
+                "Soy una inteligencia artificial: una mascota digital que aprende de "
+                "la comunidad. No soy una persona ni un profesional."
+            )
+        return (
+            "I'm an artificial intelligence: a digital pet who learns from the "
+            "community. I'm not a person or a professional."
         )
     if topic == "age":
         birth = _birth()

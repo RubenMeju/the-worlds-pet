@@ -244,8 +244,18 @@ REST_FRAMEWORK = {
         # uno); la síntesis es barata pero también pasa por el mismo motor.
         "voice_transcribe": "20/min",
         "voice_synthesize": "40/min",
+        # Prueba limitada sin cuenta (v0.7, apagada por defecto): por IP.
+        "trial_ask": "10/day",
     },
 }
+
+# Beta cerrada (v0.7): preguntas de prueba sin cuenta. Apagado por defecto;
+# no guarda texto ni memoria; solo lee memoria global. Límite por sesión
+# (cookie opaca) y por IP (throttle `trial_ask`).
+TRIAL_ASK_ENABLED = _env_bool("TRIAL_ASK_ENABLED", default=False)
+TRIAL_ASK_MAX_PER_SESSION = _env_int("TRIAL_ASK_MAX_PER_SESSION", 2)
+if TRIAL_ASK_MAX_PER_SESSION < 1:
+    raise ImproperlyConfigured("TRIAL_ASK_MAX_PER_SESSION debe ser >= 1.")
 
 # CORS con credenciales solo a orígenes explícitos (WEB_ORIGIN, arriba):
 # nunca comodín, porque las vistas de auth usan cookie de sesión.

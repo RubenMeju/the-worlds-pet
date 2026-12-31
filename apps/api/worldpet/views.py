@@ -3,7 +3,11 @@ Vistas DRF finas (PROJECT_SPEC.md §6.1): traducen HTTP <-> servicios.
 Sin lógica de negocio compleja aquí.
 """
 
+import hashlib
+import secrets
+
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import connection
 from django.http import HttpResponse
@@ -36,11 +40,12 @@ from accounts.throttling import (
     MessagesThrottle,
     StaffReviewThrottle,
     TeachThrottle,
+    TrialAskThrottle,
     VoiceSynthesizeThrottle,
     VoiceTranscribeThrottle,
 )
 
-from . import conversation_flow, learning, retrieval, services
+from . import conversation_flow, learning, retraction, retrieval, services
 from . import conversations as conversation_service
 from .ai import AIProviderError, create_ai_provider
 from .models import (
@@ -53,6 +58,7 @@ from .models import (
     UserMemory,
 )
 from .serializers import (
+    AccountContributionsWithdrawResponseSerializer,
     AskRequestSerializer,
     AskResponseSerializer,
     CareRequestSerializer,
@@ -77,6 +83,7 @@ from .serializers import (
     TeachRequestSerializer,
     TeachResponseSerializer,
     TeachUnavailableSerializer,
+    TrialAskResponseSerializer,
     UserMemorySerializer,
     VoiceErrorSerializer,
     VoiceSynthesizeRequestSerializer,
@@ -222,6 +229,96 @@ def ask_view(request):
 
 
 @extend_schema(
+    operation_id="trialAskPet",
+    tags=["pet"],
+    description=(
+        "Prueba limitada sin cuenta (beta cerrada, v0.7). Solo si "
+        "TRIAL_ASK_ENABLED=true. Lee la memoria global, no guarda la pregunta "
+        "ni crea recuerdos, no permite enseñar y no usa voz. Límite por sesión "
+        "(cookie opaca) y por IP."
+    ),
+    request=AskRequestSerializer,
+    responses={
+        200: TrialAskResponseSerializer,
+        400: AskRequestSerializer,
+        404: NotFoundDetailSerializer,
+        429: StaffErrorSerializer,
+        503: PetNotSeededSerializer,
+    },
+)
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([TrialAskThrottle])
+def trial_ask_view(request):
+    """Preguntas de prueba sin cuenta, con tope y sin persistencia (v0.7)."""
+    if not bool(getattr(settings, "TRIAL_ASK_ENABLED", False)):
+        return Response({"error": "trial_disabled"}, status=status.HTTP_404_NOT_FOUND)
+    if services.get_pet() is None:
+        return _pet_not_seeded_response()
+
+    serializer = AskRequestSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+
+    token = request.COOKIES.get("meli_trial", "")
+    new_token = len(token) < 16
+    if new_token:
+        token = secrets.token_urlsafe(16)
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    cache_key = f"trial-session:{digest}"
+    max_questions = int(getattr(settings, "TRIAL_ASK_MAX_PER_SESSION", 2))
+    used = cache.get(cache_key, 0)
+    if used >= max_questions:
+        response = Response(
+            {"error": "trial_limit_reached"},
+            status=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+    else:
+        if used == 0:
+            cache.add(cache_key, 1, timeout=86400)
+        else:
+            try:
+                cache.incr(cache_key)
+            except ValueError:
+                cache.set(cache_key, used + 1, timeout=86400)
+        try:
+            provider = create_ai_provider()
+        except AIProviderError:
+            provider = None
+        answer = retrieval.answer_question(
+            data["question"],
+            language=data.get("language"),
+            provider=provider,
+            user=None,
+        )
+        body = TrialAskResponseSerializer(
+            {
+                "status": answer.status.value,
+                "pet_text": answer.pet_text,
+                "language": answer.language,
+                "ai_used": answer.ai_used,
+                "concept_term": answer.concept_term,
+                "learned_from_language": answer.learned_from_language,
+                "ambiguous_term": answer.ambiguous_term,
+                "candidate_count": answer.candidate_count,
+                "trial_remaining": max(0, max_questions - used - 1),
+            }
+        ).data
+        response = Response(body)
+    if new_token:
+        response.set_cookie(
+            "meli_trial",
+            token,
+            max_age=86400,
+            httponly=True,
+            samesite="Lax",
+            secure=not settings.DEBUG,
+        )
+    return response
+
+
+@extend_schema(
     operation_id="health",
     tags=["system"],
     responses={200: HealthSerializer, 503: HealthSerializer},
@@ -260,7 +357,9 @@ def pet_view(request):
     state = services.compute_pet_state(pet)
     if state is None:
         return _pet_not_seeded_response()
-    return Response(PetStateSerializer(state.as_dict()).data)
+    body = state.as_dict()
+    body["trial_ask_enabled"] = bool(getattr(settings, "TRIAL_ASK_ENABLED", False))
+    return Response(PetStateSerializer(body).data)
 
 
 def _pagination(request):
@@ -739,7 +838,11 @@ def synthesize_voice_view(request):
     language = serializer.validated_data["language"].split("-")[0]
     try:
         provider = create_voice_provider()
-        audio = provider.synthesize(serializer.validated_data["text"], language=language)
+        audio = provider.synthesize(
+            serializer.validated_data["text"],
+            language=language,
+            preset=serializer.validated_data.get("preset"),
+        )
     except VoiceError as exc:
         return _voice_error_response(exc)
     return HttpResponse(
@@ -892,7 +995,8 @@ def withdraw_claim_view(request, pk):
     """Retira un claim aceptado/disputado: estado `rejected`, sin borrar historia."""
     claim = get_object_or_404(KnowledgeClaim, id=pk)
     claim.status = KnowledgeClaim.Status.REJECTED
-    claim.save(update_fields=["status", "updated_at"])
+    claim.epistemic_status = "retracted"
+    claim.save(update_fields=["status", "epistemic_status", "updated_at"])
     body = ClaimWithdrawResponseSerializer(
         {
             "id": claim.id,
@@ -902,3 +1006,28 @@ def withdraw_claim_view(request, pk):
         }
     ).data
     return Response(body)
+
+
+@extend_schema(
+    operation_id="withdrawAccountContributions",
+    tags=["staff"],
+    request=OpenApiTypes.NONE,
+    responses={
+        200: AccountContributionsWithdrawResponseSerializer,
+        404: NotFoundDetailSerializer,
+    },
+    description=(
+        "Retira todas las aportaciones de una cuenta y recalcula los claims "
+        "afectados (staff). Las aportaciones quedan en estado withdrawn; los "
+        "claims sin fuentes activas pasan a rejected/retracted."
+    ),
+)
+@api_view(["POST"])
+@authentication_classes([CsrfEnforcingSessionAuthentication])
+@permission_classes([IsAdminUser])
+@throttle_classes([StaffReviewThrottle])
+def withdraw_user_contributions_view(request, pk):
+    """Retira todo lo aportado por una cuenta (anti-trolls/abuso, v0.7)."""
+    user = get_object_or_404(get_user_model(), pk=pk)
+    summary = retraction.withdraw_account_contributions(user)
+    return Response(AccountContributionsWithdrawResponseSerializer(summary).data)
