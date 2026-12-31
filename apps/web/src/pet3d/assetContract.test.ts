@@ -5,7 +5,7 @@ import { PIP_V4, PIP_V4_RIG_MORPHS, VISEME_MORPHS } from "./expressions.js";
 import { CLIPS } from "./performance.js";
 
 const GLB_PATH = fileURLToPath(
-  new URL("../../public/pet/pip-baby-v4-rig.glb", import.meta.url),
+  new URL("../../public/pet/pip-baby-v5-rig.glb", import.meta.url),
 );
 
 interface GltfLike {
@@ -43,19 +43,31 @@ describe("contrato GLB ↔ runtime (Fase 7)", () => {
     expect(anims.size).toBe(51);
   });
 
-  it("el esqueleto tiene los 37 joints esperados y el rig de control no se exporta", () => {
+  it("el esqueleto V5 tiene 52 joints cuadrúpedos y el rig de control no se exporta", () => {
     const { json } = readGlbJson();
     expect(json.skins?.length).toBe(1);
-    expect(json.skins?.[0].joints.length).toBe(37);
+    expect(json.skins?.[0].joints.length).toBe(52);
     const names = (json.nodes ?? []).map((n) => n.name ?? "");
     expect(names).toContain("PipV4_Orb");
     expect(names.some((n) => n.includes("ControlRig"))).toBe(false);
+    for (const bone of [
+      "spine_01",
+      "spine_02",
+      "shoulder_L",
+      "shoulder_R",
+      "finger_L",
+      "finger_R",
+      "tail_5",
+      "toe_L_out",
+    ]) {
+      expect(names).toContain(bone);
+    }
     for (const twist of ["arm_L_twist", "arm_R_twist", "leg_L_twist", "leg_R_twist"]) {
       expect(names).toContain(twist);
     }
   });
 
-  it("PIP_V4 apunta al GLB versionado ?v=9", () => {
-    expect(PIP_V4.url).toBe("/pet/pip-baby-v4-rig.glb?v=9");
+  it("PIP_V4 apunta al GLB V5 versionado", () => {
+    expect(PIP_V4.url).toBe("/pet/pip-baby-v5-rig.glb?v=1");
   });
 });

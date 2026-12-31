@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   archiveConversation,
+  askTrial,
   carePet,
   createConversation,
   deleteConversation,
@@ -16,6 +17,7 @@ import {
   transcribeAudio,
   updateConversationTitle,
   updateMe,
+  ApiRequestError,
 } from "./api/client.js";
 import type {
   ConversationResponse,
@@ -23,7 +25,6 @@ import type {
   MeResponse,
   MessageResponse,
   PetState,
-  TeachResponse,
 } from "./api/types.js";
 import {
   LoginForm,
@@ -74,6 +75,13 @@ import {
   type UiLocale,
 } from "./i18n/locales.js";
 import { PetViewport, type PetAction } from "./pet3d/PetViewport.js";
+import {
+  PET_ACTION_OPTIONS,
+  debugActionEnabled,
+  isPetAction,
+  readForcedAction,
+  writeForcedAction,
+} from "./dev/debugAction.js";
 import { PetDirector, type DirectorEvent } from "./pet3d/director.js";
 import { actionForOutcome, personalityBands } from "./pet3d/expressions.js";
 import { speechProgress, visibleText } from "./pet3d/speech.js";
@@ -89,6 +97,22 @@ const monetizationFlag = import.meta.env.VITE_MONETIZATION_VIEW_ENABLED;
 export const MONETIZATION_VIEW_ENABLED =
   monetizationFlag === "true" ||
   (import.meta.env.DEV && monetizationFlag !== "false");
+
+// Laboratorio de voz (provisional, solo desarrollo): permite escuchar los
+// presets `apps/voice/voices/lab/` desde la cabecera. No se publica.
+const VOICE_LAB_ENABLED = import.meta.env.DEV;
+const VOICE_LAB_STORAGE_KEY = "worldspet.voiceLabPreset";
+const VOICE_LAB_PRESETS = [
+  { id: "meli-v1", label: "Actual (meli-v1)" },
+  { id: "Z1_peluche", label: "Z1 Peluche (ref)" },
+  { id: "Z1b_suave", label: "Z1b Suave" },
+  { id: "Z1c_mezcla", label: "Z1c Mezcla" },
+  { id: "Z1d_castellano", label: "Z1d Castellano" },
+] as const;
+const VOICE_LAB_SAMPLES: Record<ContentLanguage, string> = {
+  es: "¡Hola! Soy Meli. Así suena mi voz ahora. ¿Te gusta?",
+  en: "Hi! I am Meli. This is how my voice sounds now. Do you like it?",
+};
 
 const TRAIT_KEYS = [
   "curiosity",
@@ -207,6 +231,18 @@ export function App() {
   const [pet, setPet] = useState<PetState | null>(null);
   const [failed, setFailed] = useState(false);
   const [action, setAction] = useState<PetAction>("idle");
+  // Depuración (solo dev o `?debugAction=1`): fuerza una acción visible sin
+  // esperar al director y la refleja en `?action=` para recargar cómodo.
+  const debugActionsEnabled =
+    typeof window !== "undefined" &&
+    debugActionEnabled(import.meta.env.DEV, window.location.search);
+  const [debugAction, setDebugAction] = useState<PetAction | null>(() => {
+    if (typeof window === "undefined") return null;
+    return debugActionEnabled(import.meta.env.DEV, window.location.search)
+      ? readForcedAction(window.location.search)
+      : null;
+  });
+  const shownAction = debugAction ?? action;
   const [composerText, setComposerText] = useState("");
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const [busy, setBusy] = useState(false);
@@ -234,6 +270,10 @@ export function App() {
     language: ContentLanguage;
   };
   const [pendingAttempt, setPendingAttempt] = useState<SendAttempt | null>(null);
+  // Prueba sin cuenta (v0.7): solo si el backend la habilita y no se agotó.
+  const [trialExhausted, setTrialExhausted] = useState(false);
+  const trialEnabled = me === null && pet?.trial_ask_enabled === true;
+  const canWrite = me !== null || (trialEnabled && !trialExhausted);
   const [careBusy, setCareBusy] = useState(false);
   const [voiceNoticeCode, setVoiceNoticeCode] = useState<VoiceNoticeCode | null>(null);
   // Voz S5: push-to-talk → transcripción editable en el borrador (sin autoenvío).
@@ -253,6 +293,19 @@ export function App() {
   });
   // Voz S6: salida TTS por cuenta (apagada por defecto; viene en /me).
   const [voiceEnabled, setVoiceEnabled] = useState(false);
+  // Selector de voz de laboratorio (provisional): persistencia local.
+  const [voiceLabPreset, setVoiceLabPreset] = useState<string>(() => {
+    if (!VOICE_LAB_ENABLED || typeof window === "undefined") return "meli-v1";
+    try {
+      const saved = window.localStorage.getItem(VOICE_LAB_STORAGE_KEY);
+      return VOICE_LAB_PRESETS.some((preset) => preset.id === saved)
+        ? (saved as string)
+        : "meli-v1";
+    } catch {
+      return "meli-v1";
+    }
+  });
+  const voiceLabAudioRef = useRef<HTMLAudioElement | null>(null);
   const [lastSpoken, setLastSpoken] = useState<{
     id: string | number;
     text: string;
@@ -261,11 +314,57 @@ export function App() {
   } | null>(null);
   const voiceOutput = useVoiceOutput({
     synthesize: (text, language, signal) =>
-      synthesizeSpeech(API_URL, text, language, signal),
+      synthesizeSpeech(
+        API_URL,
+        text,
+        language,
+        signal,
+        VOICE_LAB_ENABLED && voiceLabPreset !== "meli-v1"
+          ? voiceLabPreset
+          : undefined,
+      ),
   });
   useEffect(() => {
     setVoiceEnabled(Boolean(me?.voice_output_enabled));
   }, [me?.email, me?.voice_output_enabled]);
+
+  function handleVoiceLabPresetChange(next: string) {
+    setVoiceLabPreset(next);
+    voiceLabAudioRef.current?.pause();
+    voiceLabAudioRef.current = null;
+    try {
+      window.localStorage.setItem(VOICE_LAB_STORAGE_KEY, next);
+    } catch {
+      // Sin almacenamiento local: el preset dura solo la sesión.
+    }
+    voiceOutput.clear();
+  }
+
+  async function handleVoiceLabPreview() {
+    if (!VOICE_LAB_ENABLED) return;
+    voiceLabAudioRef.current?.pause();
+    voiceLabAudioRef.current = null;
+    voiceOutput.stop();
+    try {
+      const preset = voiceLabPreset === "meli-v1" ? undefined : voiceLabPreset;
+      const blob = await synthesizeSpeech(
+        API_URL,
+        VOICE_LAB_SAMPLES[contentLanguage],
+        contentLanguage,
+        undefined,
+        preset,
+      );
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      voiceLabAudioRef.current = audio;
+      const cleanup = () => URL.revokeObjectURL(url);
+      audio.addEventListener("ended", cleanup, { once: true });
+      audio.addEventListener("error", cleanup, { once: true });
+      await audio.play();
+    } catch {
+      setVoiceNoticeCode("voiceUnavailable");
+    }
+  }
 
   function startPushToTalk() {
     if (speaking) return;
@@ -376,6 +475,15 @@ export function App() {
     if (!director) return;
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
     setAction(director.dispatch(event, now));
+  }
+
+  function handleDebugActionChange(value: string) {
+    const next = isPetAction(value) ? value : null;
+    setDebugAction(next);
+    if (typeof window !== "undefined") {
+      const url = writeForcedAction(window.location.pathname, window.location.search, next);
+      window.history.replaceState(window.history.state, "", url);
+    }
   }
 
   useEffect(() => {
@@ -511,6 +619,7 @@ export function App() {
     setMessages([]);
     stopSpeaking();
     setPendingAttempt(null);
+    setTrialExhausted(false);
     if (typeof window !== "undefined") {
       window.localStorage.removeItem("worldpet.active-conversation");
     }
@@ -668,27 +777,10 @@ export function App() {
     return () => cancelAnimationFrame(raf);
   }, [speaking]);
 
-  const outcomeLabel = (outcome: TeachResponse["outcome"]) =>
-    outcome === "accepted"
-      ? strings.outcomeAccepted
-      : outcome === "duplicate"
-        ? strings.outcomeDuplicate
-        : outcome === "disputed"
-          ? strings.outcomeDisputed
-          : outcome === "pending_review"
-            ? strings.outcomePending
-            : strings.outcomeRejected;
-
-  function chipForOutcome(outcome: string | null | undefined): string | undefined {
-    if (!outcome) return undefined;
-    if (outcome === "known") return strings.statusKnown;
-    if (outcome === "unknown") return strings.statusUnknown;
-    if (outcome === "ambiguous") return strings.statusAmbiguous;
-    if (outcome === "unavailable") return strings.errorShort;
-    if (outcome === "greeting" || outcome === "emotion" || outcome === "social") {
-      return undefined;
-    }
-    return outcomeLabel(outcome as TeachResponse["outcome"]);
+  function chipForOutcome(_outcome: string | null | undefined): string | undefined {
+    // La conversación no muestra etiquetas técnicas de estado: Meli responde
+    // como una criatura; los estados siguen disponibles en la API/memoria.
+    return undefined;
   }
 
   function messageDisplayText(message: MessageResponse): string {
@@ -906,9 +998,85 @@ export function App() {
     }
   }
 
+  async function performTrialSend(attempt: SendAttempt) {
+    if (speaking || busy) return;
+    stopSpeaking();
+    setBusy(true);
+    setPendingAttempt(attempt);
+    setMessages((current) =>
+      current.filter((m) => m.id !== errorMessageId(attempt.key)),
+    );
+    dispatchDirector({ type: "send" });
+    try {
+      const result = await askTrial(API_URL, {
+        question: attempt.content,
+        language: attempt.language,
+      });
+      const petMessageId = `trial-pet-${attempt.key}`;
+      setMessages((current) => [
+        ...current.filter(
+          (m) =>
+            m.id !== tempMessageId(attempt.key) &&
+            m.id !== errorMessageId(attempt.key),
+        ),
+        {
+          id: `trial-user-${attempt.key}`,
+          role: "user",
+          text: attempt.content,
+        },
+        {
+          id: petMessageId,
+          role: "pet",
+          text: result.pet_text,
+        },
+      ]);
+      if (result.trial_remaining <= 0) setTrialExhausted(true);
+      setPendingAttempt(null);
+      startSpeaking(
+        petMessageId,
+        result.pet_text,
+        result.status ?? null,
+        false,
+        (result.language || attempt.language || "es").split("-")[0].toLowerCase(),
+      );
+    } catch (error) {
+      dispatchDirector({ type: "error" });
+      worldAudio.playCue("error");
+      if (error instanceof ApiRequestError && error.status === 429) {
+        setTrialExhausted(true);
+        setPendingAttempt(null);
+        setMessages((current) => [
+          ...current.filter((m) => m.id !== tempMessageId(attempt.key)),
+          {
+            id: `trial-limit-${attempt.key}`,
+            role: "pet",
+            text: strings.trialLimitReached,
+          },
+        ]);
+      } else {
+        setMessages((current) =>
+          current.some((m) => m.id === errorMessageId(attempt.key))
+            ? current
+            : [
+                ...current,
+                {
+                  id: errorMessageId(attempt.key),
+                  role: "pet",
+                  text: strings.replyFailed,
+                  error: true,
+                },
+              ],
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function retryPendingSend() {
     if (!pendingAttempt || busy || speaking) return;
-    void performSend(pendingAttempt);
+    if (me) void performSend(pendingAttempt);
+    else void performTrialSend(pendingAttempt);
   }
 
   function setConversationTitleFromResult(updated: ConversationResponse) {
@@ -938,7 +1106,7 @@ export function App() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const text = composerText.trim();
-    if (!text || busy || speaking || !me) return;
+    if (!text || busy || speaking || !canWrite) return;
     const reusing =
       pendingAttempt !== null &&
       pendingAttempt.content === text &&
@@ -974,7 +1142,8 @@ export function App() {
     });
     launchStarFlight();
     worldAudio.playCue("send");
-    void performSend(attempt);
+    if (me) void performSend(attempt);
+    else void performTrialSend(attempt);
   }
 
   const moodLabel = pet
@@ -1063,6 +1232,32 @@ export function App() {
                 }
                 onToggle={() => void handleVoiceOutputToggle()}
               />
+            )}
+            {VOICE_LAB_ENABLED && me && (
+              <span className="voice-lab">
+                <label>
+                  <span className="account-lang-label">{strings.voiceLabLabel}</span>{" "}
+                  <select
+                    aria-label={strings.voiceLabLabel}
+                    value={voiceLabPreset}
+                    onChange={(event) =>
+                      handleVoiceLabPresetChange(event.target.value)
+                    }
+                  >
+                    {VOICE_LAB_PRESETS.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void handleVoiceLabPreview()}
+                >
+                  {strings.voiceLabTest}
+                </button>
+              </span>
             )}
             {MONETIZATION_VIEW_ENABLED && (
               <button
@@ -1216,7 +1411,7 @@ export function App() {
               mood={moodLabel}
               moodKey={pet.current_mood}
               energy={pet.energy}
-              action={action}
+              action={shownAction}
               personality={personalityBands(pet.personality)}
               speechText={speaking?.text ?? null}
               speechAudioRef={voiceOutput.audioStateRef}
@@ -1228,7 +1423,29 @@ export function App() {
               greetingTitle={strings[greetingKeyForPhase(phase)]}
               greetingBody={strings.petGreetingBody.replace("{name}", pet.name)}
               energyLabel={strings.energy}
+              sleepingTitle={strings.sleepRestingTitle}
+              sleepingBody={strings.sleepRestingBody}
             />
+
+            {debugActionsEnabled && (
+              <section className="dev-actions" aria-label="Depuración de animación">
+                <label>
+                  <span>Acción (dev)</span>
+                  <select
+                    value={debugAction ?? ""}
+                    onChange={(event) => handleDebugActionChange(event.target.value)}
+                  >
+                    <option value="">Auto (director)</option>
+                    {PET_ACTION_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {debugAction && <code>?action={debugAction}</code>}
+              </section>
+            )}
 
             {me && (
               <section className="panel care-panel" aria-label={strings.careLabel}>
@@ -1270,7 +1487,7 @@ export function App() {
               retryLabel={strings.retryInline}
               onRetry={pendingAttempt ? retryPendingSend : undefined}
               suggestions={
-                me
+                canWrite
                   ? [
                       {
                         label: strings.suggestionAsk,
@@ -1284,7 +1501,7 @@ export function App() {
                   : undefined
               }
               suggestionsLabel={strings.suggestionsLabel}
-              onSuggestion={me ? applySuggestion : undefined}
+              onSuggestion={canWrite ? applySuggestion : undefined}
             />
 
             <section className="panel composer-panel" aria-label={strings.conversation}>
@@ -1391,7 +1608,11 @@ export function App() {
                 </div>
                 {!me && (
                   <AuthNotice
-                    message={strings.loginRequired}
+                    message={
+                      trialEnabled && !trialExhausted
+                        ? strings.trialIntro
+                        : strings.loginRequired
+                    }
                     actions={[
                       { label: strings.login, onClick: () => navigate("/login") },
                       { label: strings.register, onClick: () => navigate("/register") },
@@ -1405,8 +1626,8 @@ export function App() {
                   <textarea
                     ref={composerRef}
                     dir={directionForLanguage(contentLanguage)}
-                    disabled={!me}
-                    title={!me ? strings.loginRequired : undefined}
+                    disabled={!canWrite}
+                    title={!canWrite ? strings.loginRequired : undefined}
                     value={composerText}
                     onChange={(event) => setComposerText(event.target.value)}
                     onFocus={() => dispatchDirector({ type: "focus" })}
@@ -1473,7 +1694,7 @@ export function App() {
                     aria-label={busy ? strings.sending : strings.sendButton}
                     title={busy ? strings.sending : strings.sendButton}
                     disabled={
-                      busy || speaking !== null || !composerText.trim() || !me
+                      busy || speaking !== null || !composerText.trim() || !canWrite
                     }
                   >
                     <span aria-hidden="true">➤</span>
@@ -1515,6 +1736,7 @@ export function App() {
                   </div>
                 )}
               </form>
+              <p className="ai-disclosure">{strings.aiDisclosure}</p>
             </section>
           </div>
         </div>

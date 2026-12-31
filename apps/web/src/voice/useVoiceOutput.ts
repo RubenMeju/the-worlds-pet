@@ -67,11 +67,16 @@ export function useVoiceOutput(options: UseVoiceOutputOptions) {
     controllerRef.current?.stop();
   }
 
+  function clear() {
+    controller().clear();
+    setCanReplay(false);
+  }
+
   useEffect(() => {
     return () => {
       controllerRef.current?.stop();
     };
   }, []);
 
-  return { audioStateRef, play, playSmart, stop, replay, canReplay };
+  return { audioStateRef, play, playSmart, stop, clear, replay, canReplay };
 }

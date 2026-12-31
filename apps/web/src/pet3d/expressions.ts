@@ -115,14 +115,15 @@ export const PIP_V4_RIG_MORPHS: readonly string[] = [
 ];
 
 /**
- * Única criatura del producto. `?v=9`: cache-busting tras bajar el pivote de
- * cuello/cabeza y acotar los clips de la cadena anatómica.
+ * Única criatura del producto. Activo **V5**: cuerpo cuadrúpedo orgánico,
+ * 4 patas articuladas, esqueleto de 52 huesos y 28 clips reautorados.
+ * `?v=1`: cache-busting inicial del GLB V5.
  * El póster `/pet/pip-poster.png` es el fallback 2D y la carga previa.
  */
 export const PIP_V4: PetCreature = {
-  id: "pip-v4",
+  id: "pip-v5",
   label: "Meli",
-  url: "/pet/pip-baby-v4-rig.glb?v=9",
+  url: "/pet/pip-baby-v5-rig.glb?v=1",
   avatar: "/pet/avatars/pip-v4.png?v=2",
   morphs: PIP_V4_RIG_MORPHS,
 };
@@ -215,7 +216,9 @@ export const GESTURES: Record<PetAction, GestureSpec> = {
     body: { hop: 0.03 },
   },
   sleep: {
-    face: { sleepy: 0.95, half: 0.15, droop: 0.3, smile: 0.05, gaze_down: 0.35 },
+    // Ojos cerrados reales (blink) + boca pequeña cerrada (tiny) para una
+    // sonrisita tranquila; cejas y cuerpo relajados como en la pose dormida.
+    face: { blink: 0.92, sleepy: 0.1, tiny: 0.45, droop: 0.3, smile: 0.08, gaze_down: 0.35 },
     body: {},
   },
   error: {

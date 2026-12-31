@@ -21,6 +21,8 @@ import { AppleIcon, CaresIcon, PlayIcon } from "./components/icons.js";
 describe("frontend (Fase 1 reconstruida)", () => {
   it("los diccionarios ES y EN tienen las mismas claves", () => {
     expect(Object.keys(locales.en).sort()).toEqual(Object.keys(locales.es).sort());
+    expect(locales.es.aiDisclosure).toContain("inteligencia artificial");
+    expect(locales.en.aiDisclosure).toContain("artificial intelligence");
   });
 
   it("PetViewport renderiza el placeholder con props del estado y la acción", () => {
@@ -76,6 +78,46 @@ describe("mundo por fase del día (Sprint 1)", () => {
     expect(locales.en.greetingNight).toBeTruthy();
     expect(locales.es.wishStarNote).toBeTruthy();
     expect(locales.en.wishStarLabel).toBeTruthy();
+  });
+
+  it("al dormir, PetViewport muestra los Zzz y la píldora de descanso", () => {
+    const sleepHtml = renderToStaticMarkup(
+      <PetViewport
+        name="Meli"
+        mood="somnolienta"
+        energy={80}
+        action="sleep"
+        phase="night"
+        placeholderNote="Vista provisional"
+        sleepingTitle="Estoy descansando…"
+        sleepingBody="pero siempre aquí para ti"
+      />,
+    );
+    expect(sleepHtml).toContain('class="pet-sleep-fx"');
+    expect(sleepHtml).toContain("pet-zzz");
+    expect(sleepHtml).toContain('class="pet-sleep-pill"');
+    expect(sleepHtml).toContain("Estoy descansando…");
+    expect(sleepHtml).toContain("pero siempre aquí para ti");
+    expect(sleepHtml).toContain('class="pet-sleep-badge"');
+    expect(sleepHtml).toContain('class="pet-sleep-heart"');
+    const idleHtml = renderToStaticMarkup(
+      <PetViewport
+        name="Meli"
+        mood="tranquila"
+        energy={80}
+        action="idle"
+        placeholderNote="Vista provisional"
+      />,
+    );
+    expect(idleHtml).not.toContain("pet-sleep-pill");
+    expect(idleHtml).not.toContain("pet-sleep-fx");
+  });
+
+  it("los textos de descanso están traducidos en ES y EN", () => {
+    expect(locales.es.sleepRestingTitle).toBe("Estoy descansando…");
+    expect(locales.es.sleepRestingBody).toBe("pero siempre aquí para ti");
+    expect(locales.en.sleepRestingTitle).toBe("I'm resting…");
+    expect(locales.en.sleepRestingBody).toBe("but I'm always here for you");
   });
 });
 
@@ -313,10 +355,10 @@ describe("ChatTranscript (Sprint 7)", () => {
     expect(speaking).toContain("pet-mouth");
   });
 
-  it("Meli (activo Pip V4) es la única criatura y las expresiones por acción se conservan", () => {
-    expect(PIP_V4.id).toBe("pip-v4");
+  it("Meli (activo Pip V5) es la única criatura y las expresiones por acción se conservan", () => {
+    expect(PIP_V4.id).toBe("pip-v5");
     expect(PIP_V4.label).toBe("Meli");
-    expect(PIP_V4.url).toContain("pip-baby-v4-rig.glb");
+    expect(PIP_V4.url).toContain("pip-baby-v5-rig.glb");
     expect(PIP_V4.avatar).toContain("pip-v4.png");
     expect(PIP_V4.morphs).toContain("o");
     expect(PIP_V4.morphs).toContain("smile");
@@ -344,6 +386,7 @@ import {
   ApiTimeoutError,
   ApiUnavailableError,
   TIMEOUT_MS,
+  askTrial,
   deleteAccount,
   deleteMyMemory,
   listConversations,
@@ -741,6 +784,39 @@ describe("conversaciones Sprint 5: cliente y transcript", () => {
       expect(String(init.body)).toContain('"idempotency_key":"clave-1"');
       // S2b: el composer único no envía `kind`; el backend clasifica la intención.
       expect(String(init.body)).not.toContain('"kind"');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("askTrial llama a /api/trial/ask con POST y sin CSRF", async () => {
+    const seen: Array<{ url: string; init?: RequestInit }> = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      seen.push({ url: String(url), init });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: "unknown",
+          pet_text: "No sé todavía.",
+          language: "es",
+          ai_used: false,
+          concept_term: null,
+          trial_remaining: 1,
+        }),
+      };
+    }) as unknown as typeof fetch;
+    try {
+      const result = await askTrial("", {
+        question: "¿Qué es un avión?",
+        language: "es",
+      });
+      expect(result.trial_remaining).toBe(1);
+      expect(seen[0].url).toBe("/api/trial/ask");
+      const init = seen[0].init as RequestInit;
+      expect(init.method).toBe("POST");
+      expect(init.credentials).toBe("include");
+      expect(String(init.body)).toContain("¿Qué es un avión?");
     } finally {
       globalThis.fetch = originalFetch;
     }

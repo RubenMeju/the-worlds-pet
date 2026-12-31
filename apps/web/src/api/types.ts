@@ -13,6 +13,7 @@ export type PetHistoryEntry = components["schemas"]["PetHistoryEntry"];
 export type ConceptListResponse = components["schemas"]["ConceptList"];
 export type AskRequest = components["schemas"]["AskRequest"];
 export type AskResponse = components["schemas"]["AskResponse"];
+export type TrialAskResponse = components["schemas"]["TrialAskResponse"];
 export type TeachRequest = components["schemas"]["TeachRequest"];
 export type TeachResponse = components["schemas"]["TeachResponse"];
 export type MeResponse = components["schemas"]["Me"];

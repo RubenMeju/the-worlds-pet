@@ -75,3 +75,35 @@ export function PlayIcon() {
     </svg>
   );
 }
+
+/** Luna creciente de la píldora de descanso: blanca sobre el círculo azul. */
+export function CrescentMoonIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path
+        d="M15.9 4.6a7.4 7.4 0 1 0 3.7 12.7A8.5 8.5 0 0 1 15.9 4.6Z"
+        fill="#ffffff"
+      />
+    </svg>
+  );
+}
+
+/** Corazón rosa de la píldora de descanso (dibujado, no emoji). */
+export function SleepHeartIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path
+        d="M12 20.2C10.9 19.4 4 14.9 3 10.8 2.3 7.9 4.3 5.1 7.2 5.1c1.9 0 3.7 1.1 4.8 2.9 1.1-1.8 2.9-2.9 4.8-2.9 2.9 0 4.9 2.8 4.2 5.7-1 4.1-7.9 8.6-9 9.4Z"
+        fill="#ff9fc8"
+      />
+      <path
+        d="M7.4 8.2c.5-.9 1.3-1.4 2.3-1.5"
+        fill="none"
+        stroke="#ffe3f0"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        opacity="0.85"
+      />
+    </svg>
+  );
+}

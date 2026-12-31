@@ -5,6 +5,11 @@ import { ZERO_LOCOMOTION, type LocomotionSignal } from "./locomotion.js";
 import type { WorldPhase } from "../world/useTimeOfDay.js";
 import type { SpeechAudioState } from "./speech.js";
 import { EnergyDial } from "../components/EnergyDial.js";
+import { CrescentMoonIcon, SleepHeartIcon } from "../components/icons.js";
+import { PET_ACTIONS, type PetAction } from "./actions.js";
+
+export { PET_ACTIONS };
+export type { PetAction };
 
 // El canvas 3D arrastra three.js (~1MB): chunk perezoso para que la home
 // primera sea ligera. El póster CSS y el glow de carga cubren la espera y
@@ -12,21 +17,6 @@ import { EnergyDial } from "../components/EnergyDial.js";
 const PetCanvas3D = lazy(() =>
   import("./PetCanvas3D.js").then((module) => ({ default: module.PetCanvas3D })),
 );
-
-export type PetAction =
-  | "idle"
-  | "listening"
-  | "thinking"
-  | "speaking"
-  | "happy"
-  | "learn"
-  | "curious"
-  | "confused"
-  | "eat"
-  | "play"
-  | "affection"
-  | "sleep"
-  | "error";
 
 export interface PetViewportProps {
   name: string;
@@ -53,6 +43,9 @@ export interface PetViewportProps {
   greetingBody?: string;
   /** Palabra «Energía» para el aria-label del dial (i18n). */
   energyLabel?: string;
+  /** Textos de la píldora de descanso (acción `sleep`); opcionales. */
+  sleepingTitle?: string;
+  sleepingBody?: string;
 }
 
 type ModelState = "loading" | "ready" | "error";
@@ -80,6 +73,8 @@ export function PetViewport({
   greetingTitle = "¡Hola!",
   greetingBody,
   energyLabel = "Energía",
+  sleepingTitle = "Estoy descansando…",
+  sleepingBody = "pero siempre aquí para ti",
 }: PetViewportProps) {
   const [modelState, setModelState] = useState<ModelState>("loading");
   const showError = modelState === "error";
@@ -135,6 +130,13 @@ export function PetViewport({
           <span className="pet-loading-glow" />
         </div>
       )}
+      {action === "sleep" && (
+        <div className="pet-sleep-fx" aria-hidden="true">
+          <span className="pet-zzz pet-zzz-1">z</span>
+          <span className="pet-zzz pet-zzz-2">z</span>
+          <span className="pet-zzz pet-zzz-3">Z</span>
+        </div>
+      )}
     </div>
   );
 
@@ -185,6 +187,23 @@ export function PetViewport({
           </>
         ) : (
           frame
+        )}
+
+        {action === "sleep" && (
+          <div className="pet-sleep-pill" role="status" aria-live="polite">
+            <span className="pet-sleep-badge" aria-hidden="true">
+              <CrescentMoonIcon />
+            </span>
+            <span className="pet-sleep-copy">
+              <strong>{sleepingTitle}</strong>
+              <span>
+                {sleepingBody}
+                <span className="pet-sleep-heart" aria-hidden="true">
+                  <SleepHeartIcon />
+                </span>
+              </span>
+            </span>
+          </div>
         )}
 
         <div className="pet-notes">

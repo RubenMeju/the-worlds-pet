@@ -101,6 +101,13 @@ export class VoiceOutputController {
     return true;
   }
 
+  /** Olvida la última respuesta (p. ej. al cambiar de voz en el laboratorio). */
+  clear(): void {
+    this.stop();
+    this.lastBuffers = [];
+    this.lastText = "";
+  }
+
   stop(): void {
     this.generation += 1;
     this.abort?.abort();

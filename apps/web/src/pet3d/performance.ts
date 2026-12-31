@@ -76,7 +76,7 @@ export const CLIPS: Readonly<Record<ClipName, ClipInfo>> = {
   speaking_base: { durationMs: 2800, loop: true },
   listening_base: { durationMs: 2800, loop: true },
   error_deflate: { durationMs: 2400, loop: false, hold: true },
-  sleep_enter: { durationMs: 2400, loop: false, hold: true },
+  sleep_enter: { durationMs: 2800, loop: false, hold: true },
   sleep_loop: { durationMs: 5200, loop: true },
   wake_stretch: { durationMs: 2700, loop: false },
   eat_chew: { durationMs: 1600, loop: true },

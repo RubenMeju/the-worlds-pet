@@ -10,6 +10,7 @@
  * cliente aborta por timeout, y `Error` genérico para el resto.
  */
 import type {
+  AskRequest,
   CareResponse,
   ConstellationResponse,
   ConversationCreateRequest,
@@ -27,6 +28,7 @@ import type {
   SendMessageRequest,
   SendMessageResponse,
   TokenRequest,
+  TrialAskResponse,
   UserMemoryResponse,
   VoiceTranscribeResponse,
 } from "./types.js";
@@ -155,6 +157,18 @@ export async function fetchHealth(apiUrl: string): Promise<HealthResponse> {
 
 export async function fetchPet(apiUrl: string): Promise<PetState> {
   return (await requestJson(apiUrl, "/api/pet")) as PetState;
+}
+
+/** Prueba limitada sin cuenta (v0.7): no guarda la pregunta ni crea recuerdos. */
+export async function askTrial(
+  apiUrl: string,
+  body: AskRequest,
+): Promise<TrialAskResponse> {
+  return (await requestJson(apiUrl, "/api/trial/ask", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })) as TrialAskResponse;
 }
 
 export async function carePet(
@@ -383,6 +397,7 @@ export async function synthesizeSpeech(
   text: string,
   language: string,
   signal?: AbortSignal,
+  preset?: string | null,
 ): Promise<Blob> {
   const token = await ensureCsrfToken(apiUrl);
   const controller = new AbortController();
@@ -390,11 +405,12 @@ export async function synthesizeSpeech(
   const onAbort = () => controller.abort();
   signal?.addEventListener("abort", onAbort, { once: true });
   try {
+    const body = preset ? { text, language, preset } : { text, language };
     const response = await fetch(`${apiUrl}/api/voice/synthesize`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json", "X-CSRFToken": token },
-      body: JSON.stringify({ text, language }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
     if (!response.ok) {

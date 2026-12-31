@@ -124,4 +124,30 @@ describe("cliente de voz", () => {
     expect(error).toBeInstanceOf(VoiceApiError);
     expect((error as VoiceApiError).code).not.toBe("voice_timeout");
   });
+
+  it("synthesizeSpeech envía el preset de laboratorio solo cuando se indica", async () => {
+    const bodies: string[] = [];
+    const wav = new Blob(["RIFF....WAVE"], { type: "audio/wav" });
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/api/auth/csrf")) {
+        return jsonResponse(200, { csrf_token: "tok-4" });
+      }
+      bodies.push(String(init?.body ?? ""));
+      return {
+        ok: true,
+        status: 200,
+        blob: async () => wav,
+      } as unknown as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await synthesizeSpeech("http://api.test", "Hola", "es");
+    await synthesizeSpeech("http://api.test", "Hola", "es", undefined, "P1_clara");
+    expect(JSON.parse(bodies[0] ?? "{}")).toEqual({ text: "Hola", language: "es" });
+    expect(JSON.parse(bodies[1] ?? "{}")).toEqual({
+      text: "Hola",
+      language: "es",
+      preset: "P1_clara",
+    });
+  });
 });

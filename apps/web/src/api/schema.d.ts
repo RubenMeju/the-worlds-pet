@@ -495,6 +495,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/users/{id}/withdraw-contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Retira todas las aportaciones de una cuenta y recalcula los claims afectados (staff). Las aportaciones quedan en estado withdrawn; los claims sin fuentes activas pasan a rejected/retracted. */
+        post: operations["withdrawAccountContributions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trial/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Prueba limitada sin cuenta (beta cerrada, v0.7). Solo si TRIAL_ASK_ENABLED=true. Lee la memoria global, no guarda la pregunta ni crea recuerdos, no permite enseñar y no usa voz. Límite por sesión (cookie opaca) y por IP. */
+        post: operations["trialAskPet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/voice/synthesize": {
         parameters: {
             query?: never;
@@ -554,6 +588,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccountContributionsWithdrawResponse: {
+            contributions_withdrawn: number;
+            claims_affected: number;
+            claims_retracted: number;
+            claims_recalculated: number;
+        };
         /**
          * @description * `feed` - feed
          *     * `pet` - pet
@@ -800,6 +840,7 @@ export interface components {
             current_mood: string;
             energy: number;
             personality: components["schemas"]["Personality"];
+            trial_ask_enabled?: boolean;
         };
         Register: {
             /** Format: email */
@@ -863,6 +904,17 @@ export interface components {
         Token: {
             token: string;
         };
+        TrialAskResponse: {
+            status: components["schemas"]["StatusEnum"];
+            pet_text: string;
+            language: string;
+            ai_used: boolean;
+            concept_term: string | null;
+            learned_from_language?: string | null;
+            ambiguous_term?: string | null;
+            candidate_count?: number;
+            trial_remaining: number;
+        };
         /**
          * @description * `es` - es
          *     * `en` - en
@@ -890,6 +942,7 @@ export interface components {
         VoiceSynthesizeRequest: {
             text: string;
             language?: string;
+            preset?: string;
         };
         /** @description Multipart de voz: el audio viaja en memoria y no se persiste. */
         VoiceTranscribeRequest: {
@@ -1767,6 +1820,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotFoundDetail"];
+                };
+            };
+        };
+    };
+    withdrawAccountContributions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountContributionsWithdrawResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotFoundDetail"];
+                };
+            };
+        };
+    };
+    trialAskPet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["AskRequest"];
+                "multipart/form-data": components["schemas"]["AskRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialAskResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskRequest"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotFoundDetail"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PetNotSeeded"];
                 };
             };
         };

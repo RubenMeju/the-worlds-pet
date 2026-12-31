@@ -191,10 +191,10 @@ describe("contrato de gestos y morphs", () => {
     }
   });
 
-  it("Pip V4 es la única criatura y declara morphs canónicos de su rig", () => {
+  it("Pip V5 es la única criatura y declara morphs canónicos de su rig", () => {
     const canonical = new Set<string>(RIG_MORPHS);
     for (const name of PIP_V4.morphs) expect(canonical.has(name)).toBe(true);
-    expect(PIP_V4.id).toBe("pip-v4");
+    expect(PIP_V4.id).toBe("pip-v5");
     expect(PIP_V4.morphs).toEqual(PIP_V4_RIG_MORPHS);
     expect(PIP_V4.morphs).toContain("blink");
     expect(PIP_V4.morphs).toContain("brow_up");
@@ -212,7 +212,7 @@ describe("contrato de gestos y morphs", () => {
     ]) {
       expect(PIP_V4_RIG_MORPHS).toContain(name);
     }
-    expect(PIP_V4.url).toContain("pip-baby-v4-rig.glb");
+    expect(PIP_V4.url).toContain("pip-baby-v5-rig.glb");
   });
 
   it("aprender dispara la reacción sorpresa de forma determinista", () => {

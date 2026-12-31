@@ -41,6 +41,12 @@ export const locales = {
       "Habla con Meli con tus palabras: pregúntale algo o enséñale lo que sabes. Si no lo recuerda, te lo dirá.",
     composerPlaceholder:
       "Escríbele a Meli… p. ej. «Los pulpos tienen tres corazones» o «¿Cuántos corazones tiene un pulpo?»",
+    aiDisclosure:
+      "Meli es una inteligencia artificial, no una persona ni un profesional. Aprende de lo que le enseñas y puede equivocarse.",
+    trialIntro:
+      "Puedes probar a Meli con un par de preguntas sin cuenta. Para enseñarle y que recuerde necesitas iniciar sesión.",
+    trialLimitReached:
+      "Has agotado las preguntas de prueba. Inicia sesión para seguir hablando con Meli y que te recuerde.",
     sendButton: "Enviar",
     voiceHoldToTalk: "Mantener para hablar",
     voiceRecording: "Escuchando… suelta para transcribir",
@@ -57,6 +63,8 @@ export const locales = {
     voiceOutputOnLabel: "Voz de salida activada",
     voiceOutputOffLabel: "Voz de salida desactivada",
     voiceReplay: "Reescuchar",
+    voiceLabLabel: "Voz (lab)",
+    voiceLabTest: "Probar voz",
     networkError: "No pude completar la operación. Revisa tu conexión e inténtalo de nuevo.",
     timeoutError: "La mascota está tardando demasiado en pensar. Inténtalo de nuevo en unos segundos.",
     petSays: "La mascota dice",
@@ -83,6 +91,8 @@ export const locales = {
     moodCurious: "curiosa",
     moodSleepy: "somnolienta",
     moodSad: "triste",
+    sleepRestingTitle: "Estoy descansando…",
+    sleepRestingBody: "pero siempre aquí para ti",
     login: "Iniciar sesión",
     register: "Crear cuenta",
     logout: "Cerrar sesión",
@@ -286,6 +296,12 @@ export const locales = {
       "Talk to Meli in your own words: ask something or teach what you know. If it doesn't remember, it will tell you.",
     composerPlaceholder:
       "Write to Meli… e.g. “Octopuses have three hearts” or “How many hearts does an octopus have?”",
+    aiDisclosure:
+      "Meli is an artificial intelligence, not a person or a professional. She learns from what you teach her and can be wrong.",
+    trialIntro:
+      "You can try Meli with a couple of questions without an account. To teach her and have her remember, you need to log in.",
+    trialLimitReached:
+      "You have used up the trial questions. Log in to keep talking with Meli and have her remember you.",
     sendButton: "Send",
     voiceHoldToTalk: "Hold to talk",
     voiceRecording: "Listening… release to transcribe",
@@ -302,6 +318,8 @@ export const locales = {
     voiceOutputOnLabel: "Voice output on",
     voiceOutputOffLabel: "Voice output off",
     voiceReplay: "Listen again",
+    voiceLabLabel: "Voice (lab)",
+    voiceLabTest: "Test voice",
     networkError: "I could not complete that. Check your connection and try again.",
     timeoutError: "The pet is taking too long to think. Please try again in a few seconds.",
     petSays: "The pet says",
@@ -328,6 +346,8 @@ export const locales = {
     moodCurious: "curious",
     moodSleepy: "sleepy",
     moodSad: "sad",
+    sleepRestingTitle: "I'm resting…",
+    sleepRestingBody: "but I'm always here for you",
     login: "Log in",
     register: "Create account",
     logout: "Log out",
