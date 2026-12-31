@@ -28,6 +28,7 @@ import type {
   SendMessageResponse,
   TokenRequest,
   UserMemoryResponse,
+  VoiceTranscribeResponse,
 } from "./types.js";
 
 // 35 s: por encima del timeout de IA del backend (30 s por defecto en
@@ -68,6 +69,34 @@ export class ApiRequestError extends Error {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+/** Error tipado de la voz autogestionada: `code` es el del contrato
+ * (`voice_busy`, `voice_unavailable`, `voice_timeout`, …). La UI lo mapea
+ * a textos localizados sin mostrar jamás el payload crudo. */
+export class VoiceApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+  constructor(code: string, status: number) {
+    super(code);
+    this.name = "VoiceApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+function voiceErrorFrom(error: unknown, fallbackStatus: number): VoiceApiError {
+  if (error instanceof VoiceApiError) return error;
+  if (error instanceof ApiTimeoutError) {
+    return new VoiceApiError("voice_timeout", fallbackStatus);
+  }
+  if (error instanceof ApiRequestError && isRecord(error.payload)) {
+    const code = error.payload["error"];
+    if (typeof code === "string" && code) {
+      return new VoiceApiError(code, error.status);
+    }
+  }
+  return new VoiceApiError("voice_unavailable", fallbackStatus);
 }
 
 async function requestJson(
@@ -301,6 +330,80 @@ export async function listConstellation(
     apiUrl,
     `/api/constellation?${params.toString()}`,
   )) as ConstellationResponse;
+}
+
+/** Micrófono → texto (S5): multipart con CSRF; el audio no se guarda en
+ * ningún sitio y la transcripción se devuelve para editarla antes de enviar. */
+export async function transcribeAudio(
+  apiUrl: string,
+  audio: Blob,
+  language: string,
+): Promise<VoiceTranscribeResponse> {
+  const token = await ensureCsrfToken(apiUrl);
+  const form = new FormData();
+  form.append("audio", audio, "voice.webm");
+  form.append("language", language);
+  try {
+    const payload = await requestJson(
+      apiUrl,
+      "/api/voice/transcribe",
+      {
+        method: "POST",
+        headers: { "X-CSRFToken": token },
+        body: form,
+      },
+      45_000,
+    );
+    if (!isRecord(payload) || typeof payload["text"] !== "string") {
+      throw new VoiceApiError("voice_unavailable", 502);
+    }
+    return {
+      text: payload["text"],
+      language: typeof payload["language"] === "string" ? payload["language"] : language,
+    };
+  } catch (error) {
+    throw voiceErrorFrom(error, 503);
+  }
+}
+
+/** Texto → WAV efímero (S6): bien blob válido o VoiceApiError tipado. */
+export async function synthesizeSpeech(
+  apiUrl: string,
+  text: string,
+  language: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const token = await ensureCsrfToken(apiUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const response = await fetch(`${apiUrl}/api/voice/synthesize`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": token },
+      body: JSON.stringify({ text, language }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const payload: unknown = await response.json().catch(() => null);
+      throw voiceErrorFrom(
+        new ApiRequestError(response.status, payload),
+        response.status,
+      );
+    }
+    return await response.blob();
+  } catch (error) {
+    if (error instanceof VoiceApiError) throw error;
+    if (controller.signal.aborted && !signal?.aborted) {
+      throw new VoiceApiError("voice_timeout", 503);
+    }
+    throw voiceErrorFrom(error, 503);
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", onAbort);
+  }
 }
 
 export async function createConversation(

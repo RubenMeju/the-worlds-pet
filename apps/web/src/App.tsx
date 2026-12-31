@@ -12,6 +12,7 @@ import {
   listMessages,
   logoutAccount,
   sendMessage,
+  transcribeAudio,
   updateConversationTitle,
   updateMe,
 } from "./api/client.js";
@@ -40,6 +41,10 @@ import { NightSky } from "./components/NightSky.js";
 import { AppleIcon, CaresIcon, PlayIcon } from "./components/icons.js";
 import { ChatTranscript, type ChatMessage } from "./components/ChatTranscript.js";
 import { WishStar } from "./world/WishStar.js";
+import {
+  useVoiceInput,
+  type VoiceNoticeCode,
+} from "./voice/useVoiceInput.js";
 import { StarFlight, type FlightPoint } from "./world/StarFlight.js";
 import { usePointerParallax } from "./world/parallax.js";
 import { greetingKeyForPhase, useTimeOfDay } from "./world/useTimeOfDay.js";
@@ -227,6 +232,21 @@ export function App() {
   const [pendingAttempt, setPendingAttempt] = useState<SendAttempt | null>(null);
   const [sendFailed, setSendFailed] = useState(false);
   const [careBusy, setCareBusy] = useState(false);
+  const [voiceNoticeCode, setVoiceNoticeCode] = useState<VoiceNoticeCode | null>(null);
+  // Voz S5: push-to-talk → transcripción editable en el borrador (sin autoenvío).
+  const voiceInput = useVoiceInput({
+    language: contentLanguage,
+    transcribe: (audio, language) => transcribeAudio(API_URL, audio, language),
+    onTranscript: (text) => {
+      setVoiceNoticeCode(null);
+      setComposerText((current) =>
+        current.trim() ? `${current.replace(/\s+$/u, "")} ${text}` : text,
+      );
+      requestAnimationFrame(() => composerRef.current?.focus());
+    },
+    onNotice: (code) => setVoiceNoticeCode(code),
+    dispatch: (event) => dispatchDirector(event),
+  });
   const directorRef = useRef<PetDirector | null>(null);
   if (!directorRef.current) {
     directorRef.current = new PetDirector({ sleepAfterMs: 45_000, minDwellMs: 250 });
@@ -445,6 +465,8 @@ export function App() {
   }, []);
 
   function clearAccountState() {
+    voiceInput.cancel();
+    setVoiceNoticeCode(null);
     setMe(null);
     setConversations([]);
     setActiveConversationId(null);
@@ -645,6 +667,7 @@ export function App() {
   }, [me?.email]);
 
   async function selectConversation(id: string) {
+    voiceInput.cancel();
     setActiveConversationId(id);
     stopSpeaking();
     setPendingAttempt(null);
@@ -1248,6 +1271,52 @@ export function App() {
                     maxLength={1000}
                     rows={1}
                   />
+                  {voiceInput.supported && (
+                    <button
+                      type="button"
+                      className={`voice-button${voiceInput.state === "recording" ? " is-recording" : ""}`}
+                      aria-label={
+                        voiceInput.state === "recording"
+                          ? strings.voiceRecording
+                          : strings.voiceHoldToTalk
+                      }
+                      aria-pressed={voiceInput.state === "recording"}
+                      title={
+                        voiceInput.state === "recording"
+                          ? strings.voiceRecording
+                          : strings.voiceHoldToTalk
+                      }
+                      disabled={!me || busy || voiceInput.state === "transcribing"}
+                      style={{ touchAction: "none" }}
+                      onPointerDown={(event) => {
+                        event.preventDefault();
+                        void voiceInput.start();
+                      }}
+                      onPointerUp={() => void voiceInput.finish()}
+                      onPointerLeave={() => void voiceInput.finish()}
+                      onPointerCancel={() => voiceInput.cancel()}
+                      onContextMenu={(event) => event.preventDefault()}
+                      onKeyDown={(event) => {
+                        if ((event.key === " " || event.key === "Enter") && !event.repeat) {
+                          event.preventDefault();
+                          void voiceInput.start();
+                        }
+                      }}
+                      onKeyUp={(event) => {
+                        if (event.key === " " || event.key === "Enter") {
+                          event.preventDefault();
+                          void voiceInput.finish();
+                        }
+                      }}
+                    >
+                      <span aria-hidden="true">🎙</span>
+                      <span className="sr-only">
+                        {voiceInput.state === "recording"
+                          ? strings.voiceRecording
+                          : strings.voiceHoldToTalk}
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="submit"
                     className="composer-submit"
@@ -1262,6 +1331,19 @@ export function App() {
                     </span>
                   </button>
                 </div>
+                {voiceInput.state === "recording" ? (
+                  <p className="voice-notice" role="status">
+                    {strings.voiceRecording}
+                  </p>
+                ) : voiceInput.state === "transcribing" ? (
+                  <p className="voice-notice" role="status">
+                    {strings.voiceTranscribing}
+                  </p>
+                ) : voiceNoticeCode ? (
+                  <p className="voice-notice" role="status">
+                    {strings[voiceNoticeCode]}
+                  </p>
+                ) : null}
                 {sendFailed && pendingAttempt && (
                   <button
                     type="button"

@@ -1,4 +1,5 @@
 import type { WorldPhase } from "../world/useTimeOfDay.js";
+import { getSharedAudioContext } from "../voice/audioContext.js";
 
 /**
  * Capa de sonido del mundo (Sprint 4, dirección de arte).
@@ -73,12 +74,9 @@ export class WorldAudio {
     if (typeof window === "undefined") return;
     this.enabled = true;
     if (!this.ctx) {
-      const Ctor =
-        window.AudioContext ??
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext;
-      if (!Ctor) return;
-      this.ctx = new Ctor();
+      // Contexto único compartido con la voz (voice/audioContext.ts).
+      this.ctx = getSharedAudioContext();
+      if (!this.ctx) return;
       this.master = this.ctx.createGain();
       this.master.gain.value = 0.9;
       this.master.connect(this.ctx.destination);
