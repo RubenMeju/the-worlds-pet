@@ -138,7 +138,7 @@ necesidad de exponer datos personales de quien enseñó.
 | Capa | Tecnología | Notas |
 |---|---|---|
 | Frontend | React + TypeScript + Vite | SPA responsive (escritorio y móvil), preparada para i18n y RTL desde el inicio (§6.2, §14) |
-| Mascota 3D | Three.js vanilla (decidido; sin React Three Fiber) | Activo único **Pip V4** (GLB con 30 morphs, 37 huesos y 51 clips: 28 corporales + 23 faciales portables); animación híbrida por capas, boca sincronizada al hablar (§11, §17 P-05) |
+| Mascota 3D | Three.js vanilla (decidido; sin React Three Fiber) | Activo único **Pip V5** (GLB con 30 morphs, 52 huesos y 54 clips: 31 corporales + 23 faciales portables); animación híbrida por capas, boca sincronizada al hablar (§11, §17 P-05) |
 | Backend | Python + Django + Django REST Framework | Único escritor de la memoria; servicios de dominio separados de las vistas HTTP (§6.1) |
 | Base de datos | PostgreSQL + Django ORM | Migraciones nativas de Django, versionadas |
 | Validación | Serializers de DRF + validaciones de dominio | En el backend (Python); el frontend valida su entrada frente al contrato de la API |
@@ -368,6 +368,16 @@ mencionados (comparación) y consultas inversas (`¿qué puede volar?` → sujet
 con `can → volar`), siempre acotada y pasando al generador solo claims
 seleccionados con refs.
 
+**Sentidos y homónimos.** Una palabra es solo un alias: el mismo término en
+un idioma puede apuntar a varios conceptos (`cometa` → `kite`/`comet`;
+`bank` → `bank_financial`/`bank_river`), y la `canonical_key` identifica el
+sentido, nunca debe reutilizarse para sentidos distintos. Que un alias ya
+exista no fusiona un sentido nuevo: si la propuesta trae otra clave canónica
+que no es la del candidato único ni uno de sus alias, es un concepto nuevo.
+Al enseñar un término ambiguo sin contexto resolutorio, sus claims se
+bloquean y se pregunta el sentido antes de guardarlos (§8.1), igual que con
+una definición ausente.
+
 **Resolución de conceptos entre idiomas.** Al enseñar, la IA real puede proponer alias
 en el idioma de origen y en otros idiomas objetivo; el backend valida cada alias
 (etiqueta/script coherentes, normalización, duplicados) antes de guardarlo con su
@@ -496,6 +506,24 @@ contra la plantilla del tipo de hueco. Mecánica:
   **preferencia de iniciativa** (`discreet|balanced|chatty`, defecto `balanced`
   en su perfil); es una preferencia de interacción por usuario y **no** cambia la
   personalidad global de la mascota (§9, §17 P-15).
+- **Puerta previa a almacenar:** los claims relacionales/de acción sobre un
+  sujeto sin definición (ni previa ni en el mismo mensaje) no se guardan
+  todavía: la aportación queda diferida, se pregunta la definición y, al
+  responderla, se procesa junto a lo diferido en una sola extracción del
+  turno. Los claims intrínsecos (taxonomía, partes/cantidades, propiedades
+  literales) sí se guardan, porque describen al sujeto. Las preguntas de la
+  puerta previa (definición o aclaración de homónimo) están exentas del tope
+  diario (siguen: una pendiente viva, cooldown y dedupe); las preguntas
+  proactivas de término desconocido sí respetan el tope. Si no habría
+  pregunta pendiente donde colgar lo diferido (p. ej. usuario anónimo), no se
+  difiere y se persiste como en la ruta histórica. Las contribuciones
+  diferidas se cierran como `resolved_*`, `superseded` (al re-diferir) o
+  `expired` (descarte, caducidad o rechazo). Si el proveedor falla en ese
+  turno (`unavailable`), la pendiente se conserva para el reintento en vez de
+  caducar. En una enseñanza multi-concepto con parte válida y claims
+  bloqueados no cubiertos por una diferida (referencia inválida, ciclo,
+  ambigüedad sin diferir), la parte válida se guarda y la no guardada queda
+  como aportación `pending_review` para revisión staff.
 - **Relleno:** la respuesta de la persona se procesa primero contra el hueco (con
   validación); si el hueco es un concepto nuevo, el aprendizaje entra por el pipeline
   normal (moderación, ámbito, identidad del backend, dedup, fuentes). Una pregunta de
@@ -670,6 +698,11 @@ de invocaciones al proveedor:
   usarlos y los tests verifican que los casos de 0 y 1 llamada no gastan más.
 - Si el proveedor cae o no hay IA configurada, todo el turno se degrada a plantillas
   del backend y memoria almacenada: el texto y la voz siguen funcionando (§10.2).
+- **Timeouts:** la extracción usa `AI_EXTRACTION_TIMEOUT_MS` (defecto 60 s,
+  separado de `AI_TIMEOUT_MS` de la conversación) porque las enseñanzas
+  largas/multi-concepto tardan habitualmente 15–25 s; sin reintento
+  automático por defecto (cada intento consume cuota y se registra en
+  `ai_invocations`).
 
 ### 10.2. Voz autogestionada (`VoiceProvider`)
 
@@ -1045,8 +1078,8 @@ No inventar respuestas a estas cuestiones; resolverlas en su fase o preguntar al
    modelo de conversación en OpenCode Go, y si distintos idiomas exigen modelos distintos
    (extracción en un idioma, respuesta en otro); elegir tras el checklist anterior y
    midiendo consumo real por idioma (`ai_invocations.language`).
-5. **P-05 Mascota 3D (resuelto en v0.6):** Three.js vanilla (sin React Three Fiber),
-   activo único **Pip V4** (`pip-baby-v4-rig.glb`, 30 morphs, 37 huesos y 51 clips, licencia del
+5. **P-05 Mascota 3D (resuelto en v0.6, activo actual Pip V5):** Three.js vanilla (sin React Three Fiber),
+   activo único **Pip V5** (`pip-baby-v5-rig.glb`, 30 morphs, 52 huesos y 54 clips, licencia del
    proyecto). El presupuesto de rendimiento móvil del GLB ya pesado (5,5 MB) y la
    compresión diferida son trabajo de optimización de Fase 5, no bloquean la decisión.
 6. **P-06 Nombre, planeta y «nacimiento»:** **nombre decidido: Meli** (semilla nueva y

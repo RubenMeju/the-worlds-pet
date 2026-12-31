@@ -9,7 +9,7 @@ Etiquetas: **[DECIDIDO]** = vigente en código o spec · **[RECOMENDADO]** = pro
 > `leg_L/R_1/2` + `foot_L/R` + `toe_L/R` en piernas y `hand_L/R` en brazos),
 > **30 morphs** (`joy`, `perk`, `droop`, `yawn`; `smile` también mueve
 > el párpado inferior; mirada ±18°/±13°; y en Fase 3: 7 visemas
-> `viseme_a/e/i/o/u/m/fv` + `jaw_open`) y **28 clips** corporales + 23 clips
+> `viseme_a/e/i/o/u/m/fv` + `jaw_open`) y **31 clips** corporales + 23 clips
 > faciales portables `face_*`/`viseme_*` en el GLB (21 de
 > actuación + 7 de locomoción bípeda).
 > El runtime de Three.js sigue siendo vanilla y determinista (la IA nunca elige
@@ -64,7 +64,7 @@ la boca con la lengua recogida y participa en la normalización de apertura.
 |---|---|---|
 | `idle` | `smile .22`, `joy .08` (+ `vitalFace` por mood/energía) | `idle_breath` (loop) o `idle_bored` si energía <35/sleepy; one-shots del `IdleScheduler` |
 | `listening` | `perk .65`, `brow_up .25`, `o .28`, `smile .2`, `joy .12` | `listening_base` |
-| `thinking` | `half .55`, `wavy .7`, `brow_inner_up .25`, `droop .25`, `gaze_up .5`, `gaze_left .3` | `think_paw` (patita a la barbilla) |
+| `thinking` | `half .55`, `wavy .7`, `brow_inner_up .25`, `droop .25`, `gaze_up .5`, `gaze_left .3` | `think_paw` (de pie, cabeza ladeada/arriba; sin levantar pata) |
 | `speaking` | `smile .32`, `joy .1`, `perk .15` + **capa de habla v2** | `speaking_base` |
 | `happy` | `open_happy .82`, `smile .48`, `joy .9`, `perk .55` | `happy_bounce` |
 | `learn` | `open_happy .95`, `smile .45`, `joy .95`, `perk .8`, `brow_up .3` | `learn_eureka` |
@@ -354,3 +354,105 @@ la **animación interna** sigue siendo la de `PetCanvas3D`.
   tests) cubre sentarse/levantarse, elección de paso/trote/giro/pausa,
   escalas de tiempo, sincronía de fase paso↔trote, `reduced-motion` y `dt`
   extremo.
+
+## 8.k Fase 14 — patas por anillos, apoyo real y poses naturales
+
+- **Malla (`build_pip_v5_core.py`):** las cuatro patas se reconstruyen como
+  tubos con anillos en hombro/codo/muñeca y cadera/rodilla/tobillo (sin
+  remallado por voxel) más mano/pie y tres dedos. Los pesos se asignan por
+  anillo (uniformes en la circunferencia) y por posición en dedos, con mezcla
+  de hombro/cadera al torso; se mantienen 52 huesos, 37 mallas, 30 morphs y
+  el presupuesto (GLB 5 203 480 bytes ≤ 5,5 MB).
+- **Apoyo real (`build_pip_v5.py`):** el asentado ya no usa el mínimo de
+  todas las mallas sino **regiones de apoyo** (suelas/dedos, grupa y torso);
+  la cola, bufanda o cabeza no pueden sostener al personaje. La pasada por
+  frame corrige en ambas direcciones (sube y baja) sobre el apoyo del clip y
+  se conserva un flag `airborne` para los tres clips de salto
+  (`happy_bounce`, `learn_eureka`, `play_jump`), que solo evitan penetrar.
+- **Poses:** `idle`, `listening`, `speaking`, `curious`, `confused`,
+  `thinking`, `error`, `eat`, `affection`, `greet_wave` y los one-shots de
+  reposo pasan a la base cuadrúpeda de pie (la de `learn`), con vida en
+  columna, cuello, cabeza, orejas, cola y antena. `thinking` ya no levanta la
+  pata. La sentada se reautoriza con las patas delanteras **apoyadas** y la
+  grupa en el suelo. `sleep_enter/loop/wake_stretch` pasan a un reposo con la
+  panza en el suelo y las cuatro patas extendidas y apoyadas (sin patas
+  traseras levantadas ni bufanda atravesando el suelo).
+- **QA (`qa_v5.py`):** recreado en el repo; mide por frame el hueco de la
+  región de apoyo, penetración de cualquier malla, cierre de bucles, paso
+  máximo entre frames y comprobaciones de `sleep_loop` y sentada. Resultado:
+  28/28 clips OK, hueco máximo 0,0035 (todos los clips de contacto),
+  `min_all_z ≥ -0,0075`, bucles ≤ 0,04°, paso máximo 10,3°.
+- **Terreno (`PetCanvas3D.tsx`):** se sustituye el disco plano de sombra por
+  una isla de polvo estelar procedural (`makeTerrainIslet`): una malla de
+  ~1,5k triángulos, un material con colores por vértice y alfa radial que se
+  funde con el cielo, centro plano bajo las patas y relieve suave hacia el
+  borde. Recibe la sombra real de la luz clave; sin texturas, sin física y
+  sin trabajo por frame. La plataforma CSS se atenúa para no duplicar brillo.
+- **Runtime:** `PIP_V4.url` sube a `?v=2`; contrato de huesos/animaciones/
+  morphs intacto (tests web 218/218, `verify_glb_v5.py` válido, typecheck y
+  build limpios).
+
+## 8.l Fase 15 — locomoción coherente, margen GLB, vitalidad e idle rico
+
+- **Locomoción (`locomotion.ts`):** fases `resting / standing / walk / trot /
+  turn_left / turn_right`. En casa se reproduce el clip base sin override; al
+  llegar hay 0.5 s de `stand_idle` y se vuelve a `resting`; al salir se va
+  directo a la marcha. Se eliminan los pops de `sit_to_stand`/`stand_to_sit`
+  (esos clips quedan solo para la secuencia de descanso `sit_rest`).
+- **Margen GLB (`build_pip_v5.py`):** la corrección de raíz por frame se
+  cuantiza a 1 mm y se guarda con claves dispersas (tolerancia 1.2 mm, cierre
+  de bucles exacto), pasando de ~30 fps de claves a unas pocas por clip.
+- **Clips nuevos (31 corporales, 54 animaciones):** `sit_idle` (4.2 s loop),
+  `idle_sniff` (2.2 s), `idle_bow` (2.0 s, reverencia con patas delanteras
+  estiradas y plantadas). `IdleScheduler` devuelve `IdlePick` (clip o
+  secuencia): `sit_rest` (`stand_to_sit → sit_idle 8 s → sit_to_stand`) y
+  `lie_rest` (`sleep_enter → sleep_loop 11 s → wake_stretch`, solo con
+  energía < 45 o mood sleepy), con pesos por personalidad. `PetCanvas3D`
+  ejecuta secuencias multi-etapa (`idleAct`) por reloj de mixer,
+  interrumpibles por cualquier acción.
+- **Vitalidad (`vitality.ts`):** respiración (≤ 0.006 rad), micro-peso y
+  vaivén de bufanda sobre cualquier clip, modulados por energía/mood y nulos
+  en `sleep` y `reducedMotion`. Los muelles existentes se aplican también
+  escalados a `ear_*_1`, `tail_1` y `scarf_1`.
+- **Locomoción pulida:** `leanTarget()` inclina el cuerpo al girar en marcha
+  (±0.08 rad) y `StrideSync` suaviza el `timeScale` (~120 ms) con desfase
+  acotado y reseteo al cambiar de marcha.
+- **QA/contrato:** `qa_v5.py` 31/31 clips OK; `verify_glb_v5.py` añade
+  comprobaciones de raíz sin Blender (rango vertical/horizontal por clip y
+  anti-jitter); `assetContract.test.ts` 54 animaciones y `?v=3`;
+  `verify_glb_v5.py` cuenta animaciones dinámicamente (`len(clips) + 23`).
+  GLB final **5 330 352 bytes**; web 228/228 tests, `typecheck`, `build` y
+  `qa:budget` limpios.
+
+## 8.m Fase 16 — Dormir de lado 3/4 y cabeza sobre las patas (V5)
+
+- **Diagnóstico:** la pose prona de Fase 14/15 (panza abajo, patas abiertas,
+  cabeza alta) no coincidía con `ejemplo.png` (cuerpo atravesado, cabeza
+  sobre las patas). El `.blend` del repo además había quedado con el horneado
+  antiguo de Fase 13 (girado pero flotando en una sola pata) frente al GLB
+  prona: la sesión abierta de Blender sobrescribió el `.blend` del build.
+- **`LIE_RAW` nueva (`build_pip_v5.py`):** `root=(0.02, 0, −1.42)` (cuerpo
+  atravesado en 3/4, cabeza a la izquierda y cuerpo extendido a la derecha),
+  patas delanteras recogidas bajo la barbilla (`arm_*_1=(−0.90; ∓0.45)`,
+  `arm_*_2=−0.50`, `hand_*=0`), traseras abiertas y planas
+  (`leg_*_1=(0.10; ±1.35)`, `leg_*_2=−0.55`, `foot_*=0.45`), orejas caídas
+  (`ear_L 0.65/0.75`, `ear_R −0.75/−0.90`), bufanda recostada
+  (`scarf 1.10/0.10/0.05`), cola `0.10`, antena `−0.40/−0.40/−0.25` (orbe
+  arriba-izquierda). Cabeza con objetivo `LIE_HEAD=(0, −0.74, 0)` (Ry puro
+  resuelto en cuaterniones, `frac=0.55`): la cara sigue a cámara y la corona
+  se inclina 42° a la izquierda para descansar la mejilla sobre las patas.
+- **Transiciones:** `sleep_enter` gira y baja desde de pie con objetivos de
+  cabeza interpolados `(0→−0.74)` y `frac=0.55` en `between`; `sleep_loop`
+  respira con la nueva pose (spine/chest, orejas, antena, cola) y
+  `wake_stretch` deshace el giro. Duraciones sin cambios (2.8 / 5.2 / 2.7 s).
+- **Contacto real (`qa_v5.py`):** `sleep_loop` — torso 2.5 mm, delanteras
+  1.9 mm, traseras 6.1 mm, bucle 0.04°, paso 0.10°; nuevas reglas: cuerpo
+  atravesado (`body_angle_deg` ≈ ±171°), cabeza baja (`head_min_z` ≤ 0.27) y
+  distancia cabeza-patás ≤ 0.05 (9.2 mm). 31/31 clips OK.
+- **Verificación en el GLB (`verify_glb_v5.py`):** nueva comprobación con
+  skinning real de `sleep_loop` en t=0 (lo que renderiza la app): torso
+  3.0 mm, delanteras 3.6 mm, traseras 6.5 mm, cabeza 0.202 a 9.2 mm de las
+  patas, yaw −81.4°, `min_all` −0.4 mm. `verify_sources.py` OK con el
+  manifiesto regenerado.
+- **Runtime/contrato:** GLB final **5 333 560 bytes**; cache-busting
+  `?v=3 → ?v=4` en `expressions.ts` y `assetContract.test.ts`.
