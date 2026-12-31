@@ -21,9 +21,11 @@ Flujo:
 Limitaciones conocidas (ver docs/architecture/collective-memory.md):
 - Sin alias en el idioma de la pregunta para el concepto → UNKNOWN
   (la propuesta de concepto por IA llega con la enseñanza, Fase D).
-- La clasificación de contradicción considera los claims recuperados del
-  concepto (máx. `MAX_RETRIEVED_CLAIMS`), sin inferir la relación exacta
-  de la pregunta.
+- La clasificación de contradicción se acota a la relación que pide la
+  pregunta cuando esta es reconocible (p. ej. cantidades con «cuántos»);
+  en preguntas generales considera los claims recuperados del concepto
+  (máx. `MAX_RETRIEVED_CLAIMS`). Las relaciones multivalor (`has_part`,
+  `can`, `uses`…) no se contradicen por tener objetos distintos.
 - La validación de la redacción es estructural (refs permitidas), no una
   verificación semántica perfecta del texto generado.
 """
@@ -33,7 +35,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from django.db.models import Prefetch
+from django.db.models import Case, IntegerField, Prefetch, Q, Value, When
 
 from . import personality as personality_service
 from . import private_memory, reasoning, services, working_memory
@@ -48,6 +50,7 @@ from .ai import (
 )
 from .ai_usage import invoke_and_record
 from .epistemic import confidence_band
+from .knowledge_semantics import is_multi_valued_relation
 from .models import ClaimSource, Concept, ConceptAlias, KnowledgeClaim
 from .moderation import ModerationDecision, moderate_output, pre_moderate, response_text
 from .relations import object_semantic_key, qualifiers_semantic_key
@@ -57,11 +60,15 @@ from .textnorm import (
     normalized_term,
     pluralize_last_token,
     singularize_last_token,
+    strip_discourse_leads,
     synonym_group,
 )
 
 # Cotas de claims recuperados por respuesta (provisional, Fase C/S2d).
-MAX_RETRIEVED_CLAIMS = 5
+# 12 (no 5): una enumeración enseñada («motor, volante, acelerador y
+# freno» + ruedas…) no debe quedar truncada por el tope; el orden prioriza
+# la relación preguntada, así que la cuota sigue acotando el contexto.
+MAX_RETRIEVED_CLAIMS = 12
 MAX_MULTI_CONCEPT_CLAIMS = 12
 
 _UNKNOWN_TEMPLATES = {
@@ -73,9 +80,7 @@ _DISPUTED_TEMPLATES = {
         "He oído versiones contradictorias sobre eso, "
         "así que todavía no te puedo dar una respuesta segura."
     ),
-    "en": (
-        "I've heard contradictory things about that, so I can't give you a safe answer yet."
-    ),
+    "en": ("I've heard contradictory things about that, so I can't give you a safe answer yet."),
 }
 _AMBIGUOUS_TEMPLATES = {
     "es": "Eso puede referirse a varias cosas. ¿A cuál te refieres?",
@@ -163,13 +168,13 @@ def _fold_plain(text: str) -> str:
     return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
 
 
-def _alias_in_question(term: str, language: str, folded_tokens: set[str], folded_question: str, *, fold: bool) -> bool:
+def _alias_in_question(
+    term: str, language: str, folded_tokens: set[str], folded_question: str, *, fold: bool
+) -> bool:
     for variant in alias_variants(term, language):
         if fold:
             candidate = _fold_plain(variant)
-            if candidate in folded_tokens or (
-                " " in candidate and candidate in folded_question
-            ):
+            if candidate in folded_tokens or (" " in candidate and candidate in folded_question):
                 return True
             if any(ord(c) > 0x2E80 for c in candidate) and candidate in folded_question:
                 return True
@@ -196,7 +201,9 @@ def _question_synonym_map(folded_tokens: set[str]) -> dict[str, int]:
     return mapping
 
 
-def _collect_candidates(queryset, normalized_question: str, *, allow_folded: bool = True) -> dict[int, _Candidate]:
+def _collect_candidates(
+    queryset, normalized_question: str, *, allow_folded: bool = True
+) -> dict[int, _Candidate]:
     found: dict[int, _Candidate] = {}
     folded_question = _fold_plain(normalized_question)
     folded_tokens = set(folded_question.split())
@@ -348,29 +355,126 @@ def _claim_source_prefetch():
     )
 
 
-def _load_claims_for_concept(concept: Concept, limit: int = MAX_RETRIEVED_CLAIMS):
+def _preferred_ordering(preferred_relations: set[str] | None) -> list:
+    """Orden BD: primero la relación preguntada, luego confianza/antigüedad."""
+    base = ["-confidence", "created_at"]
+    if not preferred_relations:
+        return base
+    condition = Q()
+    for relation in preferred_relations:
+        condition |= Q(relation=relation)
+        if relation == "has_quantity":
+            condition |= Q(relation__startswith="has_quantity")
+    return [
+        Case(When(condition, then=Value(0)), default=Value(1), output_field=IntegerField()),
+        *base,
+    ]
+
+
+def _load_claims_for_concept(
+    concept: Concept, limit: int = MAX_RETRIEVED_CLAIMS, preferred_relations: set[str] | None = None
+):
     return list(
         KnowledgeClaim.objects.filter(subject_concept=concept, status__in=["accepted", "disputed"])
         .select_related("subject_concept", "object_concept")
         .prefetch_related(_claim_source_prefetch())
         .exclude(modality="reported")
-        .order_by("-confidence", "created_at")[:limit]
+        .order_by(*_preferred_ordering(preferred_relations))[:limit]
     )
 
 
-def _load_incoming_claims(concept: Concept, limit: int = MAX_MULTI_CONCEPT_CLAIMS):
+def _load_incoming_claims(
+    concept: Concept,
+    limit: int = MAX_MULTI_CONCEPT_CLAIMS,
+    preferred_relations: set[str] | None = None,
+    statuses: tuple[str, ...] = ("accepted", "disputed"),
+):
     return list(
-        KnowledgeClaim.objects.filter(object_concept=concept, status__in=["accepted", "disputed"])
+        KnowledgeClaim.objects.filter(object_concept=concept, status__in=list(statuses))
         .select_related("subject_concept", "object_concept")
         .prefetch_related(_claim_source_prefetch())
         .exclude(modality="reported")
-        .order_by("-confidence", "created_at")[:limit]
+        .order_by(*_preferred_ordering(preferred_relations))[:limit]
     )
 
 
-def _claims_status(claims: list[KnowledgeClaim]) -> KnowledgeStatus:
-    groups: dict[tuple, set[tuple]] = {}
+def _dedupe_claim_variants(claims: list[KnowledgeClaim]) -> list[KnowledgeClaim]:
+    """Colapsa duplicados semánticos de una enumeración inversa.
+
+    Dos enseñanzas pueden guardar el mismo hecho con `qualifiers` distintos
+    («puede volar en el aire» / «puede volar»); para listar sujetos basta
+    una fila por (sujeto, relación, objeto, polaridad).
+    """
+    seen: set[tuple] = set()
+    out: list[KnowledgeClaim] = []
     for claim in claims:
+        key = (
+            claim.subject_concept_id,
+            claim.relation,
+            claim.object_concept_id,
+            _object_key(claim),
+            claim.polarity,
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(claim)
+    return out
+
+
+def _taxonomy_descendant_ids(root_id, max_depth: int = 3) -> set:
+    """Ids de conceptos que son instancia/subclase (transitivo) de `root_id`."""
+    descendants = {root_id}
+    frontier = {root_id}
+    for _depth in range(max_depth):
+        children = set(
+            KnowledgeClaim.objects.filter(
+                object_concept_id__in=frontier,
+                relation__in=["instance_of", "subclass_of"],
+                status="accepted",
+                modality="asserted",
+                polarity="affirm",
+            )
+            .exclude(modality="reported")
+            .values_list("subject_concept_id", flat=True)
+        )
+        children -= descendants
+        if not children:
+            break
+        descendants |= children
+        frontier = children
+    return descendants
+
+
+def _is_action_concept(concept: Concept) -> bool:
+    return (concept.category or "").strip().casefold() in {"action", "verb", "property"}
+
+
+def _claim_matches_preferred(claim: KnowledgeClaim, preferred: set[str]) -> bool:
+    if claim.relation in preferred:
+        return True
+    return "has_quantity" in preferred and claim.relation.startswith("has_quantity")
+
+
+def _claims_status(
+    claims: list[KnowledgeClaim], preferred_relations: set[str] | None = None
+) -> KnowledgeStatus:
+    """KNOWN/DISPUTED acotado a la relación preguntada si es reconocible.
+
+    Si la pregunta pide una relación concreta («¿cuántas ruedas…?» →
+    cantidades) y hay claims de esa relación, la disputa se juzga solo
+    sobre ellos: una disputa ajena no bloquea lo que sí se sabe. Sin
+    claims de la relación pedida (o en preguntas generales) se juzga el
+    conjunto recuperado. En relaciones multivalor, objetos distintos
+    coexisten; solo el mismo objeto afirmado y negado contradice.
+    """
+    scoped = claims
+    if preferred_relations:
+        relevant = [c for c in claims if _claim_matches_preferred(c, preferred_relations)]
+        if relevant:
+            scoped = relevant
+    groups: dict[tuple, set[tuple]] = {}
+    for claim in scoped:
         key = (
             claim.subject_concept_id,
             claim.relation,
@@ -378,8 +482,19 @@ def _claims_status(claims: list[KnowledgeClaim]) -> KnowledgeStatus:
             qualifiers_semantic_key(claim.qualifiers),
         )
         groups.setdefault(key, set()).add((claim.polarity, _object_key(claim)))
-    has_contradiction = any(len(values) > 1 for values in groups.values())
-    has_accepted = any(c.status == "accepted" for c in claims)
+    has_contradiction = False
+    for (_subject, relation, _type, _qualifiers), values in groups.items():
+        if is_multi_valued_relation(relation):
+            polarities_by_object: dict[str, set[str]] = {}
+            for polarity, object_key in values:
+                polarities_by_object.setdefault(object_key, set()).add(polarity)
+            if any(len(polarities) > 1 for polarities in polarities_by_object.values()):
+                has_contradiction = True
+                break
+        elif len(values) > 1:
+            has_contradiction = True
+            break
+    has_accepted = any(c.status == "accepted" for c in scoped)
     if has_contradiction or not has_accepted:
         return KnowledgeStatus.DISPUTED
     return KnowledgeStatus.KNOWN
@@ -481,6 +596,8 @@ _COMPOUND_SPLIT_RE = re.compile(
 def _clean_question(question: str) -> str:
     folded = _fold_plain(normalized_term(question or ""))
     cleaned = folded.replace("¿", " ").replace("¡", " ").replace("?", " ").replace("!", " ")
+    # Misma abreviatura de chat que en conversation_flow («q pueda» → «que pueda»).
+    cleaned = re.sub(r"\bq\b", "que", cleaned)
     return " ".join(cleaned.split()).strip(" .,;:")
 
 
@@ -494,16 +611,80 @@ def _should_reverse_for_concept(concept: Concept, clean_question: str) -> bool:
     «¿Quién puede volar?» / «¿Qué puede volar?» preguntan por los sujetos
     de `volar`, aunque `volar` ya tenga una definición propia. «¿Qué es
     volar?» sigue siendo una definición y no invierte la consulta.
+
+    Formas conversacionales equivalentes también invierten: muletilla
+    delante («entonces…», «y quién…»), «q» → «que» ya expandido en
+    `_clean_question` y «sabes/conoces qué…» con interrogativo medial.
     """
     if _is_definition_question(clean_question):
         return False
-    if not _SUBJECT_QUESTION_RE.match(clean_question):
-        return False
-    first = clean_question.split(" ", 1)[0]
+    candidate = strip_discourse_leads(clean_question)
     category = (concept.category or "").strip().casefold()
-    if first in {"quien", "quienes", "who"}:
+    is_action = category in {"action", "verb", "property"}
+    if _SUBJECT_QUESTION_RE.match(candidate):
+        first = candidate.split(" ", 1)[0]
+        if first in {"quien", "quienes", "who"}:
+            return True
+        return is_action or bool(_MODAL_RE.search(candidate))
+    # «¿Sabes qué animales pueden volar?» / «¿Conoces quién puede…?».
+    # Solo invierte para el concepto acción/propiedad: en una verificación
+    # dirigida («¿sabes que un avión puede volar?») el sujeto concreto debe
+    # seguir resolviéndose por sus claims salientes.
+    if (
+        is_action
+        and _MODAL_RE.search(candidate)
+        and re.search(r"\b(?:que|quien|quienes|cual|cuales|what|who|which)\b", candidate)
+    ):
         return True
-    return category in {"action", "verb", "property"} or bool(_MODAL_RE.search(clean_question))
+    return False
+
+
+def _is_category_enumeration(concept: Concept, clean_question: str) -> bool:
+    """True si pregunta por los miembros conocidos de una categoría.
+
+    «¿Qué vehículos conoces?», «dime qué más vehículos conoces»,
+    «¿Cuáles son los animales?» — a diferencia de la inversa de acción,
+    aquí los sujetos son los `instance_of`/`subclass_of` entrantes del
+    concepto categoría. Solo se llama para conceptos ya resueltos (su
+    término aparece en la pregunta). «¿Qué es un vehículo?» es definición
+    y queda fuera.
+    """
+    if _is_definition_question(clean_question):
+        return False
+    candidate = strip_discourse_leads(clean_question)
+    tokens = candidate.split()
+    if not tokens:
+        return False
+    has_interrogative = any(
+        token.strip(",.;:") in {"que", "quien", "quienes", "cual", "cuales", "what", "who", "which"}
+        for token in tokens
+    )
+    if not has_interrogative:
+        return False
+    knowledge_verbs = {
+        "conoces",
+        "conoce",
+        "conocemos",
+        "sabes",
+        "sabe",
+        "sabemos",
+        "tienes",
+        "tienen",
+        "dime",
+        "cuentame",
+        "cuenta",
+        "lista",
+        "enumera",
+        "know",
+        "knows",
+        "tell",
+    }
+    if any(token.strip(",.;:") in knowledge_verbs for token in tokens):
+        return True
+    # «¿Cuáles son los vehículos?» sin verbo de conocimiento.
+    return bool(_SUBJECT_QUESTION_RE.match(candidate)) and any(
+        token.strip(",.;:") in {"son", "estan", "hay"} for token in tokens
+    )
 
 
 def _split_question_parts(question: str) -> list[str]:
@@ -519,9 +700,7 @@ def _split_question_parts(question: str) -> list[str]:
     return parts if len(parts) > 1 else [raw]
 
 
-_FOLLOWUP_START_RE = re.compile(
-    r"^(?:y|e|and|pero|but|entonces|so|tambien|tambien|also)\b"
-)
+_FOLLOWUP_START_RE = re.compile(r"^(?:y|e|and|pero|but|entonces|so|tambien|tambien|also)\b")
 _FOLLOWUP_ANAPHORA_RE = re.compile(
     r"\b(?:eso|esto|ese|esa|esos|esas|aquel|aquella|aquello|"
     r"it|that|this|those|these|they|them|their|him|her)\b"
@@ -617,25 +796,113 @@ def retrieve_knowledge(
             private_matches=private_matching,
         )
 
-    single_concept = len(resolved_concepts) == 1
+    preferred_relations = _preferred_relations_for_question(question)
     claims_by_concept: dict[int, list[KnowledgeClaim]] = {}
     selected_reverse = False
+    # ¿La pregunta enumera sujetos de una acción/propiedad? Se decide por
+    # concepto acción (p. ej. fly) aunque la pregunta resuelva también una
+    # categoría («qué animales pueden volar» → animal + fly): entonces los
+    # claims entrantes de la categoría (taxonomía) sirven de filtro.
+    reverse_action_ids = set()
     for concept in resolved_concepts:
-        outgoing = _load_claims_for_concept(concept)
-        prefer_incoming = single_concept and _should_reverse_for_concept(concept, clean_question)
-        if prefer_incoming:
-            incoming = _load_incoming_claims(concept)
+        if not _should_reverse_for_concept(concept, clean_question):
+            continue
+        if _is_action_concept(concept):
+            reverse_action_ids.add(concept.id)
+            continue
+        # Sin categoría explícita, ser objeto de un claim aceptado de la
+        # relación preguntada (can → fly) también marca el concepto acción.
+        preferred = preferred_relations or {"can"}
+        if KnowledgeClaim.objects.filter(
+            object_concept=concept,
+            relation__in=list(preferred),
+            status="accepted",
+            polarity="affirm",
+        ).exists():
+            reverse_action_ids.add(concept.id)
+    generic_reverse = any(
+        _should_reverse_for_concept(concept, clean_question) for concept in resolved_concepts
+    )
+    taxonomy_ids = {
+        concept.id
+        for concept in resolved_concepts
+        if _is_category_enumeration(concept, clean_question)
+    }
+    for concept in resolved_concepts:
+        outgoing = _load_claims_for_concept(concept, preferred_relations=preferred_relations)
+        if concept.id in taxonomy_ids and concept.id not in reverse_action_ids:
+            # Enumeración de miembros: entrantes de taxonomía aceptados
+            # junto a la definición saliente de la categoría.
+            incoming = [
+                claim
+                for claim in _load_incoming_claims(
+                    concept,
+                    preferred_relations=preferred_relations
+                    | {"instance_of", "subclass_of", "is_a"},
+                    statuses=("accepted",),
+                )
+                if claim.relation in {"instance_of", "subclass_of", "is_a"}
+                and claim.polarity == "affirm"
+            ]
             if incoming:
-                claims_by_concept[concept.id] = incoming
+                claims_by_concept[concept.id] = _dedupe_claim_variants([*incoming, *outgoing])
+                selected_reverse = True
+                continue
+        prefer_incoming = concept.id in reverse_action_ids or (
+            len(resolved_concepts) == 1 and generic_reverse
+        )
+        if prefer_incoming:
+            # Solo aceptados: un sujeto disputado (p. ej. caballo) no debe
+            # convertir en «disputed» una enumeración que sí se conoce.
+            incoming = _load_incoming_claims(
+                concept,
+                preferred_relations=preferred_relations,
+                statuses=("accepted",),
+            )
+            if incoming:
+                # Contrato histórico de la inversa: solo claims entrantes
+                # (los sujetos). La definición saliente del concepto acción
+                # no se mezcla en la enumeración.
+                claims_by_concept[concept.id] = _dedupe_claim_variants(incoming)
                 selected_reverse = True
                 continue
         if outgoing:
             claims_by_concept[concept.id] = outgoing
             continue
-        incoming = _load_incoming_claims(concept)
+        incoming = _load_incoming_claims(concept, preferred_relations=preferred_relations)
         if incoming:
             claims_by_concept[concept.id] = incoming
             selected_reverse = True
+
+    # Filtro determinista categoría + acción: «qué animales pueden volar»
+    # se responde con sujetos afirmados de la acción que además pertenecen
+    # a la categoría (pájaro sí; avión no es animal y pingüino tiene el
+    # claim negado). La taxonomía entrante de la categoría queda como
+    # contexto, pero la enumeración de la acción queda filtrada.
+    if selected_reverse and reverse_action_ids and len(resolved_concepts) > 1:
+        category_ids = [
+            concept.id for concept in resolved_concepts if concept.id not in reverse_action_ids
+        ]
+        allowed_subject_ids: set = set()
+        for category_id in category_ids:
+            allowed_subject_ids |= _taxonomy_descendant_ids(category_id)
+        if allowed_subject_ids:
+            for action_id in reverse_action_ids:
+                action_claims = claims_by_concept.get(action_id)
+                if not action_claims:
+                    continue
+                incoming_affirm = [
+                    claim
+                    for claim in action_claims
+                    if claim.object_concept_id == action_id
+                    and claim.polarity == "affirm"
+                    and claim.status == "accepted"
+                    and claim.subject_concept_id in allowed_subject_ids
+                ]
+                definition_claims = [
+                    claim for claim in action_claims if claim.object_concept_id != action_id
+                ]
+                claims_by_concept[action_id] = [*incoming_affirm, *definition_claims]
 
     if not claims_by_concept:
         return RetrievalResult(
@@ -665,29 +932,37 @@ def retrieve_knowledge(
         concept = active_concepts[0]
         claims = claims_by_concept[concept.id]
     else:
+        # Intercalado por concepto: concatenar dejaba al último concepto
+        # sin ningún claim cuando el primero llenaba el tope (comparación
+        # coche/moto/bicicleta perdía a la bicicleta entera).
         claims = []
         seen_ids: set[int] = set()
-        for concept in active_concepts:
-            for claim in claims_by_concept[concept.id]:
-                if claim.id not in seen_ids:
-                    seen_ids.add(claim.id)
-                    claims.append(claim)
-        claims = claims[:MAX_MULTI_CONCEPT_CLAIMS]
+        per_concept = [claims_by_concept[concept.id] for concept in active_concepts]
+        round_index = 0
+        while len(claims) < MAX_MULTI_CONCEPT_CLAIMS:
+            progressed = False
+            for concept_claims in per_concept:
+                if round_index < len(concept_claims):
+                    progressed = True
+                    claim = concept_claims[round_index]
+                    if claim.id not in seen_ids:
+                        seen_ids.add(claim.id)
+                        claims.append(claim)
+                        if len(claims) >= MAX_MULTI_CONCEPT_CLAIMS:
+                            break
+            if not progressed:
+                break
+            round_index += 1
 
     # Fase 2: razonador determinista (herencia, excepciones, multi-salto).
     reasoning_result = reasoning.infer_for_concepts([concept.id for concept in resolved_concepts])
-    derived_facts = _dedupe_derived_against_direct(
-        list(reasoning_result.derived), claims
-    )
+    derived_facts = _dedupe_derived_against_direct(list(reasoning_result.derived), claims)
     # Prioridad a los hechos directos; los derivados se añaden acotados.
     remaining = max(0, MAX_MULTI_CONCEPT_CLAIMS - len(claims))
     derived_facts = derived_facts[:remaining]
     direct_retrieved = _build_retrieved(claims, response_language)
     concept_terms = _concept_terms_for_ids(
-        {
-            fact.subject_concept_id
-            for fact in derived_facts
-        }
+        {fact.subject_concept_id for fact in derived_facts}
         | {fact.object_concept_id for fact in derived_facts if fact.object_concept_id is not None},
         response_language,
     )
@@ -699,7 +974,7 @@ def retrieve_knowledge(
     if reasoning_result.conflicts and not derived_facts:
         status = KnowledgeStatus.DISPUTED
     elif claims:
-        status = _claims_status(claims)
+        status = _claims_status(claims, preferred_relations=preferred_relations)
     elif derived_facts:
         status = KnowledgeStatus.KNOWN
     else:
@@ -711,7 +986,7 @@ def retrieve_knowledge(
         concept=active_concepts[0],
         concepts=active_concepts,
         claims=retrieved,
-        reverse=selected_reverse and len(active_concepts) == 1,
+        reverse=selected_reverse,
         private_facts=private_context,
         private_matches=private_matching,
         unanswered_parts=unanswered_parts,
@@ -797,6 +1072,8 @@ _QUANTITY_ATTR_ES = {
     "head": "cabezas",
     "tooth": "dientes",
     "egg": "huevos",
+    "wheel": "ruedas",
+    "rueda": "ruedas",
 }
 _QUANTITY_ATTR_EN = {
     "heart": "hearts",
@@ -807,6 +1084,8 @@ _QUANTITY_ATTR_EN = {
     "head": "heads",
     "tooth": "teeth",
     "egg": "eggs",
+    "wheel": "wheels",
+    "rueda": "wheels",
 }
 _ES_DETERMINERS = (
     "el ",
@@ -834,7 +1113,18 @@ _ES_DETERMINERS = (
 )
 _EN_DETERMINERS = ("the ", "a ", "an ", "this ", "that ", "these ", "those ", "my ", "its ")
 _ES_EL_AGUA = {"agua", "aguas", "aula", "aulas", "arma", "armas", "hambre", "hambres"}
-_ES_FEMININE = {"ave", "aves", "flor", "flores", "nube", "nubes", "calle", "calles", "ciudad", "ciudades"}
+_ES_FEMININE = {
+    "ave",
+    "aves",
+    "flor",
+    "flores",
+    "nube",
+    "nubes",
+    "calle",
+    "calles",
+    "ciudad",
+    "ciudades",
+}
 
 
 def _sentence_subject(text: str, fallback: str) -> str:
@@ -860,7 +1150,11 @@ def _with_article_es(term: str) -> str:
     last = words[-1] if words else lowered
     plural = _is_plural_es(cleaned)
     if last in _ES_EL_AGUA:
-        article = "los " if plural and last.endswith("s") and last not in {"agua", "aula", "arma", "hambre"} else "el "
+        article = (
+            "los "
+            if plural and last.endswith("s") and last not in {"agua", "aula", "arma", "hambre"}
+            else "el "
+        )
         return f"{article}{cleaned}"
     if plural:
         if last.endswith("as"):
@@ -899,7 +1193,9 @@ def _verb_phrase(relation: str, language: str) -> str:
     if language.startswith("es"):
         if relation.startswith("has_quantity_"):
             attribute = relation.removeprefix("has_quantity_")
-            return f"tiene {{value}} {_QUANTITY_ATTR_ES.get(attribute, attribute.replace('_', ' '))}"
+            return (
+                f"tiene {{value}} {_QUANTITY_ATTR_ES.get(attribute, attribute.replace('_', ' '))}"
+            )
         return _RELATION_ES.get(relation, relation.replace("_", " "))
     if relation.startswith("has_quantity_"):
         attribute = relation.removeprefix("has_quantity_")
@@ -960,9 +1256,7 @@ def _claim_sentence(item: RetrievedClaim, language: str) -> str:
                 phrase = phrase.replace("{value}", str(item.object_text))
         elif relation in {"lives_in", "located_in", "uses", "has_part", "made_of", "causes"}:
             object_text = (
-                _with_article_es(item.object_text)
-                if is_es
-                else _with_article_en(item.object_text)
+                _with_article_es(item.object_text) if is_es else _with_article_en(item.object_text)
             )
             phrase = f"{phrase} {object_text}".strip()
         else:
@@ -988,7 +1282,9 @@ def _claim_sentence(item: RetrievedClaim, language: str) -> str:
 
 
 def _preferred_relations_for_question(question: str) -> set[str]:
-    folded = " ".join((question or "").casefold().split())
+    # Sin diacríticos: los patrones van sin acentuar («¿Cuántas…?» casa con
+    # «cuantas», «¿Dónde…?» con «donde») escriba la persona como escriba.
+    folded = _fold_plain(" ".join((question or "").casefold().split()))
     preferred: set[str] = set()
     if re.search(r"\b(?:puede|pueden|podria|podrian|puedo|can|could)\b", folded):
         preferred.update({"can"})
@@ -996,7 +1292,10 @@ def _preferred_relations_for_question(question: str) -> set[str]:
         preferred.update({"lives_in", "located_in"})
     if re.search(r"\b(?:cuantos|cuantas|how\s+many|cantidad)\b", folded):
         preferred.update({"has_quantity"})
-    if re.search(r"\b(?:que\s+es|qué\s+es|que\s+son|quién\s+es|quien\s+es|what\s+is|what\s+are|que\s+animal)\b", folded):
+    if re.search(
+        r"\b(?:que\s+es|qué\s+es|que\s+son|quién\s+es|quien\s+es|what\s+is|what\s+are|que\s+animal)\b",
+        folded,
+    ):
         preferred.update({"instance_of", "subclass_of", "is_a", "has_property"})
     if re.search(r"\b(?:para\s+que|sirve|sirven|usa|usan|uses|what\s+.*for)\b", folded):
         preferred.update({"uses"})
@@ -1022,18 +1321,21 @@ def _fallback_text(retrieval: RetrievalResult, language: str, question: str = ""
     preferred = _preferred_relations_for_question(question)
     indexed = list(enumerate(retrieval.claims))
     if preferred:
-        scored = [( -_fallback_relevance(item, preferred), index, item) for index, item in indexed]
+        scored = [(-_fallback_relevance(item, preferred), index, item) for index, item in indexed]
         scored.sort(key=lambda triple: (triple[0], triple[1]))
         relevant = [item for score, _idx, item in scored if score < 0]
         ordered = relevant if relevant else [item for _s, _i, item in scored]
     else:
         ordered = [item for _idx, item in indexed]
+    # Sin truncar enumeraciones: se listan los claims recuperados (a lo
+    # sumo MAX_MULTI_CONCEPT_CLAIMS), no solo los 3 primeros.
+    sentence_limit = max(3, min(len(ordered), MAX_MULTI_CONCEPT_CLAIMS))
     sentences: list[str] = []
     for item in ordered:
         sentence = _claim_sentence(item, language)
         if sentence and sentence not in sentences:
             sentences.append(sentence)
-        if len(sentences) >= 3:
+        if len(sentences) >= sentence_limit:
             break
     text = " ".join(sentences)
     if retrieval.unanswered_parts:
@@ -1115,9 +1417,7 @@ def answer_question(
 
     # KNOWN: a partir de aquí sí puede redactar el proveedor, ceñido a refs.
     first = retrieval.claims[0]
-    base.learned_from_language = (
-        first.source_languages[0] if first.source_languages else None
-    )
+    base.learned_from_language = first.source_languages[0] if first.source_languages else None
     fallback_text = _fallback_text(retrieval, language, question=question)
     if provider is None:
         base.pet_text = fallback_text
@@ -1158,7 +1458,9 @@ def answer_question(
                         else c.subject_text or _concept_term(c.claim.subject_concept, language)
                     ),
                     qualifiers=(
-                        c.derived.qualifiers if c.derived is not None else (c.claim.qualifiers or {})
+                        c.derived.qualifiers
+                        if c.derived is not None
+                        else (c.claim.qualifiers or {})
                     ),
                     polarity=(c.derived.polarity if c.derived is not None else c.claim.polarity),
                     modality="asserted",

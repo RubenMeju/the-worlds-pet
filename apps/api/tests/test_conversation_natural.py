@@ -83,6 +83,17 @@ def test_intent_detection_rules():
     assert conversation_flow.detect_intent("¿Qué es un avión?") is intent.QUESTION
     assert conversation_flow.detect_intent("Hola, ¿qué es un avión?") is intent.QUESTION
     assert conversation_flow.detect_intent("que es un pulpo") is intent.QUESTION
+    # Muletilla delante de la petición, sin signos ¿?: sigue siendo pregunta
+    # (regresión 2026-12-31: «entonces dime todo lo que conoces q puede volar»
+    # entraba como enseñanza y quedaba en pending_review).
+    assert (
+        conversation_flow.detect_intent("entonces dime todo lo que conoces q puede volar")
+        is intent.QUESTION
+    )
+    assert conversation_flow.detect_intent("y quien puede volar") is intent.QUESTION
+    assert conversation_flow.detect_intent("vale, dime qué es un avión") is intent.QUESTION
+    # Sin marcas ni arranque interrogativo es ambiguo: sigue siendo enseñanza.
+    assert conversation_flow.detect_intent("entonces un caballo puede volar") is intent.TEACH
     assert conversation_flow.detect_intent("Los pulpos tienen tres corazones") is intent.TEACH
     # Saludo con contenido personal NO se traga como saludo corto: debe extraer.
     assert conversation_flow.detect_intent("Hola soy Ana") is intent.TEACH

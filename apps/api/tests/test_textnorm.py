@@ -63,7 +63,8 @@ def test_arabe_rtl_y_puntuacion_final():
 def test_original_intacto_y_normalizado_separados():
     result = normalize_text("  ¡Hola,  MUNDO! ", "ES")
     assert result.original == "¡Hola,  MUNDO!"  # solo NFC + trim
-    assert result.normalized == "¡hola, mundo"
+    # La normalizada retira la puntuación exterior (¡…!), también la invertida.
+    assert result.normalized == "hola, mundo"
     assert result.language == "es"
 
 

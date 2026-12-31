@@ -11,8 +11,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from django.conf import settings
+from django.db import transaction
 
-from .models import KnowledgeClaim
+from .knowledge_semantics import is_multi_valued_relation
+from .models import Contribution, KnowledgeClaim
+from .relations import object_semantic_key, qualifiers_semantic_key
 
 BURST_WINDOW_MINUTES = 30
 BURST_MIN_SOURCES = 3
@@ -143,6 +146,96 @@ def _active_source_count(claim: KnowledgeClaim) -> int:
         if source.contribution is not None
         and source.contribution.status not in INACTIVE_CONTRIBUTION_STATUSES
     )
+
+
+def _claim_object_key(claim: KnowledgeClaim) -> tuple:
+    return object_semantic_key(claim.relation, claim.object_concept_id, claim.object_value)
+
+
+def find_false_disputes() -> list[KnowledgeClaim]:
+    """Claims `disputed` en falso por ser de una relación multivalor.
+
+    Antes de la corrección de `values_conflict`, enseñar varias piezas
+    («un coche tiene motor, volante y freno») marcaba todo `disputed`
+    por tener objetos distintos. Es reparable si en su grupo (mismo
+    sujeto, relación, tipo y contexto) ningún claim afirma y niega el
+    mismo objeto: sin polaridades opuestas sobre el mismo objeto, la
+    enseñanza nunca fue contradictoria. No borra nada.
+    """
+    active = list(
+        KnowledgeClaim.objects.filter(status__in=["accepted", "disputed"], modality="asserted")
+        .select_related("subject_concept", "object_concept")
+        .order_by("created_at")
+    )
+    groups: dict[tuple, list[KnowledgeClaim]] = {}
+    for claim in active:
+        if not is_multi_valued_relation(claim.relation):
+            continue
+        key = (
+            claim.subject_concept_id,
+            claim.relation,
+            claim.claim_type,
+            qualifiers_semantic_key(claim.qualifiers),
+        )
+        groups.setdefault(key, []).append(claim)
+    repairable: list[KnowledgeClaim] = []
+    for claim in active:
+        if claim.status != "disputed" or not is_multi_valued_relation(claim.relation):
+            continue
+        key = (
+            claim.subject_concept_id,
+            claim.relation,
+            claim.claim_type,
+            qualifiers_semantic_key(claim.qualifiers),
+        )
+        object_key = _claim_object_key(claim)
+        has_opposite_same_object = any(
+            other.id != claim.id
+            and other.polarity != claim.polarity
+            and _claim_object_key(other) == object_key
+            for other in groups.get(key, [])
+        )
+        if not has_opposite_same_object:
+            repairable.append(claim)
+    return repairable
+
+
+def repair_false_disputes(*, save: bool = True) -> list[KnowledgeClaim]:
+    """Revierte a `accepted` los disputes falsos multivalor (ver arriba).
+
+    Con `save=False` solo calcula la lista (dry-run del comando). Al
+    guardar, recalcula la confianza con `recompute_claim_standing` y, si
+    una aportación quedó `disputed` solo por estos claims, la devuelve a
+    `accepted` cuando ya no le queda ningún claim disputado.
+    """
+    repairable = find_false_disputes()
+    if not save:
+        return repairable
+    repaired: list[KnowledgeClaim] = []
+    with transaction.atomic():
+        for claim in repairable:
+            claim.status = "accepted"
+            claim.epistemic_status = "told"
+            claim.save(update_fields=["status", "epistemic_status", "updated_at"])
+            recompute_claim_standing(claim)
+            claim.refresh_from_db()
+            repaired.append(claim)
+        contribution_ids = {
+            source.contribution_id for claim in repaired for source in claim.sources.all()
+        }
+        for contribution_id in contribution_ids:
+            contribution = Contribution.objects.filter(
+                pk=contribution_id, status="disputed"
+            ).first()
+            if contribution is None:
+                continue
+            still_disputed = KnowledgeClaim.objects.filter(
+                sources__contribution_id=contribution_id, status="disputed"
+            ).exists()
+            if not still_disputed:
+                contribution.status = "accepted"
+                contribution.save(update_fields=["status"])
+    return repaired
 
 
 def recompute_claim_standing(claim: KnowledgeClaim, *, save: bool = True) -> ClaimStanding:

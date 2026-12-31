@@ -16,6 +16,7 @@ from worldpet.models import (
     AiInvocation,
     Concept,
     ConceptAlias,
+    Contribution,
     KnowledgeClaim,
 )
 from worldpet.textnorm import normalized_term
@@ -39,7 +40,9 @@ def _concept(key, term, category=None):
     return concept
 
 
-def _claim(subject, relation, *, object_concept=None, object_value=None, qualifiers=None):
+def _claim(
+    subject, relation, *, object_concept=None, object_value=None, qualifiers=None, polarity="affirm"
+):
     return KnowledgeClaim.objects.create(
         subject_concept=subject,
         relation=relation,
@@ -49,6 +52,7 @@ def _claim(subject, relation, *, object_concept=None, object_value=None, qualifi
         claim_type="fact",
         status="accepted",
         qualifiers=qualifiers or {},
+        polarity=polarity,
     )
 
 
@@ -371,3 +375,112 @@ def test_default_templates_never_mention_memory_or_storage(pet):
     assert duplicate.outcome is learning.TeachOutcome.DUPLICATE
     assert "memoria" not in duplicate.pet_text.lower()
     assert "referencia" not in duplicate.pet_text.lower()
+
+
+def test_discourse_led_request_without_marks_is_question_not_teaching(pet, monkeypatch):
+    """«entonces dime todo lo que conoces q puede volar» (sin ¿?) es pregunta.
+
+    Regresión 2026-12-31: entraba como enseñanza, la extracción quedaba en
+    pending_review y Meli no enumeraba lo que sabía que vuela.
+    """
+    volar, _avion, _definition, _can_fly, _uses = _seed_flying_definition()
+    bird = _concept("bird", "pájaro", "animal")
+    kite = _concept("kite", "cometa", "object")
+    _claim(bird, "can", object_concept=volar)
+    _claim(kite, "can", object_concept=volar)
+
+    class Recorder(MockAIProvider):
+        def generate_pet_response(self, input):
+            subjects = ", ".join(
+                f"{claim.subject} puede volar" for claim in input.memory_context.claims
+            )
+            return PetResponse(
+                text=subjects,
+                used_claim_refs=[f"c{i + 1}" for i in range(len(input.memory_context.claims))],
+            )
+
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: Recorder())
+    client = make_auth_api_client("dime@example.com")
+    conv = client.post("/api/conversations", {}, format="json").json()["id"]
+    response = client.post(
+        f"/api/conversations/{conv}/messages",
+        {
+            "content": "entonces dime todo lo que conoces q puede volar",
+            "language": "es",
+            "idempotency_key": "dime1",
+        },
+        format="json",
+    )
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["intent"] == "question"
+    assert body["assistant_message"]["outcome"] == "known"
+    content = body["assistant_message"]["content"]
+    assert "avión" in content
+    assert "pájaro" in content
+    assert "cometa" in content
+    # Nada quedó como enseñanza en revisión: fue pregunta desde el inicio.
+    assert not Contribution.objects.filter(status="pending_review").exists()
+
+
+def test_category_enumeration_lists_known_members(pet):
+    """«¿Qué vehículos conoces?» enumera los instance_of, no solo define."""
+    vehicle = _concept("vehicle", "vehículo", "class")
+    transport = _concept("transport-medium", "medio de transporte")
+    move = _concept("move", "moverse", "action")
+    _claim(vehicle, "subclass_of", object_concept=transport)
+    _claim(vehicle, "can", object_concept=move)
+    for key, term in (("car", "coche"), ("motorcycle", "moto"), ("bicycle", "bicicleta")):
+        _claim(_concept(key, term), "instance_of", object_concept=vehicle)
+
+    for question in ("que vehiculos conoces?", "dime q mas vehiculos conoces?"):
+        result = retrieval.retrieve_knowledge(question, language="es")
+        assert result.status == retrieval.KnowledgeStatus.KNOWN, question
+        assert result.reverse is True, question
+        members = {
+            item.subject_text
+            for item in result.claims
+            if item.claim is not None and item.claim.relation == "instance_of"
+        }
+        assert members == {"coche", "moto", "bicicleta"}, question
+
+    answer = retrieval.answer_question("que vehiculos conoces?", language="es", provider=None)
+    assert "bicicleta" in answer.pet_text
+
+    definition = retrieval.retrieve_knowledge("¿Qué es un vehículo?", language="es")
+    assert definition.reverse is False
+
+
+def test_multi_concept_claims_interleave_so_last_subject_is_not_starved(pet):
+    """La comparación incluye a todos: nada de concatenar hasta el tope."""
+    vehicle = _concept("vehicle", "vehículo", "class")
+    motor = _concept("engine", "motor", "part")
+    car = _concept("car", "coche")
+    motorcycle = _concept("motorcycle", "moto")
+    bicycle = _concept("bicycle", "bicicleta")
+    for index in range(8):
+        _claim(car, "has_part", object_value=f"pieza{index}")
+    _claim(motorcycle, "has_quantity_wheel", object_value=2)
+    _claim(motorcycle, "instance_of", object_concept=vehicle)
+    _claim(bicycle, "has_part", object_concept=motor, polarity="deny")
+    _claim(bicycle, "instance_of", object_concept=vehicle)
+
+    answer = retrieval.answer_question(
+        "¿Qué diferencia hay entre un coche, una moto y una bicicleta?",
+        language="es",
+        provider=None,
+    )
+    assert answer.status == retrieval.KnowledgeStatus.KNOWN
+    assert "bicicleta" in answer.pet_text
+    assert "moto" in answer.pet_text
+
+    result = retrieval.retrieve_knowledge(
+        "¿Qué diferencia hay entre un coche, una moto y una bicicleta?", language="es"
+    )
+    assert any(
+        item.claim is not None
+        and item.claim.subject_concept.canonical_key == "bicycle"
+        and item.claim.relation == "has_part"
+        and item.claim.polarity == "deny"
+        for item in result.claims
+    )

@@ -31,6 +31,7 @@ from . import private_memory, services
 from .ai import ClaimProposal, ConceptProposal, ConceptRef, KnowledgeProposal
 from .ai_usage import invoke_and_record
 from .consolidation import recompute_claim_standing
+from .knowledge_semantics import values_conflict
 from .models import (
     Concept,
     ConceptAlias,
@@ -88,6 +89,19 @@ class TeachResult:
     # Fase 3: conceptos tocados por la enseñanza para la memoria de trabajo
     # privada de la conversación (no se serializa).
     concept_ids: tuple = ()
+    # Puerta de definición (solo si el llamante pide diferir): términos
+    # sin definición mencionados como sujeto, cuyos claims no se guardaron
+    # aún, y la aportación diferida que conserva su texto original.
+    deferred_terms: tuple = ()
+    deferred_contribution_id: object = None
+    # Frase «necesito saber qué es X»: la añade la conversación solo si la
+    # pregunta de definición quedó realmente registrada como pendiente.
+    deferral_sentence: str = ""
+    # Homónimos al enseñar: término ambiguo, candidatos y aportación
+    # diferida a la espera de aclaración (mismo patrón que la definición).
+    ambiguous_terms: tuple = ()
+    ambiguous_candidates: tuple = ()
+    ambiguous_contribution_id: object = None
 
 
 _TEMPLATES = {
@@ -304,9 +318,20 @@ def _resolve_concept_proposal(
     candidates = _find_concept_candidates(item.concept, item.aliases)
     if not candidates:
         return None
-    if len(candidates) == 1:
-        return next(iter(candidates.values()))
     slug = _slug(item.concept)
+    if len(candidates) == 1:
+        only = next(iter(candidates.values()))
+        if slug and only.canonical_key == slug:
+            return only
+        # Un único candidato por alias no prueba el mismo sentido: si la
+        # clave propuesta no es la suya ni uno de sus alias, es un concepto
+        # nuevo (homónimo: «banco» asiento no debe fusionar en el banco
+        # financiero solo porque el alias «banco» ya existía).
+        if slug:
+            alias_slugs = {alias.normalized_term.replace(" ", "-") for alias in only.aliases.all()}
+            if slug in alias_slugs:
+                return only
+        return None
     for concept in candidates.values():
         if concept.canonical_key == slug:
             return concept
@@ -473,7 +498,53 @@ def _already_taught(text, language, submitted_by=None, session_ref=None):
         filters["session_ref"] = session_ref
     else:
         return None
-    return Contribution.objects.filter(**filters).order_by("created_at").first()
+    # Una aportación diferida por definición no es una enseñanza ya
+    # aceptada: reenseñar el mismo texto debe reprocesarse, no duplicarse.
+    return (
+        Contribution.objects.filter(**filters)
+        .exclude(
+            status__in=[
+                "deferred_definition",
+                "deferred_ambiguous",
+                "superseded",
+                "expired",
+            ]
+        )
+        .order_by("created_at")
+        .first()
+    )
+
+
+# Relaciones que cuentan como definición de un concepto: dice qué clase
+# de cosa es. Un alias suelto (concepto creado como objeto de otro claim)
+# no define nada por sí solo.
+DEFINITION_RELATIONS = frozenset({"instance_of", "subclass_of", "is_a"})
+
+
+def _concept_is_defined(concept: Concept | None) -> bool:
+    """True si el concepto ya tiene una definición aceptada en memoria."""
+    if concept is None:
+        return False
+    if (concept.description or "").strip():
+        return True
+    return KnowledgeClaim.objects.filter(
+        subject_concept=concept,
+        relation__in=list(DEFINITION_RELATIONS),
+        status="accepted",
+        polarity="affirm",
+    ).exists()
+
+
+def _term_for_ref(item, resolved, proposal_language: str) -> str:
+    """Término visible para preguntar por un concepto sin definir."""
+    term = item.aliases.get(proposal_language) or next(iter(item.aliases.values()), None)
+    if term:
+        return preserve_original(term)
+    if isinstance(resolved, Concept):
+        alias = resolved.aliases.filter(language=proposal_language).order_by("created_at").first()
+        if alias is not None:
+            return alias.term
+    return preserve_original(item.concept.replace("-", " ").replace("_", " "))
 
 
 def teach_pet(
@@ -483,6 +554,8 @@ def teach_pet(
     session_ref: str | None = None,
     submitted_by=None,
     force_reprocess: bool = False,
+    defer_undefined: bool = False,
+    defer_gate=None,
 ) -> TeachResult:
     """Procesa una enseñanza completa. Lanza AIProviderError si la IA falla
     (sin persistir nada); el endpoint lo traduce a 503 honesto.
@@ -491,6 +564,20 @@ def teach_pet(
     idempotencia de reintento —la aportación pendiente ya existe como fila—
     y reprocesa desde el texto original; la deduplicación de claims del
     pipeline sigue aplicando con normalidad.
+
+    `defer_undefined` (composer conversacional): los claims relacionales
+    o de acción cuyo sujeto es un concepto sin definición —ni previa ni
+    en este mismo mensaje— no se persisten todavía; se guardan como
+    aportación `deferred_definition` y el resultado lleva
+    `deferred_terms` para que la conversación pregunte su definición
+    antes de almacenarlos. Los claims intrínsecos (taxonomía, partes,
+    cantidades, propiedades) describen al sujeto y sí se guardan, igual
+    que todo claim sobre conceptos definidos del mismo mensaje.
+
+    `defer_gate(kind, terms)` (opcional, solo con `defer_undefined`): el
+    llamante confirma que podrá registrar la pregunta pendiente antes de
+    diferir. Si devuelve False, no se difiere nada y se persiste como en
+    la ruta histórica, evitando aportaciones diferidas huérfanas.
     """
     declared_language = canonicalize_language_tag(language) or "es"
     actor_type = "user" if submitted_by is not None else "visitor"
@@ -617,9 +704,7 @@ def teach_pet(
                 proposal_language,
                 reason="non_asserted_modality",
             )
-        facts = private_memory.validate_facts(
-            persistable_facts, default_language=proposal_language
-        )
+        facts = private_memory.validate_facts(persistable_facts, default_language=proposal_language)
         if submitted_by is None:
             return TeachResult(
                 TeachOutcome.REJECTED,
@@ -722,26 +807,14 @@ def teach_pet(
 
     main_ref = concept_proposals[0].ref
     resolutions: dict[str, Concept | None | object] = {}
+    ambiguous_refs: set[str] = set()
     for item in concept_proposals:
         resolved_concept = _resolve_concept_proposal(item, candidate_map)
         if resolved_concept is AMBIGUOUS:
-            with transaction.atomic():
-                pending_contribution = Contribution.objects.create(
-                    actor_type=actor_type,
-                    submitted_by=submitted_by,
-                    session_ref=session_ref,
-                    language=proposal_language,
-                    contribution_type="teaching",
-                    status="pending_review",
-                    original_text=preserve_original(text),
-                )
-            return TeachResult(
-                TeachOutcome.PENDING_REVIEW,
-                _pet_text(TeachOutcome.PENDING_REVIEW, proposal_language),
-                proposal_language,
-                reason="ambiguous_concept",
-                contribution_id=pending_contribution.id,
-            )
+            # Partición multi-concepto: este ref queda bloqueado, pero el
+            # resto de la enseñanza puede guardarse (abajo se decide si
+            # queda algo persistible o si todo era este único concepto).
+            ambiguous_refs.add(item.ref)
         resolutions[item.ref] = resolved_concept
 
     fused_claims = _fuse_proposal_claims(proposal.all_claims, proposal_language)
@@ -762,59 +835,45 @@ def teach_pet(
             reason="non_asserted_modality",
         )
     fused_claims = persistable_claims
-    for claim_proposal in fused_claims:
+    # Partición: índices de claims bloqueados (referencia inválida, objeto
+    # ambiguo, ciclo taxonómico o concepto ambiguo). Solo vetan toda la
+    # enseñanza si no queda ningún claim persistible (comportamiento
+    # histórico para el caso de un único concepto).
+    blocked_indexes: set[int] = set()
+    invalid_indexes: set[int] = set()
+    for index, claim_proposal in enumerate(fused_claims):
         for ref in (claim_proposal.subject_ref, claim_proposal.object_ref):
             if ref is not None and ref not in resolutions:
-                with transaction.atomic():
-                    pending_contribution = Contribution.objects.create(
-                        actor_type=actor_type,
-                        submitted_by=submitted_by,
-                        session_ref=session_ref,
-                        language=proposal_language,
-                        contribution_type="teaching",
-                        status="pending_review",
-                        original_text=preserve_original(text),
-                    )
-                return TeachResult(
-                    TeachOutcome.PENDING_REVIEW,
-                    _pet_text(TeachOutcome.PENDING_REVIEW, proposal_language),
-                    proposal_language,
-                    reason="invalid_reference",
-                    contribution_id=pending_contribution.id,
-                )
+                invalid_indexes.add(index)
+    blocked_indexes |= invalid_indexes
 
     alias_languages: list[str] = [proposal_language, *proposal.aliases.keys()]
     for item in concept_proposals:
         alias_languages.extend(item.aliases.keys())
     object_resolutions: dict[str, int | None] = {}
+    ambiguous_object_labels: set[str] = set()
     for claim_proposal in fused_claims:
         label = claim_proposal.object_concept
-        if label is None or label in object_resolutions:
+        if label is None or label in object_resolutions or label in ambiguous_object_labels:
             continue
         resolved_object = _resolve_object_concept(label, proposal_language, alias_languages)
         if resolved_object is AMBIGUOUS:
-            with transaction.atomic():
-                pending_contribution = Contribution.objects.create(
-                    actor_type=actor_type,
-                    submitted_by=submitted_by,
-                    session_ref=session_ref,
-                    language=proposal_language,
-                    contribution_type="teaching",
-                    status="pending_review",
-                    original_text=preserve_original(text),
-                )
-            return TeachResult(
-                TeachOutcome.PENDING_REVIEW,
-                _pet_text(TeachOutcome.PENDING_REVIEW, proposal_language),
-                proposal_language,
-                reason="ambiguous_object_concept",
-                contribution_id=pending_contribution.id,
-            )
+            ambiguous_object_labels.add(label)
+            continue
         object_resolutions[label] = resolved_object
+    ambiguous_object_indexes = {
+        index
+        for index, claim_proposal in enumerate(fused_claims)
+        if claim_proposal.object_concept in ambiguous_object_labels
+    }
+    blocked_indexes |= ambiguous_object_indexes
 
     # Validación taxonómica Fase 2: un subclass_of no puede cerrar un ciclo.
+    # Partición: el claim cíclico se bloquea; si era el único, más abajo se
+    # reproduce el rechazo histórico completo.
     concept_by_ref = {item.ref: item for item in concept_proposals}
-    for claim_proposal in fused_claims:
+    cycle_indexes: set[int] = set()
+    for claim_index, claim_proposal in enumerate(fused_claims):
         relation_check = canonicalize_relation(
             claim_proposal.relation,
             object_concept=claim_proposal.object_concept or claim_proposal.object_ref,
@@ -842,30 +901,299 @@ def teach_pet(
                 object_new_slug = _slug(claim_proposal.object_concept)
         if isinstance(subject_resolved, Concept) and object_id is not None:
             if would_create_taxonomy_cycle(subject_resolved.id, object_id):
-                return TeachResult(
-                    TeachOutcome.REJECTED,
-                    (
-                        "Eso crearía un círculo en cómo se relacionan los conceptos; no lo voy a aprender así."
-                        if proposal_language.split("-")[0] == "es"
-                        else "That would create a loop in how the concepts relate; I won't learn it that way."
-                    ),
-                    proposal_language,
-                    reason="taxonomy_cycle",
-                )
-        if not isinstance(subject_resolved, Concept) and object_id is None:
+                cycle_indexes.add(claim_index)
+        elif not isinstance(subject_resolved, Concept) and object_id is None:
             subject_item = concept_by_ref.get(subject_ref_check)
             subject_new_slug = _slug(subject_item.concept) if subject_item is not None else None
             if subject_new_slug and object_new_slug and subject_new_slug == object_new_slug:
-                return TeachResult(
-                    TeachOutcome.REJECTED,
-                    (
-                        "Eso crearía un círculo en cómo se relacionan los conceptos; no lo voy a aprender así."
-                        if proposal_language.split("-")[0] == "es"
-                        else "That would create a loop in how the concepts relate; I won't learn it that way."
-                    ),
-                    proposal_language,
-                    reason="taxonomy_cycle",
+                cycle_indexes.add(claim_index)
+    blocked_indexes |= cycle_indexes
+    blocked_indexes |= {
+        index
+        for index, claim_proposal in enumerate(fused_claims)
+        if claim_proposal.subject_ref in ambiguous_refs
+        or (claim_proposal.subject_ref or main_ref) in ambiguous_refs
+        or claim_proposal.object_ref in ambiguous_refs
+    }
+
+    # --- Partición multi-concepto y puerta de definición -------------------
+    # Bloqueados: refs ambiguas/inválidas, objetos ambiguos y ciclos.
+    ambiguous_indexes = {
+        index
+        for index, claim_proposal in enumerate(fused_claims)
+        if claim_proposal.subject_ref in ambiguous_refs
+        or (claim_proposal.subject_ref or main_ref) in ambiguous_refs
+        or claim_proposal.object_ref in ambiguous_refs
+    }
+    deferred_indexes: set[int] = set()
+    deferred_terms_list: list[str] = []
+    ambiguous_terms_list: list[str] = []
+    ambiguous_candidates_list: list[dict] = []
+    if defer_undefined:
+        defined_refs: set[str] = set()
+        for item in concept_proposals:
+            resolved_item = resolutions.get(item.ref)
+            if isinstance(resolved_item, Concept) and _concept_is_defined(resolved_item):
+                defined_refs.add(item.ref)
+        for index, claim_proposal in enumerate(fused_claims):
+            if index in blocked_indexes:
+                continue
+            relation_check = canonicalize_relation(
+                claim_proposal.relation,
+                object_concept=claim_proposal.object_concept or claim_proposal.object_ref,
+                object_value=claim_proposal.object_value,
+                language=proposal_language,
+            )
+            if relation_check in DEFINITION_RELATIONS:
+                # El propio mensaje define a este sujeto (p. ej. «una
+                # cometa es un juguete…»): se guarda junto al resto.
+                defined_refs.add(claim_proposal.subject_ref or main_ref)
+        deferred_refs_ordered: list[str] = []
+        for index, claim_proposal in enumerate(fused_claims):
+            if index in blocked_indexes:
+                continue
+            subject_ref = claim_proposal.subject_ref or main_ref
+            if subject_ref in defined_refs:
+                continue
+            relation_check = canonicalize_relation(
+                claim_proposal.relation,
+                object_concept=claim_proposal.object_concept or claim_proposal.object_ref,
+                object_value=claim_proposal.object_value,
+                language=proposal_language,
+            )
+            # Claims intrínsecos o descriptivos literales (taxonomía,
+            # partes/cantidades, propiedades, «vive en el mar», «come
+            # peces») describen al propio sujeto: son la vía normal de
+            # presentar un concepto nuevo (spec §8: «los pulpos tienen
+            # tres corazones») y se guardan. La puerta difiere los claims
+            # relacionales/de acción con objeto conceptual sobre un
+            # término sin definir («la cometa puede volar» sin saber qué
+            # es una cometa), que sí presuponen conocerlo.
+            gated_relation = relation_check in {
+                "can",
+                "uses",
+                "related_to",
+                "lives_in",
+                "located_in",
+                "made_of",
+                "causes",
+            }
+            has_concept_object = (
+                claim_proposal.object_ref is not None or claim_proposal.object_concept is not None
+            )
+            if not gated_relation or (
+                relation_check not in {"can", "uses"} and not has_concept_object
+            ):
+                continue
+            deferred_indexes.add(index)
+            if subject_ref not in deferred_refs_ordered:
+                deferred_refs_ordered.append(subject_ref)
+        if main_ref in deferred_refs_ordered:
+            deferred_refs_ordered.remove(main_ref)
+            deferred_refs_ordered.insert(0, main_ref)
+        deferred_terms_list = [
+            _term_for_ref(concept_by_ref[ref], resolutions.get(ref), proposal_language)
+            for ref in deferred_refs_ordered
+            if ref in concept_by_ref
+        ]
+        if (
+            deferred_indexes
+            and defer_gate is not None
+            and not defer_gate("definition", tuple(deferred_terms_list))
+        ):
+            # No habría pregunta pendiente donde colgar lo diferido: se
+            # persiste todo como en la ruta sin puerta de definición.
+            deferred_indexes = set()
+            deferred_refs_ordered = []
+            deferred_terms_list = []
+        # Homónimos al enseñar: si hay claims bloqueados por ambigüedad y
+        # ningún término indefinido a la vez (una sola pregunta por turno,
+        # manda la definición), se difieren para aclarar el sentido.
+        ambiguous_all_indexes = ambiguous_indexes | ambiguous_object_indexes
+        if ambiguous_all_indexes and not deferred_indexes:
+            for item in concept_proposals:
+                if item.ref in ambiguous_refs:
+                    term = _term_for_ref(item, resolutions.get(item.ref), proposal_language)
+                    if term not in ambiguous_terms_list:
+                        ambiguous_terms_list.append(term)
+            seen_labels: set[str] = set()
+            for claim_proposal in fused_claims:
+                label = claim_proposal.object_concept
+                if label in ambiguous_object_labels and label not in seen_labels:
+                    seen_labels.add(label)
+                    term = preserve_original(label)
+                    if term not in ambiguous_terms_list:
+                        ambiguous_terms_list.append(term)
+            if (
+                ambiguous_terms_list
+                and defer_gate is not None
+                and not defer_gate("ambiguous", tuple(ambiguous_terms_list))
+            ):
+                ambiguous_terms_list = []
+            if ambiguous_terms_list:
+                first_term = ambiguous_terms_list[0]
+                candidate_concepts: list[Concept] = []
+                for item in concept_proposals:
+                    if (
+                        _term_for_ref(item, resolutions.get(item.ref), proposal_language)
+                        == first_term
+                    ):
+                        candidate_concepts = list(
+                            _find_concept_candidates(item.concept, item.aliases).values()
+                        )
+                        break
+                if not candidate_concepts:
+                    label = next(iter(seen_labels), None)
+                    if label is not None:
+                        by_id: dict = {}
+                        for language in [proposal_language, *alias_languages]:
+                            canonical = canonicalize_language_tag(language)
+                            if not canonical:
+                                continue
+                            for variant in alias_variants(normalized_term(label), canonical):
+                                for alias in ConceptAlias.objects.filter(
+                                    language=canonical, normalized_term=variant
+                                ).select_related("concept"):
+                                    by_id[alias.concept.id] = alias.concept
+                        candidate_concepts = list(by_id.values())
+                for concept in candidate_concepts:
+                    terms = list(
+                        ConceptAlias.objects.filter(concept=concept)
+                        .order_by("created_at")
+                        .values_list("term", flat=True)[:5]
+                    )
+                    ambiguous_candidates_list.append(
+                        {
+                            "concept_id": str(concept.id),
+                            "canonical_key": concept.canonical_key,
+                            "terms": terms,
+                        }
+                    )
+
+    remaining_claims = [
+        claim_proposal
+        for index, claim_proposal in enumerate(fused_claims)
+        if index not in blocked_indexes and index not in deferred_indexes
+    ]
+
+    if not remaining_claims:
+        # Sin nada persistible se reproducen los resultados históricos de
+        # un único concepto bloqueado.
+        if cycle_indexes and blocked_indexes == cycle_indexes and not deferred_indexes:
+            return TeachResult(
+                TeachOutcome.REJECTED,
+                (
+                    "Eso crearía un círculo en cómo se relacionan los conceptos; no lo voy a aprender así."
+                    if proposal_language.split("-")[0] == "es"
+                    else "That would create a loop in how the concepts relate; I won't learn it that way."
+                ),
+                proposal_language,
+                reason="taxonomy_cycle",
+            )
+        if deferred_indexes:
+            with transaction.atomic():
+                deferred_contribution = Contribution.objects.create(
+                    actor_type=actor_type,
+                    submitted_by=submitted_by,
+                    session_ref=session_ref,
+                    language=proposal_language,
+                    contribution_type="teaching",
+                    status="deferred_definition",
+                    original_text=preserve_original(text),
                 )
+            first_term = deferred_terms_list[0] if deferred_terms_list else ""
+            pet_text = (
+                f"Entendido, gracias. Pero antes de guardar eso necesito saber qué es «{first_term}». ¿Me lo cuentas?"
+                if proposal_language.split("-")[0] == "es"
+                else f"Got it, thanks. But before I save that, I need to know what “{first_term}” is. Will you tell me?"
+            )
+            return TeachResult(
+                TeachOutcome.PENDING_REVIEW,
+                pet_text,
+                proposal_language,
+                reason="undefined_concept",
+                contribution_id=deferred_contribution.id,
+                deferred_terms=tuple(deferred_terms_list),
+                deferred_contribution_id=deferred_contribution.id,
+            )
+        if ambiguous_terms_list:
+            with transaction.atomic():
+                ambiguous_contribution = Contribution.objects.create(
+                    actor_type=actor_type,
+                    submitted_by=submitted_by,
+                    session_ref=session_ref,
+                    language=proposal_language,
+                    contribution_type="teaching",
+                    status="deferred_ambiguous",
+                    original_text=preserve_original(text),
+                )
+            first_term = ambiguous_terms_list[0]
+            labels = [
+                candidate["canonical_key"].replace("_", " ").replace("-", " ")
+                for candidate in ambiguous_candidates_list
+            ]
+            options = " o ".join(labels) if labels else ""
+            pet_text = (
+                f"Antes de guardar eso, ¿a qué te refieres con «{first_term}»? ¿A {options}?"
+                if proposal_language.split("-")[0] == "es"
+                else f"Before I save that, what do you mean by “{first_term}”? The {options}?"
+            )
+            return TeachResult(
+                TeachOutcome.PENDING_REVIEW,
+                pet_text,
+                proposal_language,
+                reason="ambiguous_concept",
+                contribution_id=ambiguous_contribution.id,
+                ambiguous_terms=tuple(ambiguous_terms_list),
+                ambiguous_candidates=tuple(ambiguous_candidates_list),
+                ambiguous_contribution_id=ambiguous_contribution.id,
+            )
+        if ambiguous_indexes:
+            empty_reason = "ambiguous_concept"
+        elif invalid_indexes:
+            empty_reason = "invalid_reference"
+        elif ambiguous_object_indexes:
+            empty_reason = "ambiguous_object_concept"
+        elif cycle_indexes:
+            empty_reason = "taxonomy_cycle"
+        else:
+            empty_reason = "no_persistable_claims"
+        with transaction.atomic():
+            pending_contribution = Contribution.objects.create(
+                actor_type=actor_type,
+                submitted_by=submitted_by,
+                session_ref=session_ref,
+                language=proposal_language,
+                contribution_type="teaching",
+                status="pending_review",
+                original_text=preserve_original(text),
+            )
+        return TeachResult(
+            TeachOutcome.PENDING_REVIEW,
+            _pet_text(TeachOutcome.PENDING_REVIEW, proposal_language),
+            proposal_language,
+            reason=empty_reason,
+            contribution_id=pending_contribution.id,
+        )
+
+    # Bloqueos parciales no cubiertos por una diferida que conserve el texto
+    # completo (refs inválidas, ciclos, ambigüedad sin diferir): se deja una
+    # aportación en revisión staff para no descartar la parte no guardada.
+    partial_review_needed = bool(
+        remaining_claims
+        and blocked_indexes
+        and not deferred_terms_list
+        and not ambiguous_terms_list
+    )
+    fused_claims = remaining_claims
+    active_refs: set[str] = set()
+    for claim_proposal in fused_claims:
+        active_refs.add(claim_proposal.subject_ref or main_ref)
+        if claim_proposal.object_ref is not None:
+            active_refs.add(claim_proposal.object_ref)
+    active_concept_proposals = [item for item in concept_proposals if item.ref in active_refs]
+    deferred_contribution_id = None
+    ambiguous_contribution_id = None
 
     initial_confidence = float(getattr(settings, "TEACH_INITIAL_CONFIDENCE", 0.55))
     outcome = TeachOutcome.ACCEPTED
@@ -884,7 +1212,7 @@ def teach_pet(
 
         concept_entities: dict[str, Concept] = {}
         newly_created_refs: set[str] = set()
-        for item in concept_proposals:
+        for item in active_concept_proposals:
             resolved_concept = resolutions[item.ref]
             if resolved_concept is None:
                 slug = _slug(item.concept) or normalized_term(item.concept)
@@ -1045,11 +1373,20 @@ def teach_pet(
             conflicts = []
             if modality == "asserted":
                 # Solo una creencia propia (no una cita) puede entrar en disputa.
+                # En relaciones multivalor (has_part, can, uses…) objetos
+                # distintos coexisten; solo el mismo objeto con polaridad
+                # opuesta contradice (knowledge_semantics.values_conflict).
                 conflicts = [
                     claim
                     for claim in same_context
                     if claim.modality == "asserted"
-                    and (_object_key(claim) != new_key or claim.polarity != polarity)
+                    and values_conflict(
+                        relation,
+                        existing_object_key=_object_key(claim),
+                        existing_polarity=claim.polarity,
+                        new_object_key=new_key,
+                        new_polarity=polarity,
+                    )
                 ]
             claim_status = "accepted"
             epistemic_status = "told"
@@ -1106,6 +1443,43 @@ def teach_pet(
             contribution.status = "pending_review"
         contribution.save(update_fields=["status"])
 
+        if partial_review_needed:
+            Contribution.objects.create(
+                actor_type=actor_type,
+                submitted_by=submitted_by,
+                session_ref=session_ref,
+                language=proposal_language,
+                contribution_type="teaching",
+                status="pending_review",
+                original_text=preserve_original(text),
+            )
+
+        if deferred_terms_list:
+            # El texto íntegro se conserva una sola vez aquí; al llegar la
+            # definición se reprocesa combinado sin perder la procedencia.
+            deferred_contribution = Contribution.objects.create(
+                actor_type=actor_type,
+                submitted_by=submitted_by,
+                session_ref=session_ref,
+                language=proposal_language,
+                contribution_type="teaching",
+                status="deferred_definition",
+                original_text=preserve_original(text),
+            )
+            deferred_contribution_id = deferred_contribution.id
+
+        if ambiguous_terms_list:
+            ambiguous_contribution = Contribution.objects.create(
+                actor_type=actor_type,
+                submitted_by=submitted_by,
+                session_ref=session_ref,
+                language=proposal_language,
+                contribution_type="teaching",
+                status="deferred_ambiguous",
+                original_text=preserve_original(text),
+            )
+            ambiguous_contribution_id = ambiguous_contribution.id
+
         for item in concept_proposals:
             if item.ref in newly_created_refs and item.ref in accepted_subject_refs:
                 concept = concept_entities[item.ref]
@@ -1119,13 +1493,17 @@ def teach_pet(
                 MemoryConcept.objects.create(memory=memory, concept=concept)
 
         main_item = concept_proposals[0]
-        main_concept = concept_entities[main_ref]
+        # En una partición el concepto principal puede estar diferido: no
+        # se crea su entidad y el término visible sale del resto.
+        main_concept = concept_entities.get(main_ref)
+        first_entity = next(iter(concept_entities.values()), None)
         source_term = (
             main_item.aliases.get(proposal_language)
             or next(iter(main_item.aliases.values()), None)
             or proposal.aliases.get(proposal_language)
             or next(iter(proposal.aliases.values()), None)
-            or main_concept.canonical_key
+            or (main_concept.canonical_key if main_concept is not None else None)
+            or (first_entity.canonical_key if first_entity is not None else main_item.concept)
         )
         concept_term = preserve_original(source_term)
 
@@ -1134,14 +1512,39 @@ def teach_pet(
         if outcome is TeachOutcome.ACCEPTED
         else None
     )
+    pet_text = accepted_text or _pet_text(outcome, proposal_language, concept_term)
+    deferral_sentence = ""
+    if deferred_terms_list:
+        # No se añade al texto aquí: la conversación solo la muestra si la
+        # pregunta de definición quedó registrada como pendiente.
+        first_deferred = deferred_terms_list[0]
+        if proposal_language.split("-")[0] == "es":
+            deferral_sentence = (
+                f"Pero antes de guardar el resto necesito saber qué es «{first_deferred}»."
+            )
+        else:
+            deferral_sentence = (
+                f"But before I save the rest, I need to know what “{first_deferred}” is."
+            )
     result = TeachResult(
         outcome=outcome,
-        pet_text=accepted_text or _pet_text(outcome, proposal_language, concept_term),
+        pet_text=pet_text,
         language=proposal_language,
         concept_term=concept_term,
         learned_from_language=proposal_language,
+        reason=(
+            "partial_undefined_concept"
+            if deferred_terms_list
+            else ("partial_ambiguous_concept" if ambiguous_terms_list else None)
+        ),
         contribution_id=contribution.id,
         concept_ids=tuple(dict.fromkeys(c.id for c in concept_entities.values())),
+        deferred_terms=tuple(deferred_terms_list),
+        deferred_contribution_id=deferred_contribution_id,
+        deferral_sentence=deferral_sentence,
+        ambiguous_terms=tuple(ambiguous_terms_list),
+        ambiguous_candidates=tuple(ambiguous_candidates_list),
+        ambiguous_contribution_id=ambiguous_contribution_id,
     )
 
     # Personalidad: solo tras persistir, con tope diario ya aplicado por el

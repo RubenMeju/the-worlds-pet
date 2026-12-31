@@ -607,6 +607,8 @@ class _HTTPConfig:
     api_key: str = field(repr=False)
     base_url: str = ""
     timeout_ms: int = 30_000
+    # Timeout solo para extract_knowledge; 0 = usar timeout_ms.
+    extraction_timeout_ms: int = 0
     extraction_model: str = ""
     conversation_model: str = ""
     max_output_tokens: int = 0
@@ -672,7 +674,10 @@ class _HTTPChatProvider:
         if self.config.session_id:
             headers["x-opencode-session"] = self.config.session_id
         transport = self.config.transport or _urllib_transport
-        timeout_s = max(self.config.timeout_ms, 1) / 1000
+        effective_timeout_ms = self.config.timeout_ms
+        if operation == "extract_knowledge" and self.config.extraction_timeout_ms > 0:
+            effective_timeout_ms = self.config.extraction_timeout_ms
+        timeout_s = max(effective_timeout_ms, 1) / 1000
         try:
             status, payload = transport("POST", url, headers, body, timeout_s)
         except TimeoutError as exc:
@@ -846,7 +851,7 @@ class _HTTPChatProvider:
             "Extract ONLY explicitly supported facts — never invent information, assumptions or relations — "
             "splitting independent facts into atomic claims. "
             "A single message can mention several subjects, facts and contrasts (for example "
-            "\"birds fly with wings, planes fly with engines\"): extract EVERY explicit fact as its own "
+            '"birds fly with wings, planes fly with engines"): extract EVERY explicit fact as its own '
             "claim for EVERY subject, preserving parts, tools and negations. Never drop secondary clauses, "
             "contrasts or negated facts, and never merge different subjects into one claim. "
             "A message may mention several subjects/concepts; put ALL of them in concepts and link "
@@ -863,8 +868,28 @@ class _HTTPChatProvider:
             "classes/plural groups. "
             "Use qualifiers for explicit context/frame (e.g. activity, instrument, location) and "
             "polarity=deny for explicitly negated statements. "
+            "For fly/volar abilities ('X can fly', 'X vuela', 'X puede volar', 'X is a flying toy "
+            "that rises in the air' / 'un juguete volador que se eleva'), emit can -> the fly action "
+            "concept (reuse the provided fly/volar candidate when present); do NOT invent separate "
+            "flying/rise/elevate concepts for that same action. Wings/engines/strings/wind used to "
+            'fly are extra uses claims with qualifiers {"activity": "fly"}. '
+            "When a teaching contrasts HOW subjects move/work ('con motor' / 'pedaleando' / "
+            "'con alas'), extract for EACH subject an instrument claim uses -> instrument concept "
+            '(engine/wing/pedal) with qualifiers {"activity": "move"} (or "fly" when flying), '
+            "in addition to its can claim; an explicit negated instrument ('no tiene motor') is a "
+            "has_part claim with polarity deny instead. "
+            "Conjugated verb forms ('pedaleamos', 'vuela', 'pedaleando') are aliases of the "
+            "infinitive action concept, never separate subject concepts: the subject is the entity "
+            "performing the action unless the action itself is the subject, in which case use the "
+            "infinitive concept (e.g. pedalear). "
+            "A canonical_key identifies a SENSE, not a word: never reuse the same canonical_key "
+            "for different senses of a homonym ('cometa' -> kite for the toy and comet for the "
+            "celestial body; 'bank' -> bank_financial and bank_river; a park bench is bench). "
+            "When provided candidates share an alias term because they are different senses, set "
+            "candidate_id only when the sentence context clearly matches that sense; otherwise "
+            "propose a new sense-qualified canonical_key. "
             "For each claim set modality: asserted (the person states it as fact), reported "
-            "(they cite someone else: \"they told me…\"), hypothetical (if/when/imaginary) or "
+            '(they cite someone else: "they told me…"), hypothetical (if/when/imaginary) or '
             "question (it is asked, not asserted). Set quantifier: universal (all/always), "
             "typical (generic plural or usually), existential (some), instance (this concrete "
             "case) or unknown. Never turn reported/hypothetical/question content into asserted. "
@@ -1028,9 +1053,7 @@ class _HTTPChatProvider:
         claims_text = "\n".join(lines)
         private_text = "\n".join(f"- {fact}" for fact in input.memory_context.private_facts)
         recent_text = "\n".join(f"- {turn}" for turn in input.memory_context.recent_context)
-        unanswered_text = "\n".join(
-            f"- {part}" for part in input.memory_context.unanswered_parts
-        )
+        unanswered_text = "\n".join(f"- {part}" for part in input.memory_context.unanswered_parts)
         system = (
             f"{instructions} Reply with ONLY a JSON object: "
             '{"text": str, "used_claim_refs": ["c1", ...]}. '
@@ -1162,6 +1185,7 @@ class OpenCodeGoConfig:
     api_key: str = field(repr=False)
     base_url: str = "https://opencode.ai/inference/go/openai/v1"
     timeout_ms: int = 30_000
+    extraction_timeout_ms: int = 0
     extraction_model: str = ""
     conversation_model: str = ""
     max_output_tokens: int = 0
@@ -1189,6 +1213,7 @@ class OpenCodeGoProvider(_HTTPChatProvider):
                 api_key=config.api_key,
                 base_url=config.base_url,
                 timeout_ms=config.timeout_ms,
+                extraction_timeout_ms=config.extraction_timeout_ms,
                 extraction_model=config.extraction_model,
                 conversation_model=config.conversation_model,
                 max_output_tokens=config.max_output_tokens,
@@ -1204,6 +1229,7 @@ class OpenAICompatibleConfig:
     api_key: str = field(repr=False)
     base_url: str = "https://api.openai.com/v1"
     timeout_ms: int = 30_000
+    extraction_timeout_ms: int = 0
     extraction_model: str = ""
     conversation_model: str = ""
     max_output_tokens: int = 0
@@ -1227,6 +1253,7 @@ class OpenAICompatibleProvider(_HTTPChatProvider):
                 api_key=config.api_key,
                 base_url=config.base_url,
                 timeout_ms=config.timeout_ms,
+                extraction_timeout_ms=config.extraction_timeout_ms,
                 extraction_model=config.extraction_model,
                 conversation_model=config.conversation_model,
                 max_output_tokens=config.max_output_tokens,
@@ -1252,6 +1279,7 @@ def create_ai_provider() -> AIProvider:
                     "https://opencode.ai/inference/go/openai/v1",
                 ),
                 timeout_ms=int(getattr(settings, "AI_TIMEOUT_MS", 30_000)),
+                extraction_timeout_ms=int(getattr(settings, "AI_EXTRACTION_TIMEOUT_MS", 60_000)),
                 extraction_model=getattr(settings, "OPENCODE_MODEL_EXTRACTION", ""),
                 conversation_model=getattr(settings, "OPENCODE_MODEL_CONVERSATION", ""),
                 max_output_tokens=int(getattr(settings, "AI_MAX_OUTPUT_TOKENS", 0)),
@@ -1265,6 +1293,7 @@ def create_ai_provider() -> AIProvider:
                 api_key=getattr(settings, "AI_API_KEY", ""),
                 base_url=getattr(settings, "AI_BASE_URL", "https://api.openai.com/v1"),
                 timeout_ms=int(getattr(settings, "AI_TIMEOUT_MS", 30_000)),
+                extraction_timeout_ms=int(getattr(settings, "AI_EXTRACTION_TIMEOUT_MS", 60_000)),
                 extraction_model=getattr(settings, "AI_MODEL_EXTRACTION", ""),
                 conversation_model=getattr(settings, "AI_MODEL_CONVERSATION", ""),
                 max_output_tokens=int(getattr(settings, "AI_MAX_OUTPUT_TOKENS", 0)),

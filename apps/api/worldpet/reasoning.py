@@ -18,6 +18,7 @@ from uuid import UUID
 
 from .epistemic import INFERENCE_MAX_DEPTH, Quantifier
 from .knowledge_semantics import (
+    FUNCTIONAL_RELATIONS,
     INHERITABLE_RELATIONS,
     InferenceRuleId,
 )
@@ -104,14 +105,8 @@ def _min_confidence(claims: list[KnowledgeClaim] | tuple[KnowledgeClaim, ...]) -
 
 def _weaker_quantifier(first: str, second: str) -> str:
     first_q = Quantifier(first) if first in Quantifier._value2member_map_ else Quantifier.UNKNOWN
-    second_q = (
-        Quantifier(second) if second in Quantifier._value2member_map_ else Quantifier.UNKNOWN
-    )
-    return (
-        first
-        if _QUANTIFIER_RANK[first_q] <= _QUANTIFIER_RANK[second_q]
-        else second
-    )
+    second_q = Quantifier(second) if second in Quantifier._value2member_map_ else Quantifier.UNKNOWN
+    return first if _QUANTIFIER_RANK[first_q] <= _QUANTIFIER_RANK[second_q] else second
 
 
 def _same_object(claim_or_relation: tuple[str, UUID | None, object], claim: KnowledgeClaim) -> bool:
@@ -236,16 +231,9 @@ def _inherit_for_target(
     for concept_id in [target_id, *depth_by_concept]:
         for claim in property_by_subject.get(concept_id, ()):
             key = (claim.relation, qualifiers_semantic_key(claim.qualifiers))
-            explicit_by_key.setdefault(key, []).append(
-                (depth_by_concept.get(concept_id, 0), claim)
-            )
+            explicit_by_key.setdefault(key, []).append((depth_by_concept.get(concept_id, 0), claim))
 
-    functional_relations = {
-        "has_property",
-        "lives_in",
-        "located_in",
-        "made_of",
-    }
+    functional_relations = FUNCTIONAL_RELATIONS
     normalized: list[DerivedFact] = list(derived)
 
     for (relation, _qkey), candidates in raw_candidates.items():
@@ -283,7 +271,9 @@ def _inherit_for_target(
             continue
 
         # Misma propiedad con polaridad opuesta: gana la más específica; empate = conflicto.
-        by_object: dict[tuple, list[tuple[int, str, KnowledgeClaim, tuple[KnowledgeClaim, ...]]]] = {}
+        by_object: dict[
+            tuple, list[tuple[int, str, KnowledgeClaim, tuple[KnowledgeClaim, ...]]]
+        ] = {}
         for (polarity, obj_key), (depth, claim, path) in grouped.items():
             by_object.setdefault(obj_key, []).append((depth, polarity, claim, path))
         winners: list[tuple[int, KnowledgeClaim, tuple[KnowledgeClaim, ...]]] = []
@@ -308,7 +298,9 @@ def _inherit_for_target(
             min_depth = min(entry[0] for entry in winners)
             closest = [entry for entry in winners if entry[0] == min_depth]
             distinct_objects = {
-                object_semantic_key(entry[1].relation, entry[1].object_concept_id, entry[1].object_value)
+                object_semantic_key(
+                    entry[1].relation, entry[1].object_concept_id, entry[1].object_value
+                )
                 for entry in closest
             }
             if len(distinct_objects) > 1:

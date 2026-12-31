@@ -8,8 +8,8 @@ from django.core.cache import cache
 from django.test import override_settings
 from django.utils import timezone
 
-from worldpet import curiosity, services
-from worldpet.ai import MockAIProvider
+from worldpet import curiosity, learning, services
+from worldpet.ai import MockAIProvider, ProviderTimeoutError
 from worldpet.evaluation.runner import canned_provider
 from worldpet.models import (
     AiInvocation,
@@ -327,6 +327,601 @@ def test_unknown_term_question_creates_pending_and_teaching_answers_it(pet, monk
     assert answer.json()["intent"] == "teach"
     pending.refresh_from_db()
     assert pending.status == "answered"
+
+
+def _multi_payload(concepts, claims):
+    return {
+        "scope": "global",
+        "language": "es",
+        "concepts": concepts,
+        "claims": claims,
+        "confidence_hint": 0.9,
+    }
+
+
+def test_undefined_subject_defers_claims_and_asks_definition_first(pet, monkeypatch):
+    """Multi-concepto: se guarda lo definido y se difiere lo indefinido.
+
+    «La cometa puede volar y el pájaro puede volar» con el pájaro ya
+    definido: entra el claim del pájaro, el de la cometa espera a su
+    definición y no se crea el concepto cometa huérfano.
+    """
+    api = client()
+    conv_id = create_conversation(api)
+
+    bird_definition = _multi_payload(
+        [
+            {"ref": "bird", "concept": "bird", "category": "animal", "aliases": {"es": "pájaro"}},
+            {"ref": "animal", "concept": "animal", "aliases": {"es": "animal"}},
+        ],
+        [
+            {
+                "subject_ref": "bird",
+                "relation": "subclass_of",
+                "object_ref": "animal",
+                "claim_type": "fact",
+            }
+        ],
+    )
+    learning.teach_pet(
+        "Los pájaros son animales",
+        language="es",
+        provider=canned_provider([bird_definition]),
+    )
+
+    mixed = _multi_payload(
+        [
+            {"ref": "kite", "concept": "kite", "aliases": {"es": "cometa"}},
+            {"ref": "bird", "concept": "bird", "aliases": {"es": "pájaro"}},
+            {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
+        ],
+        [
+            {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+            {"subject_ref": "bird", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+        ],
+    )
+    combined = _multi_payload(
+        [
+            {"ref": "kite", "concept": "kite", "aliases": {"es": "cometa"}},
+            {"ref": "toy", "concept": "toy", "aliases": {"es": "juguete"}},
+            {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
+        ],
+        [
+            {
+                "subject_ref": "kite",
+                "relation": "instance_of",
+                "object_ref": "toy",
+                "claim_type": "fact",
+            },
+            {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+        ],
+    )
+    provider = canned_provider([mixed, combined])
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: provider)
+
+    first = send(api, conv_id, "La cometa puede volar y el pájaro puede volar", key="d1")
+    assert first.status_code == 200, first.content
+    body = first.json()
+    assert body["assistant_message"]["outcome"] == "accepted"
+    assert "qué es «cometa»" in body["assistant_message"]["content"]
+    # El pájaro (definido) sí se guardó; la cometa, todavía no.
+    assert KnowledgeClaim.objects.filter(
+        subject_concept__canonical_key="bird",
+        relation="can",
+        object_concept__canonical_key="fly",
+        status="accepted",
+    ).exists()
+    assert not Concept.objects.filter(canonical_key="kite").exists()
+    deferred = Contribution.objects.get(status="deferred_definition")
+    assert "cometa puede volar" in deferred.original_text
+
+    pending = PendingQuestion.objects.get(conversation_id=conv_id)
+    assert pending.gap_type == curiosity.GAP_UNKNOWN_TERM
+    assert pending.context["deferred_contribution_id"] == str(deferred.id)
+
+    second = send(api, conv_id, "Una cometa es un juguete", key="d2")
+    assert second.status_code == 200, second.content
+    pending.refresh_from_db()
+    assert pending.status == "answered"
+    deferred.refresh_from_db()
+    assert deferred.status == "resolved_definition"
+    assert KnowledgeClaim.objects.filter(
+        subject_concept__canonical_key="kite",
+        relation="instance_of",
+        object_concept__canonical_key="toy",
+        status="accepted",
+    ).exists()
+    assert KnowledgeClaim.objects.filter(
+        subject_concept__canonical_key="kite",
+        relation="can",
+        object_concept__canonical_key="fly",
+        status="accepted",
+    ).exists()
+
+
+def test_deferred_definition_dismissal_stores_nothing(pet, monkeypatch):
+    api = client()
+    conv_id = create_conversation(api)
+    payload = _multi_payload(
+        [
+            {"ref": "greyhound", "concept": "greyhound", "aliases": {"es": "galgo"}},
+            {"ref": "run", "concept": "run", "aliases": {"es": "correr"}},
+        ],
+        [
+            {
+                "subject_ref": "greyhound",
+                "relation": "can",
+                "object_ref": "run",
+                "claim_type": "fact",
+            }
+        ],
+    )
+    provider = canned_provider([payload])
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: provider)
+
+    first = send(api, conv_id, "El galgo puede correr", key="g1")
+    assert first.status_code == 200, first.content
+    body = first.json()
+    assert body["assistant_message"]["outcome"] == "pending_review"
+    assert "qué es «galgo»" in body["assistant_message"]["content"]
+    assert not Concept.objects.filter(canonical_key="greyhound").exists()
+    assert Contribution.objects.filter(status="deferred_definition").exists()
+
+    deferred = Contribution.objects.get(status="deferred_definition")
+    dismissed = send(api, conv_id, "No sé", key="g2")
+    assert dismissed.status_code == 200, dismissed.content
+    pending = PendingQuestion.objects.get(conversation_id=conv_id)
+    assert pending.status == "dismissed"
+    deferred.refresh_from_db()
+    assert deferred.status == "expired"
+    assert not Concept.objects.filter(canonical_key="greyhound").exists()
+
+
+def test_unavailable_preserves_pending_and_retry_answers_it(pet, monkeypatch):
+    """Un timeout del proveedor no caduca la pendiente: se puede reintentar."""
+    api = client()
+    conv_id = create_conversation(api)
+    delegate = canned_provider(
+        [
+            {
+                "concept": "greyhound",
+                "category": "animal",
+                "aliases": {"es": "galgo", "en": "greyhound"},
+                "language": "es",
+                "confidence_hint": 0.9,
+                "claims": [
+                    {
+                        "relation": "is_a",
+                        "object_concept": "dog",
+                        "claim_type": "fact",
+                    }
+                ],
+            }
+        ]
+    )
+
+    class FlakyProvider(MockAIProvider):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        def extract_knowledge(self, *, text, language=None, candidates=None):
+            self.calls += 1
+            if self.calls == 1:
+                raise ProviderTimeoutError("timeout simulado")
+            return delegate.extract_knowledge(text=text, language=language, candidates=candidates)
+
+    flaky = FlakyProvider()
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: flaky)
+
+    asked = send(api, conv_id, "¿Qué es un galgo?", key="u1")
+    assert asked.status_code == 200, asked.content
+    pending = PendingQuestion.objects.get(conversation_id=conv_id)
+    assert pending.gap_type == curiosity.GAP_UNKNOWN_TERM
+
+    failed = send(api, conv_id, "Un galgo es un perro", key="u2")
+    assert failed.status_code == 200, failed.content
+    assert failed.json()["assistant_message"]["outcome"] == "unavailable"
+    pending.refresh_from_db()
+    assert pending.status == "pending"
+    assert pending.attempts >= 2
+
+    retry = send(api, conv_id, "Un galgo es un perro", key="u3")
+    assert retry.status_code == 200, retry.content
+    assert retry.json()["assistant_message"]["outcome"] == "accepted"
+    pending.refresh_from_db()
+    assert pending.status == "answered"
+    assert KnowledgeClaim.objects.filter(
+        subject_concept__canonical_key="greyhound", relation="is_a"
+    ).exists()
+
+
+@override_settings(CURIOSITY_DAILY_LIMIT=1, CURIOSITY_COOLDOWN_EXCHANGES=0)
+def test_definition_question_bypasses_daily_curiosity_limit(pet, monkeypatch):
+    """El tope diario limita la iniciativa, no las definiciones necesarias."""
+    api = client()
+    conv_a = create_conversation(api)
+    conv_b = create_conversation(api)
+    kite_payload = {
+        "scope": "global",
+        "language": "es",
+        "concepts": [
+            {"ref": "kite", "concept": "kite", "aliases": {"es": "cometa"}},
+            {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
+        ],
+        "claims": [
+            {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"}
+        ],
+        "confidence_hint": 0.9,
+    }
+    provider = canned_provider([kite_payload])
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: provider)
+
+    send(api, conv_a, "¿Qué es un galgo?", key="a1")
+    assert PendingQuestion.objects.filter(conversation_id=conv_a).exists()
+
+    taught = send(api, conv_b, "La cometa puede volar", key="b1")
+    assert taught.status_code == 200, taught.content
+    assert taught.json()["assistant_message"]["outcome"] == "pending_review"
+    pending = PendingQuestion.objects.get(conversation_id=conv_b)
+    assert pending.gap_type == curiosity.GAP_UNKNOWN_TERM
+    assert pending.context["term"] == "cometa"
+
+
+def test_teaching_homonym_asks_which_sense_before_storing(pet, monkeypatch):
+    """Al enseñar «banco» sin contexto: aclara el sentido, no adivina."""
+    api = client()
+    conv_id = create_conversation(api)
+
+    def sense_payload(concept, other_ref, other_concept, other_alias):
+        return _multi_payload(
+            [
+                {
+                    "ref": "main",
+                    "concept": concept,
+                    "aliases": {"es": "banco", "en": concept.split("_")[0]},
+                },
+                {"ref": "other", "concept": other_concept, "aliases": {"es": other_alias}},
+            ],
+            [
+                {
+                    "subject_ref": "main",
+                    "relation": "instance_of",
+                    "object_ref": "other",
+                    "claim_type": "fact",
+                }
+            ],
+        )
+
+    learning.teach_pet(
+        "Un banco es una institución",
+        language="es",
+        provider=canned_provider(
+            [sense_payload("bank_financial", "other", "institution", "institución")]
+        ),
+    )
+    learning.teach_pet(
+        "Un banco es un asiento",
+        language="es",
+        provider=canned_provider([sense_payload("bench", "other", "seat", "asiento")]),
+    )
+
+    ambiguous_payload = _multi_payload(
+        [{"ref": "bank", "concept": "bank", "aliases": {"es": "banco"}}],
+        [
+            {
+                "subject_ref": "bank",
+                "relation": "has_property",
+                "object_value": "útil",
+                "value_language": "es",
+                "claim_type": "fact",
+            }
+        ],
+    )
+    bench_payload = _multi_payload(
+        [
+            {"ref": "bench", "concept": "bench", "aliases": {"es": "banco", "en": "bench"}},
+            {"ref": "seat", "concept": "seat", "aliases": {"es": "asiento"}},
+        ],
+        [
+            {
+                "subject_ref": "bench",
+                "relation": "instance_of",
+                "object_ref": "seat",
+                "claim_type": "fact",
+            },
+            {
+                "subject_ref": "bench",
+                "relation": "has_property",
+                "object_value": "útil",
+                "value_language": "es",
+                "claim_type": "fact",
+            },
+        ],
+    )
+    provider = canned_provider([ambiguous_payload, bench_payload])
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: provider)
+
+    first = send(api, conv_id, "El banco es útil", key="h1")
+    assert first.status_code == 200, first.content
+    body = first.json()
+    assert body["assistant_message"]["outcome"] == "pending_review"
+    assert "a qué te refieres con «banco»" in body["assistant_message"]["content"]
+    pending = PendingQuestion.objects.get(conversation_id=conv_id)
+    assert pending.gap_type == curiosity.GAP_AMBIGUOUS
+    assert len(pending.context["candidates"]) == 2
+    deferred = Contribution.objects.get(status="deferred_ambiguous")
+    assert not KnowledgeClaim.objects.filter(object_value="útil").exists()
+
+    second = send(api, conv_id, "Me refiero al banco del parque, donde me siento", key="h2")
+    assert second.status_code == 200, second.content
+    pending.refresh_from_db()
+    assert pending.status == "answered"
+    deferred.refresh_from_db()
+    assert deferred.status == "resolved_ambiguous"
+    assert KnowledgeClaim.objects.filter(
+        subject_concept__canonical_key="bench",
+        relation="has_property",
+        object_value="útil",
+    ).exists()
+    assert not KnowledgeClaim.objects.filter(
+        subject_concept__canonical_key="bank_financial", object_value="útil"
+    ).exists()
+
+
+def _kite_can_fly_payload():
+    return _multi_payload(
+        [
+            {"ref": "kite", "concept": "kite", "aliases": {"es": "cometa"}},
+            {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
+        ],
+        [
+            {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+        ],
+    )
+
+
+def test_defer_gate_false_persists_claims_without_orphan(pet):
+    result = learning.teach_pet(
+        "La cometa puede volar",
+        language="es",
+        provider=canned_provider([_kite_can_fly_payload()]),
+        defer_undefined=True,
+        defer_gate=lambda kind, terms: False,
+    )
+    assert result.outcome is learning.TeachOutcome.ACCEPTED
+    assert not result.deferred_terms
+    assert KnowledgeClaim.objects.filter(
+        subject_concept__canonical_key="kite",
+        relation="can",
+        object_concept__canonical_key="fly",
+    ).exists()
+    assert not Contribution.objects.filter(
+        status__in=["deferred_definition", "deferred_ambiguous"]
+    ).exists()
+
+
+def test_deferred_definition_expires_when_pending_becomes_stale(pet, monkeypatch):
+    api = client()
+    conv_id = create_conversation(api)
+    provider = canned_provider([_kite_can_fly_payload()])
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: provider)
+    first = send(api, conv_id, "La cometa puede volar", key="st1")
+    assert first.status_code == 200, first.content
+    deferred = Contribution.objects.get(status="deferred_definition")
+    pending = PendingQuestion.objects.get(conversation_id=conv_id)
+    now = timezone.now()
+    PendingQuestion.objects.filter(pk=pending.pk).update(
+        asked_at=now - timedelta(minutes=10),
+        expires_at=now - timedelta(minutes=5),
+    )
+    curiosity.expire_stale(pending.conversation, now)
+    deferred.refresh_from_db()
+    pending.refresh_from_db()
+    assert pending.status == "expired"
+    assert deferred.status == "expired"
+
+
+def test_redeferral_supersedes_previous_and_chain_resolves(pet, monkeypatch):
+    api = client()
+    conv_id = create_conversation(api)
+    first_payload = _multi_payload(
+        [
+            {"ref": "kite", "concept": "kite", "aliases": {"es": "cometa"}},
+            {"ref": "drone", "concept": "drone", "aliases": {"es": "dron"}},
+            {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
+        ],
+        [
+            {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+            {"subject_ref": "drone", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+        ],
+    )
+    second_payload = _multi_payload(
+        [
+            {"ref": "kite", "concept": "kite", "aliases": {"es": "cometa"}},
+            {"ref": "toy", "concept": "toy", "aliases": {"es": "juguete"}},
+            {"ref": "drone", "concept": "drone", "aliases": {"es": "dron"}},
+            {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
+        ],
+        [
+            {"subject_ref": "kite", "relation": "instance_of", "object_ref": "toy", "claim_type": "fact"},
+            {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+            {"subject_ref": "drone", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+        ],
+    )
+    third_payload = _multi_payload(
+        [
+            {"ref": "kite", "concept": "kite", "aliases": {"es": "cometa"}},
+            {"ref": "toy", "concept": "toy", "aliases": {"es": "juguete"}},
+            {"ref": "drone", "concept": "drone", "aliases": {"es": "dron"}},
+            {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
+        ],
+        [
+            {"subject_ref": "kite", "relation": "instance_of", "object_ref": "toy", "claim_type": "fact"},
+            {"subject_ref": "drone", "relation": "instance_of", "object_ref": "toy", "claim_type": "fact"},
+            {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+            {"subject_ref": "drone", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+        ],
+    )
+    provider = canned_provider([first_payload, second_payload, third_payload])
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: provider)
+
+    first = send(api, conv_id, "La cometa puede volar y el dron puede volar", key="r1")
+    assert first.status_code == 200, first.content
+    assert "qué es «cometa»" in first.json()["assistant_message"]["content"]
+    old_deferred = Contribution.objects.get(status="deferred_definition")
+
+    second = send(api, conv_id, "Una cometa es un juguete", key="r2")
+    assert second.status_code == 200, second.content
+    old_deferred.refresh_from_db()
+    assert old_deferred.status == "superseded"
+    second_content = second.json()["assistant_message"]["content"]
+    assert "qué es «dron»" in second_content
+    new_deferred = Contribution.objects.get(status="deferred_definition")
+    pending = PendingQuestion.objects.get(conversation_id=conv_id, status="pending")
+    assert pending.context["term"] == "dron"
+    assert pending.context["deferred_contribution_id"] == str(new_deferred.id)
+
+    third = send(api, conv_id, "Un dron es un juguete", key="r3")
+    assert third.status_code == 200, third.content
+    new_deferred.refresh_from_db()
+    assert new_deferred.status == "resolved_definition"
+    assert not Contribution.objects.filter(
+        status__in=["deferred_definition", "deferred_ambiguous"]
+    ).exists()
+    assert KnowledgeClaim.objects.filter(
+        subject_concept__canonical_key="drone",
+        relation="can",
+        object_concept__canonical_key="fly",
+        status="accepted",
+    ).exists()
+
+
+def test_deferred_definition_can_lead_to_ambiguous_question(pet, monkeypatch):
+    bank = Concept.objects.create(
+        canonical_key="bank_financial", category="thing", validation_status="accepted"
+    )
+    bench = Concept.objects.create(
+        canonical_key="bench", category="thing", validation_status="accepted"
+    )
+    ConceptAlias.objects.create(
+        concept=bank, language="es", term="banco", normalized_term="banco"
+    )
+    ConceptAlias.objects.create(
+        concept=bench, language="es", term="banco", normalized_term="banco"
+    )
+    api = client()
+    conv_id = create_conversation(api)
+    first_payload = _multi_payload(
+        [
+            {"ref": "kite", "concept": "kite", "aliases": {"es": "cometa"}},
+            {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
+            {"ref": "bank", "concept": "bank", "aliases": {"es": "banco"}},
+        ],
+        [
+            {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+            {
+                "subject_ref": "bank",
+                "relation": "has_property",
+                "object_value": "útil",
+                "value_language": "es",
+                "claim_type": "fact",
+            },
+        ],
+    )
+    second_payload = _multi_payload(
+        [
+            {"ref": "kite", "concept": "kite", "aliases": {"es": "cometa"}},
+            {"ref": "toy", "concept": "toy", "aliases": {"es": "juguete"}},
+            {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
+            {"ref": "bank", "concept": "bank", "aliases": {"es": "banco"}},
+        ],
+        [
+            {"subject_ref": "kite", "relation": "instance_of", "object_ref": "toy", "claim_type": "fact"},
+            {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+            {
+                "subject_ref": "bank",
+                "relation": "has_property",
+                "object_value": "útil",
+                "value_language": "es",
+                "claim_type": "fact",
+            },
+        ],
+    )
+    provider = canned_provider([first_payload, second_payload])
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: provider)
+
+    first = send(api, conv_id, "La cometa puede volar y el banco es útil", key="a1")
+    assert first.status_code == 200, first.content
+    old_deferred = Contribution.objects.get(status="deferred_definition")
+
+    second = send(api, conv_id, "Una cometa es un juguete", key="a2")
+    assert second.status_code == 200, second.content
+    body = second.json()
+    assert "A qué te refieres con «banco»" in body["assistant_message"]["content"]
+    old_deferred.refresh_from_db()
+    assert old_deferred.status == "superseded"
+    pending = PendingQuestion.objects.get(conversation_id=conv_id, status="pending")
+    assert pending.gap_type == curiosity.GAP_AMBIGUOUS
+    ambiguous = Contribution.objects.get(status="deferred_ambiguous")
+    assert pending.context["deferred_contribution_id"] == str(ambiguous.id)
+    assert KnowledgeClaim.objects.filter(
+        subject_concept__canonical_key="kite",
+        relation="can",
+        object_concept__canonical_key="fly",
+        status="accepted",
+    ).exists()
+
+
+@override_settings(CURIOSITY_DAILY_LIMIT=1, CURIOSITY_COOLDOWN_EXCHANGES=0)
+def test_proactive_unknown_term_still_respects_daily_limit(pet, monkeypatch):
+    api = client("limit@example.com")
+    conv_a = create_conversation(api)
+    conv_b = create_conversation(api)
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: MockAIProvider())
+    first = send(api, conv_a, "¿Qué es un galgo?", key="l1")
+    assert first.status_code == 200, first.content
+    assert PendingQuestion.objects.filter(conversation_id=conv_a).count() == 1
+    second = send(api, conv_b, "¿Qué es un hurón?", key="l2")
+    assert second.status_code == 200, second.content
+    assert not PendingQuestion.objects.filter(conversation_id=conv_b).exists()
+
+
+def test_partial_blocked_claims_leave_pending_review_record(pet):
+    for key in ("bank_financial", "bench"):
+        concept = Concept.objects.create(
+            canonical_key=key, category="thing", validation_status="accepted"
+        )
+        ConceptAlias.objects.create(
+            concept=concept, language="es", term="banco", normalized_term="banco"
+        )
+    payload = _multi_payload(
+        [
+            {"ref": "kite", "concept": "kite", "aliases": {"es": "cometa"}},
+            {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
+        ],
+        [
+            {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
+            {
+                "subject_ref": "kite",
+                "relation": "has_property",
+                "object_concept": "banco",
+                "claim_type": "fact",
+            },
+        ],
+    )
+    result = learning.teach_pet(
+        "La cometa puede volar y el banco es útil",
+        language="es",
+        provider=canned_provider([payload]),
+    )
+    assert result.outcome is learning.TeachOutcome.ACCEPTED
+    assert KnowledgeClaim.objects.filter(
+        subject_concept__canonical_key="kite", relation="can"
+    ).exists()
+    assert Contribution.objects.filter(
+        status="pending_review", original_text__contains="banco"
+    ).exists()
 
 
 def test_ambiguous_question_pending_and_answer_clarifies(pet, monkeypatch):

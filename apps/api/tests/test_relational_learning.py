@@ -10,7 +10,7 @@ from worldpet.ai import (
     PetResponse,
 )
 from worldpet.evaluation.runner import canned_provider
-from worldpet.models import Concept, KnowledgeClaim
+from worldpet.models import Concept, ConceptAlias, KnowledgeClaim
 from worldpet.relations import canonicalize_relation, qualifiers_semantic_key
 
 pytestmark = pytest.mark.django_db
@@ -115,6 +115,8 @@ def test_relation_predicates_and_qualifiers_are_canonical():
     assert canonicalize_relation("subclass_of", language="es") == "subclass_of"
     assert canonicalize_relation("is_a", language="es") == "is_a"
     assert canonicalize_relation("vuela con", object_concept="motor", language="es") == "uses"
+    assert canonicalize_relation("se mueve con", object_concept="motor", language="es") == "uses"
+    assert canonicalize_relation("funciona con", object_concept="motor", language="es") == "uses"
     assert canonicalize_relation("está en", object_concept="espana", language="es") == "located_in"
     assert qualifiers_semantic_key({"activity": "Volar"}) == qualifiers_semantic_key(
         {"activity": "volar"}
@@ -176,6 +178,206 @@ def test_two_users_teach_airplane_and_bird_and_share_fly_action(pet):
     reverse_answer = retrieval.answer_question("¿Qué puede volar?", language="es", provider=None)
     assert "avión" in reverse_answer.pet_text
     assert "pájaro" in reverse_answer.pet_text
+
+
+def test_reverse_query_conversational_forms_and_category_filter(pet):
+    """Formas reales de chat («entonces…q pueda…», «qué animales…») invierten.
+
+    Regresión de la conversación 2026-12-31: la inversa solo funcionaba
+    con «¿Qué puede volar?» literal al inicio y con un único concepto.
+    """
+    learning.teach_pet(
+        "El avión vuela con motores",
+        language="es",
+        provider=canned_provider([AIRPLANE_PAYLOAD]),
+    )
+    learning.teach_pet(
+        "El pájaro vuela con alas",
+        language="es",
+        provider=canned_provider([BIRD_PAYLOAD]),
+    )
+    bird_animal = _payload(
+        [
+            {"ref": "bird", "concept": "bird", "aliases": {"es": "pájaro"}},
+            {"ref": "animal", "concept": "animal", "aliases": {"es": "animal"}},
+        ],
+        [
+            {
+                "subject_ref": "bird",
+                "relation": "subclass_of",
+                "object_ref": "animal",
+                "claim_type": "fact",
+            }
+        ],
+    )
+    learning.teach_pet(
+        "Los pájaros son animales",
+        language="es",
+        provider=canned_provider([bird_animal]),
+    )
+
+    def can_subjects(result):
+        return {
+            item.subject_text
+            for item in result.claims
+            if item.claim is not None and item.claim.relation == "can"
+        }
+
+    for question in (
+        "entonces que conoces q pueda volar?",
+        "y quien puede volar?",
+        "¿Quién puede volar?",
+    ):
+        result = retrieval.retrieve_knowledge(question, language="es")
+        assert result.reverse is True, question
+        assert can_subjects(result) == {"avión", "pájaro"}, question
+
+    animals = retrieval.retrieve_knowledge("¿Qué animales pueden volar?", language="es")
+    assert animals.reverse is True
+    assert can_subjects(animals) == {"pájaro"}
+    animals_answer = retrieval.answer_question(
+        "¿Qué animales pueden volar?", language="es", provider=None
+    )
+    assert "pájaro" in animals_answer.pet_text
+    assert "avión" not in animals_answer.pet_text
+
+    fly_definition = _payload(
+        [
+            {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
+            {"ref": "move", "concept": "move", "aliases": {"es": "moverse"}},
+        ],
+        [
+            {
+                "subject_ref": "fly",
+                "relation": "is_a",
+                "object_ref": "move",
+                "claim_type": "fact",
+            }
+        ],
+    )
+    learning.teach_pet(
+        "Volar es moverse",
+        language="es",
+        provider=canned_provider([fly_definition]),
+    )
+    definition = retrieval.retrieve_knowledge("¿Qué es volar?", language="es")
+    assert definition.reverse is False
+
+    # Un sujeto disputado (caballo puede/no puede) no bloquea la enumeración.
+    horse_payload = _payload(
+        [
+            {"ref": "horse", "concept": "horse", "aliases": {"es": "caballo"}},
+            {"ref": "fly", "concept": "fly", "aliases": {"es": "volar"}},
+        ],
+        [
+            {
+                "subject_ref": "horse",
+                "relation": "can",
+                "object_ref": "fly",
+                "claim_type": "fact",
+                "polarity": "deny",
+            }
+        ],
+    )
+    learning.teach_pet(
+        "El caballo no puede volar",
+        language="es",
+        provider=canned_provider([horse_payload]),
+    )
+    horse_affirm = _payload(
+        horse_payload["concepts"],
+        [
+            {
+                "subject_ref": "horse",
+                "relation": "can",
+                "object_ref": "fly",
+                "claim_type": "fact",
+                "polarity": "affirm",
+            }
+        ],
+    )
+    learning.teach_pet(
+        "El caballo puede volar",
+        language="es",
+        provider=canned_provider([horse_affirm]),
+    )
+    canonical = retrieval.retrieve_knowledge("¿Qué puede volar?", language="es")
+    assert canonical.status == retrieval.KnowledgeStatus.KNOWN
+    assert can_subjects(canonical) == {"avión", "pájaro"}
+
+
+def test_homonym_two_senses_share_alias_but_not_concept(pet):
+    """«Cometa» juguete y «cometa» astro: mismo alias, conceptos distintos."""
+    kite_payload = _payload(
+        [
+            {
+                "ref": "kite",
+                "concept": "kite",
+                "aliases": {"es": "cometa", "en": "kite", "zh-Hans": "风筝"},
+            },
+            {"ref": "toy", "concept": "toy", "aliases": {"es": "juguete", "en": "toy"}},
+        ],
+        [
+            {
+                "subject_ref": "kite",
+                "relation": "instance_of",
+                "object_ref": "toy",
+                "claim_type": "fact",
+            }
+        ],
+    )
+    comet_payload = _payload(
+        [
+            {
+                "ref": "comet",
+                "concept": "comet",
+                "aliases": {"es": "cometa", "en": "comet", "zh-Hans": "彗星"},
+            },
+            {
+                "ref": "celestial",
+                "concept": "celestial_body",
+                "aliases": {"es": "cuerpo celeste"},
+            },
+        ],
+        [
+            {
+                "subject_ref": "comet",
+                "relation": "instance_of",
+                "object_ref": "celestial",
+                "claim_type": "fact",
+            }
+        ],
+    )
+    learning.teach_pet(
+        "Una cometa es un juguete", language="es", provider=canned_provider([kite_payload])
+    )
+    learning.teach_pet(
+        "Una cometa es un cuerpo celeste",
+        language="es",
+        provider=canned_provider([comet_payload]),
+    )
+
+    assert Concept.objects.filter(canonical_key__in=["kite", "comet"]).count() == 2
+    alias_concepts = ConceptAlias.objects.filter(language="es", normalized_term="cometa")
+    assert alias_concepts.count() == 2
+    assert {alias.concept.canonical_key for alias in alias_concepts} == {"kite", "comet"}
+
+    ambiguous = retrieval.retrieve_knowledge("¿Qué es una cometa?", language="es")
+    assert ambiguous.status == retrieval.KnowledgeStatus.AMBIGUOUS
+
+    with_toy = retrieval.retrieve_knowledge("¿Qué es una cometa de juguete?", language="es")
+    assert with_toy.status == retrieval.KnowledgeStatus.KNOWN
+    assert any(
+        item.subject_text == "cometa"
+        and (item.claim is not None and item.claim.subject_concept.canonical_key == "kite")
+        for item in with_toy.claims
+    )
+
+    english = retrieval.retrieve_knowledge("What is a comet?", language="en")
+    assert [concept.canonical_key for concept in english.concepts] == ["comet"]
+
+    chinese = retrieval.retrieve_knowledge("什么是彗星？", language="zh-Hans")
+    assert [concept.canonical_key for concept in chinese.concepts] == ["comet"]
 
 
 class _PromptRecorder(MockAIProvider):

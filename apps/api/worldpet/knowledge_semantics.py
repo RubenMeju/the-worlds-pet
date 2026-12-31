@@ -33,6 +33,14 @@ CANONICAL_RELATIONS = frozenset(
         "related_to",
     }
 )
+# Relaciones multivalor (enumerables): un sujeto puede tener varios objetos
+# legítimos a la vez («un coche tiene motor, volante y freno»). Que dos
+# claims compartan sujeto+relación con objetos distintos NO es contradicción;
+# solo lo es afirmar y negar el mismo objeto en el mismo contexto.
+MULTI_VALUED_RELATIONS = frozenset({"can", "has_part", "uses", "causes", "related_to"})
+# Relaciones de un solo valor al heredar propiedades (razonador Fase 2):
+# dos valores distintos heredados de clases distintas sí son conflicto.
+FUNCTIONAL_RELATIONS = frozenset({"has_property", "lives_in", "located_in", "made_of"})
 # Relaciones que pueden usarse como premisa en el razonador de Fase 2.
 INFERENCE_RELATIONS = frozenset({"instance_of", "subclass_of", "can", "has_part"})
 # Solo la jerarquía de clases es transitiva; nunca causas, usos ni partes.
@@ -53,6 +61,33 @@ INFERENCE_RULES = {
         "una excepción más específica manda sobre la regla general; no es disputa"
     ),
 }
+
+
+def is_multi_valued_relation(relation: str) -> bool:
+    return relation in MULTI_VALUED_RELATIONS
+
+
+def is_functional_relation(relation: str) -> bool:
+    """True si la relación admite un solo objeto por sujeto+contexto.
+
+    Es el criterio por defecto (incluye `has_quantity_*` y relaciones
+    legadas/desconocidas): todo lo no declarado multivalor es funcional.
+    """
+    return not is_multi_valued_relation(relation)
+
+
+def values_conflict(
+    relation: str,
+    *,
+    existing_object_key: tuple,
+    existing_polarity: str,
+    new_object_key: tuple,
+    new_polarity: str,
+) -> bool:
+    """¿Entran en contradicción dos valores del mismo sujeto+relación+contexto?"""
+    if is_multi_valued_relation(relation):
+        return existing_object_key == new_object_key and existing_polarity != new_polarity
+    return existing_object_key != new_object_key or existing_polarity != new_polarity
 
 
 def is_legacy_ambiguous_relation(relation: str) -> bool:

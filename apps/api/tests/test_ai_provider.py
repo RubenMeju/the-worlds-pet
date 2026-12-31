@@ -136,6 +136,42 @@ def test_http_adapter_extract_valid_response_and_usage():
     assert seen["body"]["model"] == "extract-1"
 
 
+def test_extraction_uses_its_own_longer_timeout():
+    seen_timeouts = []
+
+    def transport(method, url, headers, body, timeout_s):
+        seen_timeouts.append(timeout_s)
+        if body.get("model") == "extract-1":
+            return _ok_payload(
+                {
+                    "concept": "octopus",
+                    "aliases": {"es": "pulpo"},
+                    "language": "es",
+                    "claims": [
+                        {
+                            "relation": "has",
+                            "object_value": "tres corazones",
+                            "claim_type": "fact",
+                        }
+                    ],
+                }
+            )
+        return _ok_payload({"text": "Hola", "used_claim_refs": []})
+
+    provider = _provider(transport, timeout_ms=30_000, extraction_timeout_ms=60_000)
+    provider.extract_knowledge(text="Los pulpos tienen tres corazones", language="es")
+    provider.generate_pet_response(
+        GeneratePetResponseInput(
+            user_text="¿Qué sabes?",
+            language="es",
+            memory_context=MemoryContext(),
+            personality=PersonalitySummary(),
+            pet_state=PetStateInput(mood="neutral", energy=100),
+        )
+    )
+    assert seen_timeouts == [60.0, 30.0]
+
+
 def test_http_adapter_accepts_multi_concept_schema_and_candidates():
     seen = {}
 

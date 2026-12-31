@@ -343,6 +343,9 @@ if CARE_ENERGY_DECAY_PER_HOUR < 0 or CARE_SLEEP_AFTER_HOURS <= 0 or CARE_HAPPY_M
 
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "mock").strip().lower()
 AI_TIMEOUT_MS = _env_int("AI_TIMEOUT_MS", 30_000)
+# La extracción de enseñanzas largas/multi-concepto tardaba habitualmente
+# 15-25 s y superaba los 30 s en casos reales: timeout propio más amplio.
+AI_EXTRACTION_TIMEOUT_MS = _env_int("AI_EXTRACTION_TIMEOUT_MS", 60_000)
 # 0 = sin límite explícito (lo fija el proveedor). Ver ai_usage.py.
 AI_MAX_OUTPUT_TOKENS = _env_int("AI_MAX_OUTPUT_TOKENS", 0)
 # Precios opcionales para estimar coste en AiInvocation; sin ellos el coste

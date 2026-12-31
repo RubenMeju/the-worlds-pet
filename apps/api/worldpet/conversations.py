@@ -35,7 +35,7 @@ from . import (
     working_memory,
 )
 from .ai import AIProviderError
-from .models import Conversation, Message, MessageOperation, UserMemory
+from .models import Contribution, Conversation, Message, MessageOperation, UserMemory
 
 
 class PetNotSeededError(Exception):
@@ -181,12 +181,15 @@ def _persist_pair(
     pending_resolution=None,
     pending_plan=None,
     working_memory_update=None,
+    preserve_pending=False,
 ):
     """Persiste usuario+assistant y completa la operación en una transacción.
 
     S3: la curiosidad nace y muere aquí, dentro de la misma transacción
     (`pending_resolution` resuelve/caduca la pendiente previa; `pending_plan`
     crea como máximo una nueva y aporta su `follow_up_question`).
+    `preserve_pending` (turno unavailable por error del proveedor) deja
+    viva la pendiente actual para el reintento.
     """
     with transaction.atomic():
         conversation = Conversation.objects.select_for_update().get(pk=operation.conversation_id)
@@ -212,6 +215,7 @@ def _persist_pair(
             pending_resolution,
             pending_plan,
             owner_id=locked.user_id,
+            preserve_active=preserve_pending,
         )
         already_has_assistant = Message.objects.filter(
             conversation=conversation, role=Message.Role.ASSISTANT
@@ -366,7 +370,7 @@ def send_message(
     pending_unanswered = None
     active_pending = curiosity.get_active_pending(conversation) if auto and mode == "new" else None
 
-    def _persist_pending_outcome(outcome, *, plan=None):
+    def _persist_pending_outcome(outcome, *, plan=None, preserve_pending=False):
         try:
             user_message, assistant_message = _persist_pair(
                 operation,
@@ -379,6 +383,7 @@ def send_message(
                 learned_from_language=outcome.learned_from_language,
                 pending_resolution=pending_resolution,
                 pending_plan=plan,
+                preserve_pending=preserve_pending,
                 working_memory_update={
                     "intent": outcome.intent,
                     "concepts": _pending_concepts(active_pending),
@@ -403,9 +408,7 @@ def send_message(
             pending_resolution = {"id": active_pending.pk, "status": "dismissed"}
             return _persist_pending_outcome(outcome)
 
-        pending_moderation = moderation.pre_moderate(
-            content, language or active_pending.language
-        )
+        pending_moderation = moderation.pre_moderate(content, language or active_pending.language)
         if pending_moderation.decision is not moderation.ModerationDecision.ACCEPT:
             from .moderation import response_text
 
@@ -430,13 +433,23 @@ def send_message(
         elif gap == curiosity.GAP_MISSING_ALIAS:
             outcome = curiosity.answer_alias(active_pending, content, language)
         elif gap == curiosity.GAP_AMBIGUOUS:
-            outcome = curiosity.answer_ambiguous(
-                active_pending,
-                content,
-                language,
-                provider=provider,
-                user=user,
-            )
+            if (active_pending.context or {}).get("deferred_contribution_id"):
+                # Aclaración de una enseñanza diferida por homónimo.
+                outcome = curiosity.answer_teaching_ambiguous(
+                    active_pending,
+                    content,
+                    language,
+                    provider=provider,
+                    user=user,
+                )
+            if outcome is None:
+                outcome = curiosity.answer_ambiguous(
+                    active_pending,
+                    content,
+                    language,
+                    provider=provider,
+                    user=user,
+                )
         elif gap == curiosity.GAP_CONTRADICTION:
             outcome = curiosity.answer_contradiction(
                 active_pending,
@@ -461,7 +474,65 @@ def send_message(
                 provider=provider,
                 user=user,
             )
+        elif gap == curiosity.GAP_UNKNOWN_TERM:
+            # Con enseñanza diferida, la definición reprocesa también lo
+            # aplazado; sin diferida devuelve None y sigue el flujo normal.
+            outcome = curiosity.answer_deferred_definition(
+                active_pending,
+                content,
+                language,
+                provider=provider,
+                user=user,
+            )
         if outcome is not None:
+            if outcome.outcome == "unavailable":
+                # Error del proveedor: no se resuelve la pendiente; queda
+                # viva (con un intento más) para reintentar el mismo texto.
+                return _persist_pending_outcome(outcome, preserve_pending=True)
+            plan = None
+            if gap == curiosity.GAP_MISSING_PRIVATE_FACT:
+                plan = curiosity.plan_after_pending_private(user, conversation, outcome, language)
+            if getattr(outcome, "deferred_terms", ()):
+                # Cadena de la cola de definiciones: la persona acaba de
+                # responder, así que no aplica el cooldown entre preguntas.
+                plan = curiosity.plan_definition_question(
+                    user,
+                    conversation,
+                    outcome.deferred_terms,
+                    language,
+                    deferred_contribution_id=getattr(outcome, "deferred_contribution_id", None),
+                    allow_during_cooldown=True,
+                    allow_during_active=True,
+                )
+                if plan is None and getattr(outcome, "deferred_contribution_id", None):
+                    Contribution.objects.filter(
+                        pk=outcome.deferred_contribution_id,
+                        status="deferred_definition",
+                    ).update(status="expired")
+                if plan is not None and getattr(outcome, "deferral_sentence", ""):
+                    outcome.pet_text = f"{outcome.pet_text} {outcome.deferral_sentence}".strip()
+            elif getattr(outcome, "ambiguous_terms", ()):
+                plan = curiosity.plan_teaching_ambiguous(
+                    user,
+                    conversation,
+                    outcome.ambiguous_terms,
+                    outcome.ambiguous_candidates,
+                    language,
+                    deferred_contribution_id=getattr(outcome, "ambiguous_contribution_id", None),
+                    allow_during_cooldown=True,
+                    allow_during_active=True,
+                )
+                if plan is None and getattr(outcome, "ambiguous_contribution_id", None):
+                    Contribution.objects.filter(
+                        pk=outcome.ambiguous_contribution_id,
+                        status="deferred_ambiguous",
+                    ).update(status="expired")
+                if (
+                    plan is not None
+                    and outcome.outcome == "accepted"
+                    and getattr(outcome, "ambiguous_question", "")
+                ):
+                    outcome.pet_text = f"{outcome.pet_text} {outcome.ambiguous_question}".strip()
             pending_resolution = {"id": active_pending.pk, "status": "answered"}
             if outcome.contribution_id is not None:
                 try:
@@ -481,9 +552,6 @@ def send_message(
                         contribution_id=outcome.contribution_id,
                     ),
                 )
-            plan = None
-            if gap == curiosity.GAP_MISSING_PRIVATE_FACT:
-                plan = curiosity.plan_after_pending_private(user, conversation, outcome, language)
             return _persist_pending_outcome(outcome, plan=plan)
 
         if gap == curiosity.GAP_UNKNOWN_TERM:
@@ -615,10 +683,28 @@ def send_message(
                 provider=provider,
                 submitted_by=user,
                 session_ref=None,
+                # Composer unificado: preguntar la definición de un término
+                # nuevo antes de almacenar sus claims (resto del mensaje
+                # sí se guarda). La ruta legada conserva el comportamiento
+                # histórico sin conversación donde colgar la pregunta.
+                defer_undefined=auto,
+                defer_gate=(
+                    (
+                        lambda kind, terms: curiosity.can_plan_ambiguous_question(
+                            user, conversation, terms
+                        )
+                        if kind == "ambiguous"
+                        else curiosity.can_plan_definition_question(
+                            user, conversation, terms
+                        )
+                    )
+                    if auto
+                    else None
+                ),
             )
         except AIProviderError:
-            if pending_unanswered is not None:
-                pending_resolution = {"id": pending_unanswered.pk, "status": "expired"}
+            # Error del proveedor: no se caduca ninguna pendiente; el mismo
+            # texto reenviado la encontrará viva y podrá completarse.
             user_message, assistant_message = _persist_pair(
                 operation,
                 user_content=content,
@@ -626,23 +712,41 @@ def send_message(
                 assistant_content=conversation_flow.unavailable_text(language),
                 assistant_language=language,
                 outcome="unavailable",
-                pending_resolution=pending_resolution,
+                pending_resolution=None,
                 pending_plan=None,
+                preserve_pending=True,
                 working_memory_update={"intent": "teach", "concepts": []},
             )
             return SendOutcome(conversation, user_message, assistant_message, intent=final_intent)
         except Exception:
             _mark_failed(operation)
             raise
+        # Redes de rescate pregunta→enseñanza: el extractor rechaza una
+        # pregunta como no asertada, o la deja en revisión por baja
+        # confianza pese a que el texto parece una petición («dime…»).
+        # En ambos casos se responde como pregunta sin gastar otra IA.
         rerouted_question = (
-            result.outcome is learning.TeachOutcome.REJECTED
-            and result.reason == "non_asserted_modality"
-            and auto
+            auto
             and mixed is None
+            and (
+                (
+                    result.outcome is learning.TeachOutcome.REJECTED
+                    and result.reason == "non_asserted_modality"
+                )
+                or (
+                    result.outcome is learning.TeachOutcome.PENDING_REVIEW
+                    and result.reason == "low_confidence_hint"
+                    and conversation_flow.looks_like_question(teach_input)
+                )
+            )
         )
         if rerouted_question:
-            # El extractor entendió que era una pregunta/hipótesis: no es un
-            # error de formulario. Se responde como pregunta sin gastar otra IA.
+            if result.outcome is learning.TeachOutcome.PENDING_REVIEW:
+                # La fila recién creada en pending_review era una pregunta,
+                # no una enseñanza para la cola de staff: se retira.
+                Contribution.objects.filter(
+                    pk=result.contribution_id, status="pending_review"
+                ).delete()
             question_answer = retrieval.answer_question(
                 teach_input,
                 language=language,
@@ -700,6 +804,52 @@ def send_message(
                     if entry["id"] not in seen_concept_ids:
                         combined_concepts.append(entry)
                         seen_concept_ids.add(entry["id"])
+            # La pregunta pendiente se decide antes de registrar el resultado:
+            # la frase de diferido solo se muestra si quedó registrada.
+            if outcome not in ("rejected", "unavailable"):
+                if getattr(result, "deferred_terms", ()):
+                    pending_plan = curiosity.plan_definition_question(
+                        user,
+                        conversation,
+                        result.deferred_terms,
+                        language,
+                        deferred_contribution_id=getattr(result, "deferred_contribution_id", None),
+                    )
+                    if pending_plan is None and getattr(result, "deferred_contribution_id", None):
+                        Contribution.objects.filter(
+                            pk=result.deferred_contribution_id,
+                            status="deferred_definition",
+                        ).update(status="expired")
+                    if pending_plan is not None and getattr(result, "deferral_sentence", ""):
+                        response_content = f"{response_content} {result.deferral_sentence}".strip()
+                elif getattr(result, "ambiguous_terms", ()):
+                    pending_plan = curiosity.plan_teaching_ambiguous(
+                        user,
+                        conversation,
+                        result.ambiguous_terms,
+                        result.ambiguous_candidates,
+                        language,
+                        deferred_contribution_id=getattr(result, "ambiguous_contribution_id", None),
+                    )
+                    if pending_plan is None and getattr(result, "ambiguous_contribution_id", None):
+                        Contribution.objects.filter(
+                            pk=result.ambiguous_contribution_id,
+                            status="deferred_ambiguous",
+                        ).update(status="expired")
+                    if (
+                        pending_plan is not None
+                        and result.outcome is learning.TeachOutcome.ACCEPTED
+                    ):
+                        pending_plan["follow_up_question"] = pending_plan["question_text"]
+                elif auto and mixed is None:
+                    if result.outcome is learning.TeachOutcome.DISPUTED:
+                        pending_plan = curiosity.plan_after_dispute(
+                            user, conversation, result, language
+                        )
+                    else:
+                        pending_plan = curiosity.plan_after_teaching(
+                            user, conversation, result, teach_input, language
+                        )
             if result.outcome is not learning.TeachOutcome.REJECTED:
                 _record_memory_result(
                     operation,
@@ -720,16 +870,6 @@ def send_message(
                     if outcome not in ("rejected", "unavailable")
                     else "expired",
                 }
-            if auto and mixed is None and outcome not in ("rejected", "unavailable"):
-                if result.outcome is learning.TeachOutcome.DISPUTED:
-                    pending_plan = curiosity.plan_after_dispute(
-                        user, conversation, result, language
-                    )
-                else:
-                    pending_plan = curiosity.plan_after_teaching(
-                        user, conversation, result, teach_input, language
-                    )
-
     try:
         # Rechazada por moderación: NO se guarda el texto del usuario (D2).
         user_content = None if outcome == "rejected" else content

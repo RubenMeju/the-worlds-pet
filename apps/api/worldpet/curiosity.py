@@ -102,6 +102,15 @@ class PendingAnswerOutcome:
     concept_term: str | None = None
     learned_from_language: str | None = None
     related_term: str | None = None
+    # Puerta de definición: si al responder quedan términos por definir,
+    # la conversación encadena la siguiente pregunta de la cola.
+    deferred_terms: tuple = ()
+    deferred_contribution_id: object = None
+    deferral_sentence: str = ""
+    ambiguous_terms: tuple = ()
+    ambiguous_candidates: tuple = ()
+    ambiguous_contribution_id: object = None
+    ambiguous_question: str = ""
 
 
 def _canonical(language: str | None) -> str:
@@ -156,12 +165,37 @@ def _concept_term(concept: Concept | None, language: str) -> str:
     return concept.canonical_key.replace("-", " ").replace("_", " ")
 
 
+_DEFERRED_CONTRIBUTION_STATUSES = ("deferred_definition", "deferred_ambiguous")
+
+
+def _expire_deferred_for_pending(rows) -> None:
+    """Cierra contribuciones diferidas asociadas a pendientes que mueren."""
+    ids = {
+        str((row.context or {}).get("deferred_contribution_id"))
+        for row in rows
+        if (row.context or {}).get("deferred_contribution_id")
+    }
+    if ids:
+        Contribution.objects.filter(
+            pk__in=ids, status__in=list(_DEFERRED_CONTRIBUTION_STATUSES)
+        ).update(status="expired")
+
+
 def expire_stale(conversation, now=None) -> int:
     current = now or timezone.now()
+    stale = list(
+        PendingQuestion.objects.filter(
+            conversation=conversation,
+            status=PendingQuestion.Status.PENDING,
+            expires_at__lte=current,
+        )
+    )
+    if not stale:
+        return 0
+    _expire_deferred_for_pending(stale)
     return PendingQuestion.objects.filter(
-        conversation=conversation,
+        pk__in=[row.pk for row in stale],
         status=PendingQuestion.Status.PENDING,
-        expires_at__lte=current,
     ).update(
         status=PendingQuestion.Status.EXPIRED,
         resolved_at=current,
@@ -202,6 +236,7 @@ def _allowed(
     now=None,
     allow_during_cooldown: bool = False,
     allow_during_active: bool = False,
+    bypass_daily_limit: bool = False,
 ) -> bool:
     if user is None or not getattr(user, "is_authenticated", False):
         return False
@@ -217,9 +252,14 @@ def _allowed(
         return False
     if _dedupe_exists(conversation, dedupe_key):
         return False
-    today_count = PendingQuestion.objects.filter(owner=user, asked_at__date=current.date()).count()
-    if today_count >= limits.daily_limit:
-        return False
+    # Las preguntas de definición necesarias para poder almacenar no
+    # compiten con el tope diario de curiosidad proactiva.
+    if not bypass_daily_limit:
+        today_count = PendingQuestion.objects.filter(
+            owner=user, asked_at__date=current.date()
+        ).count()
+        if today_count >= limits.daily_limit:
+            return False
     last = PendingQuestion.objects.filter(conversation=conversation).order_by("-asked_at").first()
     if last is not None and not allow_during_cooldown:
         # Cuenta el turno actual como un intercambio desde la última pregunta.
@@ -319,6 +359,7 @@ def _plan_unknown_term(
     follow_up_question: str | None = None,
     allow_during_cooldown: bool = False,
     allow_during_active: bool = False,
+    bypass_daily_limit: bool = False,
     now=None,
 ) -> dict | None:
     dedupe_key = f"unknown_term:{normalized_term(term)}"
@@ -329,6 +370,7 @@ def _plan_unknown_term(
         now=now,
         allow_during_cooldown=allow_during_cooldown,
         allow_during_active=allow_during_active,
+        bypass_daily_limit=bypass_daily_limit,
     ):
         return None
     context = {"dedupe_key": dedupe_key, "term": term}
@@ -339,6 +381,162 @@ def _plan_unknown_term(
         gap_type=GAP_UNKNOWN_TERM,
         language=language,
         question_text=question,
+        follow_up_question=follow_up_question,
+        context=context,
+    )
+
+
+def can_plan_definition_question(
+    user,
+    conversation,
+    terms,
+    *,
+    allow_during_cooldown: bool = False,
+    allow_during_active: bool = False,
+    now=None,
+) -> bool:
+    """¿Se podría registrar ahora la pregunta de definición de `terms`?
+
+    Comprueba las mismas condiciones que `plan_definition_question` sin
+    crear nada, para que `learning` no difiera claims que luego no podrían
+    tener pregunta pendiente (usuario anónimo, cooldown o dedupe).
+    """
+    pending_terms = [str(term) for term in (terms or ()) if str(term).strip()]
+    if not pending_terms:
+        return False
+    dedupe_key = f"unknown_term:{normalized_term(pending_terms[0])}"
+    return _allowed(
+        user,
+        conversation,
+        dedupe_key,
+        now=now,
+        allow_during_cooldown=allow_during_cooldown,
+        allow_during_active=allow_during_active,
+        bypass_daily_limit=True,
+    )
+
+
+def can_plan_ambiguous_question(
+    user,
+    conversation,
+    terms,
+    *,
+    allow_during_cooldown: bool = False,
+    allow_during_active: bool = False,
+    now=None,
+) -> bool:
+    """¿Se podría registrar ahora la aclaración de sentido de `terms`?"""
+    pending_terms = [str(term) for term in (terms or ()) if str(term).strip()]
+    if not pending_terms:
+        return False
+    dedupe_key = f"ambiguous:{normalized_term(pending_terms[0])}"
+    return _allowed(
+        user,
+        conversation,
+        dedupe_key,
+        now=now,
+        allow_during_cooldown=allow_during_cooldown,
+        allow_during_active=allow_during_active,
+        bypass_daily_limit=True,
+    )
+
+
+def plan_definition_question(
+    user,
+    conversation,
+    terms,
+    language: str | None,
+    *,
+    deferred_contribution_id=None,
+    allow_during_cooldown: bool = False,
+    allow_during_active: bool = False,
+    now=None,
+) -> dict | None:
+    """Pregunta de definición antes de almacenar (puerta de `learning`).
+
+    Un solo término por turno; el resto queda en la cola del contexto.
+    La pregunta visible va en el texto principal de la enseñanza (como
+    en el flujo `unknown_term` tras una pregunta), por eso
+    `follow_up_question=None`: no se duplica en la burbuja siguiente.
+    """
+    pending_terms = [str(term) for term in (terms or ()) if str(term).strip()]
+    if not pending_terms:
+        return None
+    lang = _canonical(language)
+    plan = _plan_unknown_term(
+        user,
+        conversation,
+        pending_terms[0],
+        lang,
+        follow_up_question=None,
+        allow_during_cooldown=allow_during_cooldown,
+        allow_during_active=allow_during_active,
+        bypass_daily_limit=True,
+        now=now,
+    )
+    if plan is None:
+        return None
+    context = plan.setdefault("context", {})
+    if deferred_contribution_id is not None:
+        context["deferred_contribution_id"] = str(deferred_contribution_id)
+    context["queue_terms"] = pending_terms[1:]
+    return plan
+
+
+def _ambiguous_question(term: str, candidates, language: str) -> str:
+    labels = [
+        str(candidate.get("canonical_key") or "").replace("_", " ").replace("-", " ")
+        for candidate in (candidates or ())
+        if candidate.get("canonical_key")
+    ]
+    options = " o ".join(labels) if labels else "…"
+    if _is_es(language):
+        return f"¿A qué te refieres con «{term}»? ¿A {options}?"
+    return f"What do you mean by “{term}”? The {options}?"
+
+
+def plan_teaching_ambiguous(
+    user,
+    conversation,
+    terms,
+    candidates,
+    language: str | None,
+    *,
+    deferred_contribution_id=None,
+    follow_up_question: str | None = None,
+    allow_during_cooldown: bool = False,
+    allow_during_active: bool = False,
+    now=None,
+) -> dict | None:
+    """Aclaración de sentido al enseñar un homónimo (espejo de definición)."""
+    pending_terms = [str(term) for term in (terms or ()) if str(term).strip()]
+    if not pending_terms or not candidates:
+        return None
+    lang = _canonical(language)
+    term = pending_terms[0]
+    dedupe_key = f"ambiguous:{normalized_term(term)}"
+    if not _allowed(
+        user,
+        conversation,
+        dedupe_key,
+        now=now,
+        allow_during_cooldown=allow_during_cooldown,
+        allow_during_active=allow_during_active,
+        bypass_daily_limit=True,
+    ):
+        return None
+    context = {
+        "dedupe_key": dedupe_key,
+        "term": term,
+        "candidates": [dict(candidate) for candidate in candidates],
+        "queue_terms": pending_terms[1:],
+    }
+    if deferred_contribution_id is not None:
+        context["deferred_contribution_id"] = str(deferred_contribution_id)
+    return _make_plan(
+        gap_type=GAP_AMBIGUOUS,
+        language=lang,
+        question_text=_ambiguous_question(term, candidates, lang),
         follow_up_question=follow_up_question,
         context=context,
     )
@@ -792,9 +990,7 @@ def plan_after_question(
                 follow_up_question=None,
                 now=now,
             )
-        return _plan_unanswered_question(
-            user, conversation, answer, content, lang, now=now
-        )
+        return _plan_unanswered_question(user, conversation, answer, content, lang, now=now)
     if status == "known":
         concepts = list(getattr(answer, "resolved_concepts", []) or [])
         requested_primary = _primary(requested)
@@ -1000,6 +1196,193 @@ def answer_alias(
     )
 
 
+def _unavailable_outcome(language: str | None) -> PendingAnswerOutcome:
+    """Turno no procesado por error del proveedor: la pendiente se conserva."""
+    from .conversation_flow import unavailable_text
+
+    lang = _canonical(language)
+    return PendingAnswerOutcome(
+        handled=True,
+        pet_text=unavailable_text(lang),
+        language=lang,
+        outcome="unavailable",
+        intent="teach",
+        pending_status="pending",
+    )
+
+
+def _defer_gate_for_answer(pending: PendingQuestion, user):
+    """Gate de diferido para reprocesar: la conversación encadenará la
+    siguiente pregunta con cooldown/activa exentos, igual que al enseñar."""
+
+    def gate(kind: str, terms) -> bool:
+        conversation = pending.conversation
+        if kind == "ambiguous":
+            return can_plan_ambiguous_question(
+                user,
+                conversation,
+                terms,
+                allow_during_cooldown=True,
+                allow_during_active=True,
+            )
+        return can_plan_definition_question(
+            user,
+            conversation,
+            terms,
+            allow_during_cooldown=True,
+            allow_during_active=True,
+        )
+
+    return gate
+
+
+def _close_deferred_after_result(deferred: Contribution, result, resolved_status: str) -> None:
+    """Estado final de la contribución diferida que se acaba de reprocesar."""
+    new_ids = {
+        str(value)
+        for value in (
+            getattr(result, "deferred_contribution_id", None),
+            getattr(result, "ambiguous_contribution_id", None),
+        )
+        if value
+    }
+    if new_ids - {str(deferred.pk)}:
+        status = "superseded"
+    elif result.outcome.value in {"accepted", "duplicate", "disputed"}:
+        status = resolved_status
+    else:
+        status = "expired"
+    Contribution.objects.filter(
+        pk=deferred.pk, status__in=list(_DEFERRED_CONTRIBUTION_STATUSES)
+    ).update(status=status)
+
+
+def _outcome_from_teach_result(result, language: str | None) -> PendingAnswerOutcome:
+    ambiguous_terms = tuple(getattr(result, "ambiguous_terms", ()) or ())
+    ambiguous_candidates = tuple(getattr(result, "ambiguous_candidates", ()) or ())
+    lang = _canonical(language or result.language)
+    return PendingAnswerOutcome(
+        handled=True,
+        pet_text=result.pet_text,
+        language=result.language,
+        outcome=result.outcome.value,
+        intent="teach",
+        pending_status="answered",
+        contribution_id=result.contribution_id,
+        concept_term=result.concept_term,
+        learned_from_language=result.learned_from_language,
+        deferred_terms=tuple(getattr(result, "deferred_terms", ()) or ()),
+        deferred_contribution_id=getattr(result, "deferred_contribution_id", None),
+        deferral_sentence=getattr(result, "deferral_sentence", "") or "",
+        ambiguous_terms=ambiguous_terms,
+        ambiguous_candidates=ambiguous_candidates,
+        ambiguous_contribution_id=getattr(result, "ambiguous_contribution_id", None),
+        ambiguous_question=(
+            _ambiguous_question(ambiguous_terms[0], ambiguous_candidates, lang)
+            if ambiguous_terms
+            else ""
+        ),
+    )
+
+
+def _answer_deferred_teaching(
+    pending: PendingQuestion,
+    content: str,
+    language: str | None,
+    provider,
+    user,
+    *,
+    expected_status: str,
+    resolved_status: str,
+    reject_questions: bool,
+) -> PendingAnswerOutcome | None:
+    raw = (content or "").strip()
+    if not raw:
+        return None
+    if reject_questions and ("?" in raw or "¿" in raw):
+        return None
+    context = pending.context or {}
+    deferred_id = context.get("deferred_contribution_id")
+    if not deferred_id:
+        return None
+    deferred = Contribution.objects.filter(pk=deferred_id, status=expected_status).first()
+    if deferred is None or not (deferred.original_text or "").strip():
+        return None
+    original = deferred.original_text.strip()
+    separator = "" if original.endswith((".", "!", "?")) else "."
+    combined = f"{original}{separator} {raw}"
+    from . import learning
+    from .ai import AIProviderError
+
+    try:
+        result = learning.teach_pet(
+            combined,
+            language=_canonical(language or pending.language),
+            provider=provider,
+            submitted_by=user
+            if user is not None and getattr(user, "is_authenticated", False)
+            else None,
+            defer_undefined=True,
+            defer_gate=_defer_gate_for_answer(pending, user),
+        )
+    except AIProviderError:
+        # No se cae a enseñar solo la definición (segunda extracción en el
+        # mismo turno): se informa y la pendiente queda viva para reintentar.
+        return _unavailable_outcome(language or pending.language)
+    if result.outcome.value == "rejected":
+        Contribution.objects.filter(
+            pk=deferred.pk, status__in=list(_DEFERRED_CONTRIBUTION_STATUSES)
+        ).update(status="expired")
+        return None
+    _close_deferred_after_result(deferred, result, resolved_status)
+    return _outcome_from_teach_result(result, language or pending.language)
+
+
+def answer_deferred_definition(
+    pending: PendingQuestion,
+    content: str,
+    language: str | None,
+    provider=None,
+    user=None,
+) -> PendingAnswerOutcome | None:
+    """Respuesta a «¿qué es X?» cuando hay una enseñanza diferida por X.
+
+    Se reprocesa la definición junto con el texto diferido en una sola
+    extracción de este turno, para guardar definición y claims aplazados
+    como una única enseñanza multi-concepto.
+    """
+    return _answer_deferred_teaching(
+        pending,
+        content,
+        language,
+        provider,
+        user,
+        expected_status="deferred_definition",
+        resolved_status="resolved_definition",
+        reject_questions=True,
+    )
+
+
+def answer_teaching_ambiguous(
+    pending: PendingQuestion,
+    content: str,
+    language: str | None,
+    provider=None,
+    user=None,
+) -> PendingAnswerOutcome | None:
+    """Aclaración de sentido: reprocesa lo diferido junto a la aclaración."""
+    return _answer_deferred_teaching(
+        pending,
+        content,
+        language,
+        provider,
+        user,
+        expected_status="deferred_ambiguous",
+        resolved_status="resolved_ambiguous",
+        reject_questions=False,
+    )
+
+
 def answer_ambiguous(
     pending: PendingQuestion,
     content: str,
@@ -1114,9 +1497,7 @@ _ORDINALS = {
 
 def _match_fold(text: str) -> str:
     decomposed = unicodedata.normalize("NFD", (text or "").casefold())
-    return " ".join(
-        "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").split()
-    )
+    return " ".join("".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").split())
 
 
 def answer_contradiction(
@@ -1164,14 +1545,18 @@ def answer_contradiction(
     lang = _canonical(language or pending.language)
     subject_term = context.get("subject_term") or ""
     with transaction.atomic():
-        chosen_claim = KnowledgeClaim.objects.select_for_update().filter(
-            pk=chosen.get("claim_id")
-        ).first()
+        chosen_claim = (
+            KnowledgeClaim.objects.select_for_update().filter(pk=chosen.get("claim_id")).first()
+        )
         if chosen_claim is None:
             return None
         contribution = Contribution.objects.create(
-            actor_type="user" if user is not None and getattr(user, "is_authenticated", False) else "visitor",
-            submitted_by=user if user is not None and getattr(user, "is_authenticated", False) else None,
+            actor_type="user"
+            if user is not None and getattr(user, "is_authenticated", False)
+            else "visitor",
+            submitted_by=user
+            if user is not None and getattr(user, "is_authenticated", False)
+            else None,
             language=lang,
             contribution_type="teaching",
             status="accepted",
@@ -1196,9 +1581,9 @@ def answer_contradiction(
         for option in options:
             if str(option.get("claim_id")) == str(chosen_claim.id):
                 continue
-            other = KnowledgeClaim.objects.select_for_update().filter(
-                pk=option.get("claim_id")
-            ).first()
+            other = (
+                KnowledgeClaim.objects.select_for_update().filter(pk=option.get("claim_id")).first()
+            )
             if other is not None:
                 other.status = "rejected"
                 other.epistemic_status = "retracted"
@@ -1254,7 +1639,9 @@ def answer_missing_relation(
             sentence,
             language=lang,
             provider=provider,
-            submitted_by=user if user is not None and getattr(user, "is_authenticated", False) else None,
+            submitted_by=user
+            if user is not None and getattr(user, "is_authenticated", False)
+            else None,
         )
     except AIProviderError:
         return None
@@ -1293,8 +1680,12 @@ def answer_low_confidence(
         if claim is None:
             return None
         contribution = Contribution.objects.create(
-            actor_type="user" if user is not None and getattr(user, "is_authenticated", False) else "visitor",
-            submitted_by=user if user is not None and getattr(user, "is_authenticated", False) else None,
+            actor_type="user"
+            if user is not None and getattr(user, "is_authenticated", False)
+            else "visitor",
+            submitted_by=user
+            if user is not None and getattr(user, "is_authenticated", False)
+            else None,
             language=lang,
             contribution_type="teaching",
             status="accepted",
@@ -1374,11 +1765,15 @@ def persist_pending_state(
     *,
     owner_id,
     now=None,
+    preserve_active: bool = False,
 ) -> str | None:
     """Resuelve/caduca la pendiente y crea la nueva dentro de `_persist_pair`.
 
     Devuelve la pregunta de seguimiento que debe guardarse en el mensaje del
     asistente (o None). Se ejecuta siempre dentro de la transacción del par.
+
+    Con `preserve_active` (turno `unavailable` por error del proveedor) la
+    pendiente viva no caduca: queda para el reintento y suma un intento.
     """
     current = now or timezone.now()
     if pending_resolution:
@@ -1392,19 +1787,45 @@ def persist_pending_state(
         }
         if status in {"answered", "dismissed"} and user_message is not None:
             updates["answered_by_message"] = user_message
+        resolved_rows = list(
+            PendingQuestion.objects.filter(
+                pk=pending_resolution.get("id"),
+                conversation=conversation,
+                status=PendingQuestion.Status.PENDING,
+            )
+        )
         PendingQuestion.objects.filter(
-            pk=pending_resolution.get("id"),
+            pk__in=[row.pk for row in resolved_rows],
             conversation=conversation,
             status=PendingQuestion.Status.PENDING,
         ).update(**updates)
-    # Cualquier pendiente viva restante es un tema nuevo: caduca en silencio.
-    PendingQuestion.objects.filter(
-        conversation=conversation, status=PendingQuestion.Status.PENDING
-    ).update(
-        status=PendingQuestion.Status.EXPIRED,
-        resolved_at=current,
-        updated_at=current,
-    )
+        # Red de seguridad: si una pendiente con enseñanza diferida se cierra
+        # sin que su respuesta la haya resuelto, la diferida no queda viva.
+        _expire_deferred_for_pending(resolved_rows)
+    if preserve_active:
+        for row in PendingQuestion.objects.filter(
+            conversation=conversation, status=PendingQuestion.Status.PENDING
+        ):
+            row.attempts = (row.attempts or 0) + 1
+            row.save(update_fields=["attempts", "updated_at"])
+        if pending_plan is None:
+            return None
+    else:
+        # Cualquier pendiente viva restante es un tema nuevo: caduca en silencio.
+        remaining_rows = list(
+            PendingQuestion.objects.filter(
+                conversation=conversation, status=PendingQuestion.Status.PENDING
+            )
+        )
+        _expire_deferred_for_pending(remaining_rows)
+        PendingQuestion.objects.filter(
+            pk__in=[row.pk for row in remaining_rows],
+            status=PendingQuestion.Status.PENDING,
+        ).update(
+            status=PendingQuestion.Status.EXPIRED,
+            resolved_at=current,
+            updated_at=current,
+        )
     if pending_plan is None:
         return None
     row = create_pending_row(pending_plan, conversation, owner_id, now=current)

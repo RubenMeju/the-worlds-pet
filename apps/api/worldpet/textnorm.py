@@ -19,13 +19,14 @@ _LANGUAGE_TAG_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
 
 # Puntuación final que se retira del término normalizado (consciente del
 # script: incluye puntuación CJK y el signo de interrogación árabe).
-_TRAILING_PUNCTUATION = ".!?…,。！？،؛؞؟·:;"
+# Incluye los signos invertidos españoles ¿¡: quien cierra con «¿» pegado a
+# la palabra («…sobre un coche¿») no debe perder el término buscado.
+_TRAILING_PUNCTUATION = ".!?…,。！？،؛؞؟·:;¿¡"
+_LEADING_PUNCTUATION = "¿¡"
 
 # Lenguas habitualmente RTL (el ``dir`` final lo decide el frontend por
 # locale; esto solo clasifica la etiqueta).
-_RTL_PRIMARY_SUBTAGS = frozenset(
-    {"ar", "dv", "fa", "he", "ks", "ku", "ps", "sd", "ug", "ur", "yi"}
-)
+_RTL_PRIMARY_SUBTAGS = frozenset({"ar", "dv", "fa", "he", "ks", "ku", "ps", "sd", "ug", "ur", "yi"})
 
 
 def canonicalize_language_tag(tag: str | None) -> str | None:
@@ -68,6 +69,38 @@ def preserve_original(text: str) -> str:
     return unicodedata.normalize("NFC", text).strip()
 
 
+# Muletillas conversacionales delante de la pregunta real («entonces dime
+# …», «y quién puede…»): no deben ocultar el interrogativo imperativo.
+DISCOURSE_LEADS = frozenset(
+    {
+        "entonces",
+        "y",
+        "e",
+        "vale",
+        "bueno",
+        "pues",
+        "oiga",
+        "oye",
+        "mira",
+        "escucha",
+        "ah",
+        "so",
+        "and",
+        "also",
+        "well",
+        "ok",
+    }
+)
+
+
+def strip_discourse_leads(clean: str) -> str:
+    """Quita muletillas iniciales de una pregunta ya normalizada/plegada."""
+    tokens = clean.split()
+    while tokens and tokens[0].strip(",.;:") in DISCOURSE_LEADS:
+        tokens = tokens[1:]
+    return " ".join(tokens)
+
+
 def normalized_term(text: str) -> str:
     """Término normalizado para búsqueda (índice ``(language, normalized_term)``).
 
@@ -79,6 +112,9 @@ def normalized_term(text: str) -> str:
     collapsed = " ".join(folded.split())
     while collapsed and collapsed[-1] in _TRAILING_PUNCTUATION:
         collapsed = collapsed[:-1]
+    collapsed = collapsed.strip()
+    while collapsed and collapsed[0] in _LEADING_PUNCTUATION:
+        collapsed = collapsed[1:].lstrip()
     return collapsed.strip()
 
 
@@ -151,11 +187,7 @@ def _singularize_en(token: str) -> str:
         return token[:-3] + "y"
     if token.endswith(("ches", "shes", "sses", "xes", "zes")):
         return token[:-2]
-    if (
-        token.endswith("s")
-        and not token.endswith(("ss", "us", "is"))
-        and len(token) > 2
-    ):
+    if token.endswith("s") and not token.endswith(("ss", "us", "is")) and len(token) > 2:
         return token[:-1]
     return token
 
@@ -243,9 +275,7 @@ def _is_non_space_script_char(char: str) -> bool:
     )
 
 
-def term_matches(
-    normalized_alias: str, normalized_question: str, language: str | None
-) -> bool:
+def term_matches(normalized_alias: str, normalized_question: str, language: str | None) -> bool:
     """True si el alias (o su variante singular/plural) aparece en la pregunta.
 
     Misma disciplina que la búsqueda exacta: token completo en escrituras
@@ -259,9 +289,7 @@ def term_matches(
             return True
         if " " in variant and variant in normalized_question:
             return True
-        if any(_is_non_space_script_char(c) for c in variant) and (
-            variant in normalized_question
-        ):
+        if any(_is_non_space_script_char(c) for c in variant) and (variant in normalized_question):
             return True
     return False
 
@@ -310,6 +338,7 @@ ES_EN_EQUIVALENTS: dict[str, str] = {
     "nieve": "snow",
     "viento": "wind",
     "manzana": "apple",
+    "volar": "fly",
     "pan": "bread",
     "leche": "milk",
     "queso": "cheese",
@@ -334,6 +363,7 @@ def spanish_equivalent(normalized_term_en: str) -> str | None:
     singular = _single_token_singular(normalized_term_en, "en")
     return _EN_ES_EQUIVALENTS.get(singular) if singular else None
 
+
 # --- Sinónimos léxicos ES/EN controlados (Fase 5) -----------------------------
 # Expansión de búsqueda únicamente: no crea alias ni fusiona conceptos. Si dos
 # conceptos distintos coinciden en el mismo grupo, la recuperación conserva
@@ -346,14 +376,28 @@ _SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("medico", "doctor", "doctora", "physician"),
     ("casa", "hogar", "home", "house"),
     ("libro", "book", "volume"),
+    # Acción volar: formas verbales/adjetivales frecuentes en enseñanzas
+    # («vuela», «juguete volador», «se eleva») deben poder enlazar con el
+    # concepto acción existente en vez de inventar flying/rise paralelos.
+    (
+        "volar",
+        "vuela",
+        "vuelan",
+        "volador",
+        "voladora",
+        "elevarse",
+        "eleva",
+        "fly",
+        "flies",
+        "flying",
+    ),
+    ("pedalear", "pedalea", "pedalean", "pedaleando", "pedaleamos"),
 )
 
 
 def _synonym_fold(text: str) -> str:
     decomposed = unicodedata.normalize("NFD", (text or "").casefold())
-    return " ".join(
-        "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").split()
-    )
+    return " ".join("".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").split())
 
 
 _SYNONYM_INDEX: dict[str, tuple[int, frozenset[str]]] = {}

@@ -21,7 +21,7 @@ from enum import StrEnum
 
 from . import private_memory, self_model
 from .moderation import ModerationDecision, pre_moderate, response_text
-from .textnorm import canonicalize_language_tag
+from .textnorm import canonicalize_language_tag, strip_discourse_leads
 
 
 class Intent(StrEnum):
@@ -293,6 +293,32 @@ _QUESTION_PREFIX_RE = re.compile(
 )
 
 
+def looks_like_question(text: str) -> bool:
+    """True si el texto parece una pregunta, con o sin signos ¿?.
+
+    Además del interrogativo inicial, reconoce la pregunta tras
+    muletillas («entonces dime todo lo que conoces q puede volar») y
+    los arranques imperativos de petición («dime», «cuéntame», «sabes»).
+    Sin marcas ni arranque interrogativo sigue siendo enseñanza: «entonces
+    un caballo puede volar» es ambiguo y lo decide el extractor.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    if _has_question_mark(raw):
+        return True
+    folded = " ".join(_fold(raw).split())
+    candidate = strip_discourse_leads(_clean_folded(folded))
+    if not candidate:
+        return False
+    tokens = candidate.split(" ")
+    if tokens and tokens[0] in _INTERROGATIVES:
+        return True
+    if any(candidate.startswith(prefix) for prefix in _QUESTION_STARTS):
+        return True
+    return bool(_QUESTION_PREFIX_RE.match(candidate))
+
+
 def detect_intent(text: str) -> Intent:
     """Intención determinista (ES/EN) sin IA; por defecto, enseñanza."""
     raw = (text or "").strip()
@@ -312,14 +338,7 @@ def detect_intent(text: str) -> Intent:
         return Intent.SOCIAL
     if social_topic(raw) is not None:
         return Intent.SOCIAL
-    if _has_question_mark(raw):
-        return Intent.QUESTION
-    tokens = clean.split(" ")
-    if tokens and tokens[0] in _INTERROGATIVES:
-        return Intent.QUESTION
-    if any(clean.startswith(prefix) for prefix in _QUESTION_STARTS):
-        return Intent.QUESTION
-    if _QUESTION_PREFIX_RE.match(clean):
+    if looks_like_question(raw):
         return Intent.QUESTION
     return Intent.TEACH
 
