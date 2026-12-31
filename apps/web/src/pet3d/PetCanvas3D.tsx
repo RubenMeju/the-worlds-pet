@@ -34,6 +34,7 @@ import {
   IdleScheduler,
   clipPlanForAction,
   idleBaseClip,
+  lieRestPhase,
   type ClipName,
   type IdlePick,
   type IdleSequenceId,
@@ -881,6 +882,12 @@ export function PetCanvas3D({
           }
         }
 
+        // Si la secuencia de idle es `lie_rest`, la acción visible sigue siendo
+        // `idle`, pero el cuerpo está dormido o despertando: orbe y cara deben
+        // acompañar a la etapa real (no a `currentAction`).
+        const napPhase = lieRestPhase(idleAct);
+        const orbAction = napPhase === "sleeping" ? "sleep" : currentAction;
+
         // Puntero suavizado (para mirada/cámara)
         if (!reducedMotion) {
           pointerX += (pointerTargetX - pointerX) * (1 - Math.exp(-dt * 4));
@@ -897,41 +904,41 @@ export function PetCanvas3D({
         // Fuego del orbe: pulso, intensidad y chispas orbitales según estado.
         if (orbRig) {
           const baseEnergy =
-            currentAction === "learn"
+            orbAction === "learn"
               ? 1.7
-              : currentAction === "play"
+              : orbAction === "play"
                 ? 1.45
-                : currentAction === "happy" || currentAction === "affection"
+                : orbAction === "happy" || orbAction === "affection"
                   ? 1.35
-                  : currentAction === "thinking"
+                  : orbAction === "thinking"
                     ? 1.3
-                    : currentAction === "listening"
+                    : orbAction === "listening"
                       ? 1.2
-                      : currentAction === "eat"
+                      : orbAction === "eat"
                         ? 1.1
-                        : currentAction === "sleep"
+                        : orbAction === "sleep"
                           ? 0.55
-                          : currentAction === "error"
+                          : orbAction === "error"
                             ? 0.62
                             : 1;
           const energyFactor = 0.72 + 0.28 * (energyNow / 100);
           const energyLevel = baseEnergy * energyFactor;
           const speed =
-            currentAction === "thinking"
+            orbAction === "thinking"
               ? 4.4
-              : currentAction === "learn"
+              : orbAction === "learn"
                 ? 5.4
-                : currentAction === "play"
+                : orbAction === "play"
                   ? 4.6
-                  : currentAction === "sleep"
+                  : orbAction === "sleep"
                     ? 0.8
                     : 2.1;
           const pulse = reducedMotion ? 0.55 : 0.5 + 0.5 * Math.sin(t * speed);
           const sinceAction = (now - actionSince) / 1000;
           const burst =
-            currentAction === "learn" ||
-            currentAction === "play" ||
-            currentAction === "affection"
+            orbAction === "learn" ||
+            orbAction === "play" ||
+            orbAction === "affection"
               ? Math.exp(-sinceAction * 1.3)
               : 0;
           orbRig.glowOuter.scale.setScalar(
@@ -952,7 +959,7 @@ export function PetCanvas3D({
           for (const spark of orbRig.sparks) {
             const a =
               spark.angle +
-              t * spark.speed * (currentAction === "thinking" ? 1.9 : 1) +
+              t * spark.speed * (orbAction === "thinking" ? 1.9 : 1) +
               burst * 4;
             const r =
               spark.radius *
@@ -1012,10 +1019,27 @@ export function PetCanvas3D({
             env,
           );
         }
+        // `lie_rest` (idle): la cara sigue a la etapa de sueño aunque
+        // `currentAction` sea "idle". Dormido = preset sleep; al despertar =
+        // mismo overlay que `wake_stretch` tras la acción sleep.
+        if (napPhase === "sleeping") {
+          target = resolveGesture("sleep").face;
+        } else if (napPhase === "waking") {
+          const mtime = mixer?.time ?? mt;
+          const progress = clamp01(
+            1 - ((idleAct?.endsAtMixer ?? mtime) - mtime) / (CLIPS.wake_stretch.durationMs / 1000),
+          );
+          const env = Math.sin(Math.PI * progress);
+          target = addMorphs(
+            target,
+            { half: 0.28, brow_up: 0.15, yawn: progress < 0.55 ? 0.4 : 0 },
+            env,
+          );
+        }
 
         // Mirada viva (saccades + contacto visual + puntero)
         let gazeMode: GazeMode = "fixed";
-        if (!reducedMotion) {
+        if (!reducedMotion && !napPhase) {
           if (currentAction === "idle") gazeMode = "idle";
           else if (currentAction === "listening") gazeMode = "listening";
           else if (currentAction === "speaking") gazeMode = "speaking";

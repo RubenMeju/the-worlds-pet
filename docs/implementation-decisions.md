@@ -1159,7 +1159,7 @@ Mejora real de la mascota (sin parches): Pip V4 deja de ser un modelo rígido y
 pasa a ser un personaje animado por capas con esqueleto, clips autorales y
 procedimiento en runtime. Sin cambios de contrato de API.
 
-- **Blender (`art/mascot-design/pip-baby-v4/build_pip_v4_character.py`):**
+- **Blender (`art/mascot-design/legado/pip-baby-v4/build_pip_v4_character.py`):**
   esqueleto de 23 huesos (`root/hips/spine/chest/neck/head`, orejas y patas
   con 2 huesos por lado, antena/orbe y cola y bufanda con cadenas de 3), pesos
   reproducibles (rígidos para cara, gradiente para torso, distancia a segmentos
@@ -1183,7 +1183,7 @@ procedimiento en runtime. Sin cambios de contrato de API.
   vitalFace, gaze, springs, lip-sync); **103 tests frontend verdes**,
   typecheck y build limpios; comprobación real en Chromium headless con
   WebGL sobre las 13 acciones + despertar, sin errores de consola y con hojas
-  de contacto en `art/mascot-design/pip-baby-v4/renders/v4_anim/` y capturas
+  de contacto en `art/mascot-design/legado/pip-baby-v4/renders/v4_anim/` y capturas
   de runtime.
 
 ### S4c — Cuello/cabeza anatómicos y capa base idempotente (30 dic 2026)
@@ -1303,7 +1303,7 @@ activo Pip V4. Sin cambios de contrato de producto.
 - **Documentación:** recuentos reales (30 morphs, 37 huesos, 28 clips
   corporales + 23 faciales portables), notas de estado de `web-visual.md` y
   `SOURCE_MANIFEST.md`; informe de cierre en
-  `art/mascot-design/pip-baby-v4/FASE8_REPORT.md`.
+  `art/mascot-design/legado/pip-baby-v4/FASE8_REPORT.md`.
 - **UX móvil:** `.pet-frame` pasa de `min(100%, 15rem, 23dvh)` a
   `min(100%, 17rem, 30dvh)` en ≤44rem (Meli pasa de 194×168 a 253×219 px en
   390×844, sin overflow y con el chat operativo).

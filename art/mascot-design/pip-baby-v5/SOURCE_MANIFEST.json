@@ -1,9 +1,10 @@
 {
   "files": {
-    "apps/web/public/pet/pip-baby-v5-rig.glb": "607eb5815bdb05f6f48df6e525d141698729f650a4ea6a2a8b4a538f7d52dc86",
-    "art/mascot-design/pip-baby-v5/pip_baby_v5_base.blend": "0eba663ebcd803d83689b21c8990e133782996799613974e7ccf61dada7f8c90",
-    "art/mascot-design/pip-baby-v5/pip_baby_v5_character.blend": "530ebdbf16c89f5f169961cfc2564e3082702082e16cfb9dc7b720d3ec10dcfc",
-    "art/mascot-design/pip-baby-v5/pip_baby_v5_character_master.blend": "66ae99c8003fed6168bf71f36a50b014a1e28a180390388f1a5e06cb1982ac6e",
-    "art/mascot-design/pip-baby-v5/pip_baby_v5_rig.glb": "607eb5815bdb05f6f48df6e525d141698729f650a4ea6a2a8b4a538f7d52dc86"
+    "apps/web/public/pet/pip-baby-v5-rig.glb": "fbdc0a07c64c2badb32c83269d7593cd53d3520524782e24de5e93021ef8474b",
+    "art/mascot-design/pip-baby-v5/sources/pip_baby_v5_base.blend": "0eba663ebcd803d83689b21c8990e133782996799613974e7ccf61dada7f8c90",
+    "art/mascot-design/pip-baby-v5/sources/pip_baby_v5_character.blend": "daf12527f0f80438c6bd6bd84069724eec29d449aff711c24c24be4e41f46ac2",
+    "art/mascot-design/pip-baby-v5/build_glb.py": "874b0f872cf81edbe323b1a90f61b751afcf4fc364f375bb2aea4aa01f2fb02d",
+    "art/mascot-design/pip-baby-v5/face_clips.py": "0131f2bc4d8d595e8278b6b63019ffcb09eaf2f0d0d647b66de04723253e07b1",
+    "art/mascot-design/pip-baby-v5/sync_from_glb.py": "50267d6c5e328af5c2c35aa8426797c4f5d484d166324d8e78fbf54987cc2391"
   }
 }

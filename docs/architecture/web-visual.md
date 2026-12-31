@@ -6,10 +6,10 @@ Referencia: `ejemplo.png`. La web se plantea como un **cuento nocturno full-blee
 > mascotas», el desplegable de evaluación, los avatares de criaturas
 > alternativas y el toggle 3D/2D descritos en las fases 2 y 5 eran
 > **temporales de evaluación** y **ya no existen en runtime**. La UI es solo
-> **Meli / Pip V4** (`/pet/pip-baby-v4-rig.glb?v=9` + póster WebP/PNG de
+> **Meli / Pip V5 final** (`/pet/pip-baby-v5-rig.glb?v=8` + póster WebP/PNG de
 > respaldo), con mundo por fases del día, constelación, estrella de deseo,
-> sonido opcional y paseo DOM. El activo tiene 30 morphs, 37 huesos y 51 clips
-> (28 corporales + 23 faciales portables). Ver `PROJECT_SPEC.md`
+> sonido opcional y paseo DOM. El activo tiene 30 morphs, 52 huesos y 54 clips
+> (31 corporales + 23 faciales portables). Ver `PROJECT_SPEC.md`
 > §6.2/§11 y `docs/architecture/pet-gestures.md`.
 
 ## Fases aplicadas
@@ -25,8 +25,8 @@ Referencia: `ejemplo.png`. La web se plantea como un **cuento nocturno full-blee
 
 ## Recursos visuales
 
-- **Póster / fallback 2D** (`apps/web/public/pet/pip-poster.webp` con respaldo `pip-poster.png`): render transparente de Pip V4 para la carga y el error; el CSS usa `image-set()` con fallback PNG.
-- **Avatares**: `/pet/avatars/pip-v4.png` se conserva como recurso de arte; no hay selector de criaturas en runtime.
+- **Póster / fallback 2D** (`apps/web/public/pet/pip-poster.webp` con respaldo `pip-poster.png`): render transparente de Pip V5 final para la carga y el error; el CSS usa `image-set()` con fallback PNG.
+- **Avatar**: `/pet/avatars/pip-v5.png` (render del V5 final); no hay selector de criaturas en runtime.
 - **Fuentes** (`apps/web/public/fonts/`): Fredoka 500/600/700 y Nunito 400/600/700/800 (OFL, subconjunto latino, woff2) enlazadas desde `index.html`; sin CDN. Se precargan Fredoka 600 y Nunito 400/700.
 - **Marca**: `Logo.tsx` (patita multicolor), `favicon.svg`.
 

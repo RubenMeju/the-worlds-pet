@@ -77,11 +77,13 @@ export const VISEME_MORPHS = [
 export type VisemeId = (typeof VISEME_MORPHS)[number];
 
 /**
- * Morphs del rig facial y corporal de Pip V4 (`pip-baby-v4-rig.glb`, generado
- * por `build_pip_v4_character.py`): párpados, cejas, boca, mirada, bostezo y
- * postura (`joy`, `perk`, `droop`, `yawn` ya existen en el GLB; 30 morphs: 22 base + 7 visemas + `jaw_open`).
+ * Morphs del rig facial y corporal de Pip V5 (heredados del rig facial V4 y
+ * conservados en `pip-baby-v5-rig.glb`): párpados, cejas, boca, mirada,
+ * bostezo y postura. 30 morphs: 22 base + 7 visemas + `jaw_open`.
+ * Los nombres internos de nodos/materiales del GLB (`PipV4_*`) se mantienen
+ * por compatibilidad con el runtime y la asimetría facial.
  */
-export const PIP_V4_RIG_MORPHS: readonly string[] = [
+export const PIP_V5_RIG_MORPHS: readonly string[] = [
   "blink",
   "half",
   "sleepy",
@@ -115,18 +117,19 @@ export const PIP_V4_RIG_MORPHS: readonly string[] = [
 ];
 
 /**
- * Única criatura del producto. Activo **V5**: cuerpo cuadrúpedo orgánico,
- * 4 patas articuladas, esqueleto de 52 huesos y 28 clips reautorados.
- * `?v=7`: segunda ronda — gestos de hombros/dedos en tres clips, punta de cola
- * con física secundaria y asimetría facial ampliada; resto de clips intacto.
+ * Única criatura del producto. Activo **V5 final**: cuerpo cuadrúpedo
+ * orgánico, 4 patas articuladas, esqueleto de 52 huesos y 31 clips corporales
+ * (más 16 `face_*` + 7 visemas portables en el GLB).
+ * `?v=8`: cierre de integración — GLB regenerado desde la fuente canónica
+ * (`build_glb.py`), mismo contrato de 54 clips; póster y avatar V5.
  * El póster `/pet/pip-poster.png` es el fallback 2D y la carga previa.
  */
-export const PIP_V4: PetCreature = {
+export const PIP_V5: PetCreature = {
   id: "pip-v5",
   label: "Meli",
-  url: "/pet/pip-baby-v5-rig.glb?v=7",
-  avatar: "/pet/avatars/pip-v4.png?v=2",
-  morphs: PIP_V4_RIG_MORPHS,
+  url: "/pet/pip-baby-v5-rig.glb?v=8",
+  avatar: "/pet/avatars/pip-v5.png?v=1",
+  morphs: PIP_V5_RIG_MORPHS,
 };
 
 /** Movimiento procedural de la raíz que acompaña a un gesto facial. */

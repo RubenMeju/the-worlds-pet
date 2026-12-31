@@ -41,7 +41,7 @@ conversacional y viva: la criatura escucha y responde por chat o por **voz**, re
 cada persona en privado lo que le ha contado, y **pregunta de forma natural** cuando
 detecta que le falta un dato para entender mejor lo que la comunidad le enseña (§8).
 Su nombre definitivo es **Meli**, viene del planeta **Valo** y su representación
-definitiva es **Pip V4** (§11/§17); su autoconocimiento (identidad, origen, edad
+definitiva es **Pip V5** (§11/§17); su autoconocimiento (identidad, origen, edad
 terrestre y de Valo, capacidades y estado) se responde de forma determinista sin IA
 desde `self_model.py` (§17 P-06). La fecha de «nacimiento» de la fila de la mascota
 sigue siendo dato de arranque del operador (§17 P-06).
@@ -239,7 +239,7 @@ desarrollo y el definitivo en producción se decide en la Fase 7 (§17 P-01/P-12
 
 Una sola experiencia centrada en la mascota, no un panel de administración:
 
-- **Escenario 3D** con **Pip V4** como única criatura (sin selector de mascotas ni
+- **Escenario 3D** con **Pip V5** como única criatura (sin selector de mascotas ni
   herramientas de evaluación visibles), sus animaciones y su estado emocional (§11).
 - **Zona de interacción única y conversacional:** un solo campo para hablar con Meli
   por texto o por **voz** (micrófono *push-to-talk*, audio efímero en memoria, sin
@@ -740,7 +740,7 @@ locales sin servicios en la nube (decisión v0.6, §3.14):
 
 La representación definitiva es **3D en el navegador** (no imagen estática ni SVG) con
 **Three.js vanilla** (sin React Three Fiber), decidido en el prototipo (v0.6, §17
-P-05). La criatura es **una sola: Pip V4** (`pip-baby-v4-rig.glb`, licencia del
+P-05). La criatura es **una sola: Pip V5** (`pip-baby-v5-rig.glb`, licencia del
 proyecto, rig de 30 morphs: párpados, cejas, boca, mirada, visemas y mandíbula). No hay selector de
 mascotas ni criaturas alternativas en el runtime; los assets temporales de evaluación
 se retiran de `public/` (las fuentes de arte quedan en `art/`). El contrato de
@@ -953,7 +953,7 @@ Incremental y verificable; no adelantar fases secundarias antes de validar el n�
   proveedor real y registrado, y primeras pruebas cruzadas adicionales con otros scripts
   (p. ej. `zh-Hans`, árabe RTL) en la medida en que el proveedor los verifique (§16).
   Nada de esto exige rediseñar el backend: las piezas de la Fase 1 ya son las de Django.
-- **Fase 3 — Mascota 3D (v0.6: Pip V4 único):** Three.js vanilla y **Pip V4** (GLB con
+- **Fase 3 — Mascota 3D (v0.6: Pip V4 único):** Three.js vanilla y **Pip V5** (GLB con
   30 morphs, 37 huesos y 51 clips) como única criatura; director de animación por capas con
   estados `listening/thinking/speaking/happy/learn/curious/confused/error/sleep` y
   acciones de cuidado; **boca sincronizada al hablar** (nivel real del TTS o reloj de

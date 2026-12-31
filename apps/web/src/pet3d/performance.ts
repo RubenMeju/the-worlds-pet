@@ -2,7 +2,7 @@ import type { PetAction } from "./PetViewport.js";
 import type { PersonalityBands } from "./expressions.js";
 
 /**
- * Contrato de clips de Pip V4 (GLB con esqueleto + 28 clips corporales (21 de actuación + 7 de locomoción)).
+ * Contrato de clips de Pip V5 final (GLB con esqueleto + 31 clips corporales: actuación, descanso y locomoción).
  * La cara y el lip-sync no van en los clips: los superpone el runtime.
  * Datos puros y deterministas (sin Three.js ni DOM) para poder testearlos.
  */
@@ -64,6 +64,31 @@ export type IdleSequenceId = "sit_rest" | "lie_rest";
 export type IdlePick =
   | { kind: "clip"; clip: OneShotIdleClip }
   | { kind: "sequence"; id: IdleSequenceId };
+
+/** Fase de sueño de una secuencia `lie_rest` elegida por el scheduler de idle. */
+export type LieRestPhase = "sleeping" | "waking" | null;
+
+export interface LieRestLike {
+  kind: "clip" | IdleSequenceId;
+  stages: ReadonlyArray<{ clip: ClipName }>;
+  index: number;
+}
+
+/**
+ * Durante `lie_rest` la acción visible sigue siendo `idle`, así que la cara de
+ * dormir no puede depender de `currentAction === "sleep"`. Esta función pura
+ * decide si la etapa actual debe mostrar la cara de sueño, la de despertar o
+ * ninguna (p. ej. `sit_rest`).
+ */
+export function lieRestPhase(
+  idle: LieRestLike | null | undefined,
+): LieRestPhase {
+  if (!idle || idle.kind !== "lie_rest") return null;
+  const clip = idle.stages[idle.index]?.clip;
+  if (clip === "sleep_enter" || clip === "sleep_loop") return "sleeping";
+  if (clip === "wake_stretch") return "waking";
+  return null;
+}
 
 export interface ClipInfo {
   durationMs: number;

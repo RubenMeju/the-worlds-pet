@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,6 +29,20 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def is_tracked(rel: str) -> bool:
+    """Un clon limpio solo tendrá el archivo si está versionado en git."""
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(ROOT), "ls-files", "--error-unmatch", rel],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError:
+        return True  # sin git disponible: se confía en la comprobación de existencia
+    return r.returncode == 0
+
+
 def main() -> int:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     errors = 0
@@ -35,6 +50,12 @@ def main() -> int:
         path = ROOT / rel
         if not path.exists():
             print(f"MISSING {rel}")
+            errors += 1
+            continue
+        if not is_tracked(rel):
+            print(
+                f"UNTRACKED {rel} (el manifiesto no puede apuntar a archivos ignorados)"
+            )
             errors += 1
             continue
         actual = sha256(path)

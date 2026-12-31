@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PIP_V4, PIP_V4_RIG_MORPHS, VISEME_MORPHS } from "./expressions.js";
+import { PIP_V5, PIP_V5_RIG_MORPHS, VISEME_MORPHS } from "./expressions.js";
 import { CLIPS } from "./performance.js";
 
 const GLB_PATH = fileURLToPath(
@@ -30,7 +30,7 @@ describe("contrato GLB ↔ runtime (Fase 7)", () => {
     for (const m of json.meshes ?? []) {
       for (const n of m.extras?.targetNames ?? []) morpNames.add(n);
     }
-    expect([...morpNames].sort()).toEqual([...PIP_V4_RIG_MORPHS].sort());
+    expect([...morpNames].sort()).toEqual([...PIP_V5_RIG_MORPHS].sort());
   });
 
   it("todas las acciones de CLIPS y los 23 clips faciales portables están en el GLB", () => {
@@ -67,7 +67,7 @@ describe("contrato GLB ↔ runtime (Fase 7)", () => {
     }
   });
 
-  it("PIP_V4 apunta al GLB V5 versionado", () => {
-    expect(PIP_V4.url).toBe("/pet/pip-baby-v5-rig.glb?v=7");
+  it("PIP_V5 apunta al GLB V5 versionado", () => {
+    expect(PIP_V5.url).toBe("/pet/pip-baby-v5-rig.glb?v=8");
   });
 });

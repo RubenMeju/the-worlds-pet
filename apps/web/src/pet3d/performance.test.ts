@@ -4,6 +4,7 @@ import {
   IdleScheduler,
   clipPlanForAction,
   idleBaseClip,
+  lieRestPhase,
 } from "./performance.js";
 import { GazeSystem } from "./gaze.js";
 import { SpringTriple, SpringValue } from "./springs.js";
@@ -47,6 +48,22 @@ describe("contrato de clips (GLB Pip V4 production rig)", () => {
     expect(idleBaseClip(100, "neutral")).toBe("idle_breath");
     expect(idleBaseClip(20, "neutral")).toBe("idle_bored");
     expect(idleBaseClip(100, "sleepy")).toBe("idle_bored");
+  });
+
+  it("lie_rest expone su fase de sueño aunque la acción visible sea idle", () => {
+    const stages = [
+      { clip: "sleep_enter" as const },
+      { clip: "sleep_loop" as const },
+      { clip: "wake_stretch" as const },
+    ];
+    expect(lieRestPhase(null)).toBeNull();
+    expect(
+      lieRestPhase({ kind: "sit_rest", stages: [{ clip: "sit_idle" }], index: 0 }),
+    ).toBeNull();
+    for (const index of [0, 1]) {
+      expect(lieRestPhase({ kind: "lie_rest", stages, index })).toBe("sleeping");
+    }
+    expect(lieRestPhase({ kind: "lie_rest", stages, index: 2 })).toBe("waking");
   });
 
   it("el planificador de idle es determinista, respeta el cooldown y no repite siempre", () => {

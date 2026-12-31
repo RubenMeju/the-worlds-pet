@@ -1,29 +1,43 @@
-# Diseño de la mascota (Pip)
+# Diseño de la mascota (Pip / Meli)
 
-Dirección de arte actual: reconstruir `ejemplo.png` (raíz del repo, local).
-El documento de diseño es `CHARACTER_DESIGN_PLAN.md`.
+El **único activo vigente** es **Pip V5 final**: reconstrucción cuadrúpeda con
+rig de 52 huesos y 54 animaciones (31 corporales + 23 faciales portables).
+Todo lo anterior está separado en `legado/` y no lo usa el runtime ni el build.
 
-## Estructura
+## Mapa rápido
 
-| Carpeta | Qué es |
-|---|---|
-| `pip-baby-v4/` | **Versión actual.** Reconstrucción artística completa; en desarrollo |
-| `versiones-anteriores/pip-baby-v1/` | Blockout original (primera pasada) |
-| `versiones-anteriores/pip-baby-v2/` | Segunda iteración medida sobre la referencia |
-| `versiones-anteriores/pip-baby-v3/` | Tercera iteración, proporciones/paleta medidas por análisis de imagen |
-| `animation-reference/` | Rig y sistema de animación rescatados de las exploraciones descartadas (`worldpet_growth.blend`, `RIGGING.md`): método reutilizable para animar a Pip |
+| Ruta | Estado | Qué es |
+|---|---|---|
+| `pip-baby-v5/` | **FINAL — usar** | Fuentes canónicas, build reproducible, QA y manifiesto. Ver [`pip-baby-v5/README.md`](pip-baby-v5/README.md). |
+| `legado/` | **HISTÓRICO — no usar** | V4, V1–V3, `animation-reference`, informes y scripts históricos. Ver [`legado/README.md`](legado/README.md). |
+| `../../apps/web/public/pet/pip-baby-v5-rig.glb` | **FINAL — runtime** | Único GLB servido por la web (`?v=8`). |
+| `../../apps/web/public/pet/pip-poster.*` y `avatars/pip-v5.png` | **FINAL — arte 2D** | Póster y avatar regenerados desde el V5 final. |
+| `../../docs/architecture/pet-gestures.md` | **FINAL — contrato** | Contrato vigente de gestos, clips y runtime. |
+| `../../docs/archivo/pet-gestures-v4.md` | **HISTÓRICO** | Contrato y bitácora V4 congelados. |
 
-## Qué entra en git y qué no
+## Regla de oro
 
-Entran las **fuentes**: scripts `build_*.py` (reproducen blend, GLB y renders),
-informes y manifiestos `*.md`, y las texturas JPG de V4. Desde la Fase 8 de la
-auditoría (31 dic 2026) también se versionan los tres `.blend` fuente de V4
-(`pip_baby_v4.blend`, `pip_baby_v4_rig.blend`, `pip_baby_v4_character.blend`),
-para que un clon nuevo pueda regenerar el GLB; ver
-`pip-baby-v4/SOURCE_MANIFEST.md`. No entran los binarios derivados: renders PNG,
-`.blend1`, `_backups/` ni los GLB de `art/` — los GLB que usa la web son copias
-idénticas en `apps/web/public/pet/`.
+Solo `pip-baby-v5/` construye el activo. `legado/` es solo consulta: no se
+importa desde el build, no se valida en CI y no se sirve en `apps/web/public/`.
 
-Ojo: `animation-reference/round-03/worldpet_growth.blend` no tiene script que
-lo regenere; es la única copia local del rig rescatado. Mantener respaldo
-fuera del repo.
+## Cómo regenerar y verificar el activo final
+
+```bash
+flatpak run org.blender.Blender -b -P art/mascot-design/pip-baby-v5/build_glb.py
+python3 art/mascot-design/pip-baby-v5/verify_glb_v5.py
+python3 art/mascot-design/pip-baby-v5/verify_sources.py
+flatpak run org.blender.Blender -b -P art/mascot-design/pip-baby-v5/qa_v5.py
+```
+
+## Qué pasó con lo anterior
+
+- **V4** (cuerpo bípedo-sentado de 37 huesos, 28 clips): legado. Sus scripts,
+  informes y texturas pequeños están en `legado/pip-baby-v4/`; sus `.blend`
+  salieron del HEAD y se recuperan del tag `pip-v4-legado`.
+- **V1–V3** (blockouts): legado en `legado/versiones-anteriores/`.
+- **`animation-reference/`** (rig de crecimiento rescatado): legado en
+  `legado/animation-reference/`.
+- **Histórico V5** (worklog del plan maestro, informes FASE13–16, scripts de
+  autoría inicial y `character.blend` de Fase 16): `legado/pip-baby-v5-historico/`.
+- **Copias locales** (`backups/`, `_backups/`, `*.blend1`, máster, `pre_*`,
+  renders, GLBs duplicados): fuera del repo; ver `legado/README.md`.

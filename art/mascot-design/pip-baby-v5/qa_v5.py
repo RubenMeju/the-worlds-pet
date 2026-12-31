@@ -27,8 +27,8 @@ import bpy
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BLEND = os.path.join(HERE, "pip_baby_v5_character.blend")
-OUT = os.path.join(HERE, "qa_v5_report.json")
+BLEND = os.path.join(HERE, "sources", "pip_baby_v5_character.blend")
+OUT = os.path.join(HERE, "qa", "qa_v5_report.json")
 FPS = 30
 STUDIO = {"PipV4_Backdrop", "PipV4_Stage"}
 
