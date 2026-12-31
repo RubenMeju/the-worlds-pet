@@ -176,8 +176,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Validate GLB asset contract
+      - name: Validate GLB asset contract (V4 legado)
         run: python3 art/mascot-design/pip-baby-v4/verify_glb.py apps/web/public/pet/pip-baby-v4-rig.glb
+      - name: Validate GLB V5 asset contract
+        run: python3 art/mascot-design/pip-baby-v5/verify_glb_v5.py apps/web/public/pet/pip-baby-v5-rig.glb
       - name: Verify source asset manifest
         run: python3 art/mascot-design/pip-baby-v4/verify_sources.py
       - name: Validator negative tests

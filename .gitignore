@@ -21,6 +21,8 @@ coverage/
 !art/mascot-design/pip-baby-v4/pip_baby_v4.blend
 !art/mascot-design/pip-baby-v4/pip_baby_v4_rig.blend
 !art/mascot-design/pip-baby-v4/pip_baby_v4_character.blend
+!art/mascot-design/pip-baby-v5/pip_baby_v5_base.blend
+!art/mascot-design/pip-baby-v5/pip_baby_v5_character.blend
 *.blend1
 art/**/*.png
 art/**/*.glb
@@ -28,3 +30,9 @@ art/**/*.glb
 art/**/_backups/
 art/**/renders/
 /ejemplo.png
+
+# Muestras locales de audición de voz (se regeneran con scripts/audition_voice.py)
+/apps/voice/samples/
+
+# Configuración local del editor
+/.vscode/

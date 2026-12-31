@@ -566,8 +566,8 @@ F3_FACIAL_PRESETS = {
         "perk": 0.3,
     },
     "sleep": {
-        "sleepy": 0.95,
-        "half": 0.15,
+        "blink": 0.92,
+        "sleepy": 0.1,
         "droop": 0.3,
         "smile": 0.05,
         "gaze_down": 0.35,
@@ -1267,6 +1267,10 @@ HEAD_CHAIN = ("spine", "chest", "neck", "head")
 # Límites acumulados de la cadena cabeza/cuello en clips (radianes, ejes
 # armadura): (rx pitch: arriba -, abajo +), (ry roll), (rz yaw).
 HEAD_CHAIN_LIMITS = ((-0.42, 0.48), (-0.42, 0.42), (-0.65, 0.65))
+# En los clips de dormir la cabeza se levanta mucho respecto al torso tumbado:
+# se permite un rango negativo mayor solo en estas animaciones.
+SLEEP_HEAD_CLIPS = {"sleep_enter", "sleep_loop", "wake_stretch"}
+HEAD_CHAIN_LIMITS_SLEEP = ((-1.35, 0.48), (-1.30, 1.30), (-0.65, 0.65))
 # Clips cuyo "mirar" lo gobierna el HeadController del runtime (ojos/puntero):
 # su aporte de yaw/roll queda como acento sutil para no duplicar el giro.
 LOOK_DRIVEN_CLIPS = {
@@ -1295,7 +1299,10 @@ def sanitize_pose(clip_name, pose):
                 out[b] = (rx, ry * 0.8, rz * 0.7)
     sums = [sum(out[b][i] for b in HEAD_CHAIN if b in out) for i in range(3)]
     scales = []
-    for i, (lo, hi) in enumerate(HEAD_CHAIN_LIMITS):
+    limits = (
+        HEAD_CHAIN_LIMITS_SLEEP if clip_name in SLEEP_HEAD_CLIPS else HEAD_CHAIN_LIMITS
+    )
+    for i, (lo, hi) in enumerate(limits):
         s = sums[i]
         scale = 1.0
         if s > hi and s > 0:
@@ -1308,6 +1315,15 @@ def sanitize_pose(clip_name, pose):
             if b in out:
                 rx, ry, rz = out[b]
                 out[b] = (rx * scales[0], ry * scales[1], rz * scales[2])
+    if clip_name in SLEEP_HEAD_CLIPS:
+        # Fase 9: al plegar las patitas traseras para tumbarse, el pie mira
+        # hacia el suelo en las poses intermedias y la punta del hueso toe
+        # lo atraviesa. Se gira el pie proporcionalmente al plegado de la
+        # pierna (0.60 rad a plegado completo), manteniendo la punta por
+        # encima del suelo; en reposo (idle) el factor es 0 y no cambia.
+        for side in ("L", "R"):
+            leg_rx = out.get(f"leg_{side}_1", (0.0, 0.0, 0.0))[0]
+            out[f"foot_{side}"] = (-0.55 if leg_rx > 0.01 else 0.0, 0.0, 0.0)
     return out
 
 
@@ -1412,30 +1428,28 @@ def define_clips(rig):
     clips = {}
 
     # --- pose de dormir compartida (sleep_enter termina aquí, sleep_loop vive aquí) ---
+    # Fase 9: Pip duerme tumbada boca abajo, como el panel de ejemplo.png:
+    # vientre y patitas delanteras en el suelo, cabeza apoyada sobre las patas
+    # (girada 3/4 hacia cámara), orejas caídas, cola recogida y antena vencida
+    # hacia su derecha con el orbe cálido junto al suelo. La raíz inclina el
+    # cuerpo ~83° y se desplaza atrás/arriba para pivotar sobre la cadera; el
+    # root_loc z deja el mínimo de la malla a +2 mm del suelo (medido en QA).
     sleep_pose = p(
-        root_loc=(0.0, 0.0, 0.001),
-        root_scale=(1.02, 1.02, 0.97),
-        hips=(0.04, 0.0, 0.0),
-        spine=(0.06, 0.0, 0.0),
-        chest=(0.05, 0.0, 0.0),
-        neck=(0.10, 0.0, 0.0),
-        head=(0.20, 0.06, 0.06),
-        ear_L_1=(0.0, -0.12, 0.0),
-        ear_L_2=(0.0, -0.22, 0.0),
-        ear_R_1=(0.0, 0.12, 0.0),
-        ear_R_2=(0.0, 0.22, 0.0),
-        arm_L_1=(0.08, 0.04, 0.0),
-        arm_L_2=(-0.10, 0.0, 0.0),
-        arm_R_1=(0.08, -0.04, 0.0),
-        arm_R_2=(-0.10, 0.0, 0.0),
-        tail_1=(0.0, -0.05, 0.0),
-        tail_2=(0.0, -0.10, 0.0),
-        tail_3=(0.0, -0.12, 0.0),
-        antenna_1=(0.0, 0.10, 0.0),
-        antenna_2=(0.0, 0.16, 0.0),
-        antenna_3=(0.0, 0.12, 0.0),
-        scarf_1=(0.02, 0.0, 0.0),
-        scarf_2=(0.03, 0.0, 0.0),
+        root=(1.5, 0.0, -1.45), root_loc=(0.45, 0.26, 0.3574),
+        root_scale=(1.03, 0.86, 1.0), hips=(0.08, 0.0, 0.0), spine=(0.1, 0.0, 0.0),
+        chest=(0.04, 0.0, 0.0), neck=(-0.505, 0.438, 0.249),
+        head=(-0.759, 0.689, 0.288), ear_L_1=(0.0, 0.28, 0.0),
+        ear_L_2=(0.0, 0.34, 0.0), ear_R_1=(0.0, -0.25, 0.0),
+        ear_R_2=(0.0, -0.3, 0.0), arm_L_1=(-0.45, 0.25, 0.0),
+        arm_L_2=(-1.75, 0.0, 0.0), hand_L=(0.25, 0.0, 0.0),
+        arm_R_1=(-0.45, -0.25, 0.0), arm_R_2=(-1.75, 0.0, 0.0),
+        hand_R=(0.25, 0.0, 0.0), leg_L_1=(0.4, 0.0, 0.0), leg_L_2=(-0.25, 0.0, 0.0),
+        foot_L=(-0.55, 0.0, 0.0), leg_R_1=(0.4, 0.0, 0.0),
+        leg_R_2=(-0.25, 0.0, 0.0), foot_R=(-0.55, 0.0, 0.0),
+        tail_1=(0.0, -0.25, 0.0), tail_2=(0.0, -0.35, 0.0),
+        tail_3=(0.0, -0.35, 0.0), antenna_1=(0.0, -1.1, 0.0),
+        antenna_2=(0.0, -1.2, 0.0), antenna_3=(0.0, -0.65, 0.0),
+        scarf_1=(0.25, 0.0, 0.0), scarf_2=(0.35, 0.0, 0.0),
     )
     clips["sleep_pose"] = sleep_pose
 
@@ -2980,72 +2994,144 @@ def define_clips(rig):
         ],
     )
 
-    # 15. sleep_enter / sleep_loop / wake_stretch
+    # 15. sleep_enter (sleep_loop lo define la Fase 2D; wake_stretch la Fase 2)
+    # Fase 12: Pip se tumba de lado sobre el vientre en 2,8 s. El cuerpo gira
+    # en el plano de la cámara (root rx=1.50, rz=-1.45) para que el lomo quede
+    # horizontal (cabeza a la izquierda, grupa a la derecha); la cadena
+    # cuello/cabeza se resuelve por clave para mantener la cara vertical hacia
+    # la cámara mientras se recuesta. Cada clave lleva root_loc z medido para
+    # no penetrar el suelo (QA de animación).
     clips["sleep_enter"] = (
         dict(loop=False, hold=True),
         [
             (0.0, idle_pose),
             (
-                0.6,
+                0.20,
                 p(
-                    root_loc=(0.0, 0.0, 0.001),
-                    root_scale=(1.005, 1.005, 0.995),
-                    hips=(0.02, 0.0, 0.0),
-                    spine=(0.03, 0.0, 0.0),
-                    chest=(0.025, 0.0, 0.0),
-                    neck=(0.05, 0.0, 0.0),
-                    head=(0.12, 0.03, 0.03),
-                    ear_L_1=(0.0, -0.02, 0.0),
-                    ear_L_2=(0.0, -0.02, 0.0),
-                    ear_R_1=(0.0, 0.02, 0.0),
-                    ear_R_2=(0.0, 0.02, 0.0),
-                    arm_L_1=(0.05, 0.02, 0.0),
-                    arm_R_1=(0.05, -0.02, 0.0),
-                    tail_1=(0.0, -0.02, 0.0),
-                    tail_2=(0.0, -0.04, 0.0),
-                    tail_3=(0.0, -0.04, 0.0),
-                    antenna_1=(0.0, 0.04, 0.0),
-                    antenna_2=(0.0, 0.06, 0.0),
-                    scarf_1=(0.01, 0.0, 0.0),
-                    scarf_2=(0.015, 0.0, 0.0),
+                    root=(0.075, 0.0, -0.0725), root_loc=(0.0225, 0.013, 0.0241),
+                    root_scale=(1.002, 0.993, 1.0), hips=(0.004, 0.0, 0.0),
+                    spine=(0.005, 0.0, 0.0), chest=(0.002, 0.0, 0.0),
+                    neck=(-0.038, 0.001, 0.023), head=(-0.058, 0.002, 0.034),
+                    ear_L_1=(0.0, -0.008, 0.0), ear_L_2=(0.0, -0.015, 0.0),
+                    ear_R_1=(0.0, 0.009, 0.0), ear_R_2=(0.0, 0.017, 0.0),
+                    arm_L_1=(-0.018, 0.029, 0.0), arm_L_2=(-0.07, 0.0, 0.0),
+                    hand_L=(0.01, 0.0, 0.0), arm_R_1=(-0.018, -0.029, 0.0),
+                    arm_R_2=(-0.07, 0.0, 0.0), hand_R=(0.01, 0.0, 0.0),
+                    leg_L_1=(0.016, 0.0, 0.0), leg_L_2=(-0.01, 0.0, 0.0),
+                    foot_L=(-0.55, 0.0, 0.0), leg_R_1=(0.016, 0.0, 0.0),
+                    leg_R_2=(-0.01, 0.0, 0.0), foot_R=(-0.55, 0.0, 0.0),
+                    tail_1=(0.0, 0.009, 0.048), tail_2=(0.0, 0.015, 0.077),
+                    tail_3=(0.0, 0.005, 0.096), antenna_1=(0.0, -0.015, 0.0),
+                    antenna_2=(0.0, -0.01, 0.0), antenna_3=(0.0, -0.026, 0.0),
+                    scarf_1=(0.01, 0.0, 0.0), scarf_2=(0.014, 0.0, 0.0),
                 ),
             ),
             (
-                1.35,
-                merge(
-                    sleep_pose,
-                    dict(
-                        head=(0.26, 0.06, 0.06),
-                        neck=(0.13, 0.0, 0.0),
-                    ),
+                0.45,
+                p(
+                    root=(0.15, 0.0, -0.145), root_loc=(0.045, 0.026, 0.0366),
+                    root_scale=(1.003, 0.986, 1.0), hips=(0.008, 0.0, 0.0),
+                    spine=(0.01, 0.0, 0.0), chest=(0.004, 0.0, 0.0),
+                    neck=(-0.06, -0.003, 0.039), head=(-0.091, -0.004, 0.058),
+                    ear_L_1=(0.0, 0.01, 0.0), ear_L_2=(0.0, 0.007, 0.0),
+                    ear_R_1=(0.0, -0.007, 0.0), ear_R_2=(0.0, -0.003, 0.0),
+                    arm_L_1=(-0.045, 0.043, 0.0), arm_L_2=(-0.175, 0.0, 0.0),
+                    hand_L=(0.025, 0.0, 0.0), arm_R_1=(-0.045, -0.043, 0.0),
+                    arm_R_2=(-0.175, 0.0, 0.0), hand_R=(0.025, 0.0, 0.0),
+                    leg_L_1=(0.04, 0.0, 0.0), leg_L_2=(-0.025, 0.0, 0.0),
+                    foot_L=(-0.55, 0.0, 0.0), leg_R_1=(0.04, 0.0, 0.0),
+                    leg_R_2=(-0.025, 0.0, 0.0), foot_R=(-0.55, 0.0, 0.0),
+                    tail_1=(0.0, -0.007, 0.045), tail_2=(0.0, -0.008, 0.072),
+                    tail_3=(0.0, -0.017, 0.09), antenna_1=(0.0, -0.083, 0.0),
+                    antenna_2=(0.0, -0.084, 0.0), antenna_3=(0.0, -0.065, 0.0),
+                    scarf_1=(0.025, 0.0, 0.0), scarf_2=(0.035, 0.0, 0.0),
                 ),
             ),
-            (2.4, sleep_pose),
-        ],
-    )
-
-    def sleep_breath(dz, head_extra, chest_extra):
-        return merge(
-            sleep_pose,
-            dict(
-                root_loc=(0.0, 0.0, 0.001 + dz),
-                root_scale=(1.02, 1.02, 0.97 + dz * 2.2),
-                spine=(0.06 + chest_extra, 0.0, 0.0),
-                chest=(0.05 + chest_extra * 1.2, 0.0, 0.0),
-                head=(0.20 + head_extra, 0.06, 0.06),
-                antenna_1=(0.0, 0.10 - head_extra * 0.5, 0.0),
-                antenna_2=(0.0, 0.16 - head_extra * 0.8, 0.0),
+            (
+                0.68,
+                p(
+                    root=(0.42, 0.0, -0.406), root_loc=(0.126, 0.0728, 0.0963),
+                    root_scale=(1.008, 0.961, 1.0), hips=(0.022, 0.0, 0.0),
+                    spine=(0.028, 0.0, 0.0), chest=(0.011, 0.0, 0.0),
+                    neck=(-0.168, 0.019, 0.111), head=(-0.251, 0.036, 0.165),
+                    ear_L_1=(0.0, 0.046, 0.0), ear_L_2=(0.0, 0.051, 0.0),
+                    ear_R_1=(0.0, -0.039, 0.0), ear_R_2=(0.0, -0.043, 0.0),
+                    arm_L_1=(-0.099, 0.071, 0.0), arm_L_2=(-0.385, 0.0, 0.0),
+                    hand_L=(0.055, 0.0, 0.0), arm_R_1=(-0.099, -0.071, 0.0),
+                    arm_R_2=(-0.385, 0.0, 0.0), hand_R=(0.055, 0.0, 0.0),
+                    leg_L_1=(0.088, 0.0, 0.0), leg_L_2=(-0.055, 0.0, 0.0),
+                    foot_L=(-0.55, 0.0, 0.0), leg_R_1=(0.088, 0.0, 0.0),
+                    leg_R_2=(-0.055, 0.0, 0.0), foot_R=(-0.55, 0.0, 0.0),
+                    tail_1=(0.0, -0.039, 0.039), tail_2=(0.0, -0.054, 0.062),
+                    tail_3=(0.0, -0.061, 0.078), antenna_1=(0.0, -0.219, 0.0),
+                    antenna_2=(0.0, -0.233, 0.0), antenna_3=(0.0, -0.143, 0.0),
+                    scarf_1=(0.055, 0.0, 0.0), scarf_2=(0.077, 0.0, 0.0),
+                ),
             ),
-        )
-
-    clips["sleep_loop"] = (
-        dict(loop=True, hold=True),
-        [
-            (0.0, sleep_pose),
-            (1.3, sleep_breath(0.006, -0.015, 0.012)),
-            (2.6, sleep_pose),
-            (3.9, sleep_breath(0.005, 0.012, -0.006)),
-            (5.2, sleep_pose),
+            (
+                1.00,
+                p(
+                    root=(0.75, 0.0, -0.725), root_loc=(0.225, 0.13, 0.1709),
+                    root_scale=(1.015, 0.93, 1.0), hips=(0.04, 0.0, 0.0),
+                    spine=(0.05, 0.0, 0.0), chest=(0.02, 0.0, 0.0),
+                    neck=(-0.297, 0.092, 0.188), head=(-0.44, 0.157, 0.27),
+                    ear_L_1=(0.0, 0.106, 0.0), ear_L_2=(0.0, 0.125, 0.0),
+                    ear_R_1=(0.0, -0.093, 0.0), ear_R_2=(0.0, -0.109, 0.0),
+                    arm_L_1=(-0.189, 0.117, 0.0), arm_L_2=(-0.735, 0.0, 0.0),
+                    hand_L=(0.105, 0.0, 0.0), arm_R_1=(-0.189, -0.117, 0.0),
+                    arm_R_2=(-0.735, 0.0, 0.0), hand_R=(0.105, 0.0, 0.0),
+                    leg_L_1=(0.168, 0.0, 0.0), leg_L_2=(-0.105, 0.0, 0.0),
+                    foot_L=(-0.55, 0.0, 0.0), leg_R_1=(0.168, 0.0, 0.0),
+                    leg_R_2=(-0.105, 0.0, 0.0), foot_R=(-0.55, 0.0, 0.0),
+                    tail_1=(0.0, -0.093, 0.029), tail_2=(0.0, -0.13, 0.046),
+                    tail_3=(0.0, -0.135, 0.058), antenna_1=(0.0, -0.445, 0.0),
+                    antenna_2=(0.0, -0.481, 0.0), antenna_3=(0.0, -0.273, 0.0),
+                    scarf_1=(0.105, 0.0, 0.0), scarf_2=(0.147, 0.0, 0.0),
+                ),
+            ),
+            (
+                1.70,
+                p(
+                    root=(1.29, 0.0, -1.247), root_loc=(0.387, 0.2236, 0.3264),
+                    root_scale=(1.026, 0.88, 1.0), hips=(0.069, 0.0, 0.0),
+                    spine=(0.086, 0.0, 0.0), chest=(0.034, 0.0, 0.0),
+                    neck=(-0.456, 0.332, 0.257), head=(-0.672, 0.531, 0.33),
+                    ear_L_1=(0.0, 0.202, 0.0), ear_L_2=(0.0, 0.244, 0.0),
+                    ear_R_1=(0.0, -0.18, 0.0), ear_R_2=(0.0, -0.214, 0.0),
+                    arm_L_1=(-0.333, 0.19, 0.0), arm_L_2=(-1.295, 0.0, 0.0),
+                    hand_L=(0.185, 0.0, 0.0), arm_R_1=(-0.333, -0.19, 0.0),
+                    arm_R_2=(-1.295, 0.0, 0.0), hand_R=(0.185, 0.0, 0.0),
+                    leg_L_1=(0.296, 0.0, 0.0), leg_L_2=(-0.185, 0.0, 0.0),
+                    foot_L=(-0.55, 0.0, 0.0), leg_R_1=(0.296, 0.0, 0.0),
+                    leg_R_2=(-0.185, 0.0, 0.0), foot_R=(-0.55, 0.0, 0.0),
+                    tail_1=(0.0, -0.18, 0.013), tail_2=(0.0, -0.251, 0.021),
+                    tail_3=(0.0, -0.254, 0.026), antenna_1=(0.0, -0.806, 0.0),
+                    antenna_2=(0.0, -0.878, 0.0), antenna_3=(0.0, -0.481, 0.0),
+                    scarf_1=(0.185, 0.0, 0.0), scarf_2=(0.259, 0.0, 0.0),
+                ),
+            ),
+            (
+                2.35,
+                p(
+                    root=(1.53, 0.0, -1.479), root_loc=(0.459, 0.2652, 0.377),
+                    root_scale=(1.031, 0.857, 1.0), hips=(0.082, 0.0, 0.0),
+                    spine=(0.102, 0.0, 0.0), chest=(0.041, 0.0, 0.0),
+                    neck=(-0.512, 0.452, 0.245), head=(-0.773, 0.708, 0.277),
+                    ear_L_1=(0.0, 0.274, 0.0), ear_L_2=(0.0, 0.333, 0.0),
+                    ear_R_1=(0.0, -0.245, 0.0), ear_R_2=(0.0, -0.293, 0.0),
+                    arm_L_1=(-0.441, 0.245, 0.0), arm_L_2=(-1.715, 0.0, 0.0),
+                    hand_L=(0.245, 0.0, 0.0), arm_R_1=(-0.441, -0.245, 0.0),
+                    arm_R_2=(-1.715, 0.0, 0.0), hand_R=(0.245, 0.0, 0.0),
+                    leg_L_1=(0.392, 0.0, 0.0), leg_L_2=(-0.245, 0.0, 0.0),
+                    foot_L=(-0.55, 0.0, 0.0), leg_R_1=(0.392, 0.0, 0.0),
+                    leg_R_2=(-0.245, 0.0, 0.0), foot_R=(-0.55, 0.0, 0.0),
+                    tail_1=(0.0, -0.245, 0.001), tail_2=(0.0, -0.342, 0.002),
+                    tail_3=(0.0, -0.343, 0.002), antenna_1=(0.0, -1.077, 0.0),
+                    antenna_2=(0.0, -1.175, 0.0), antenna_3=(0.0, -0.637, 0.0),
+                    scarf_1=(0.245, 0.0, 0.0), scarf_2=(0.343, 0.0, 0.0),
+                ),
+            ),
+            (2.80, sleep_pose),
         ],
     )
 
@@ -4843,13 +4929,15 @@ def define_fase2_upgrades(clips):
         ],
     )
 
-    # --- Fase 2D: sleep_loop ----------------------------------------------
-    # Dos respiraciones lentas y ligeramente distintas (sin simetría
-    # mecánica), con pecho/espalda, cabeza, orejas, patitas, cola y antena
-    # siguiendo con retardos. Empieza y termina exactamente en `sleep_pose`.
+    # --- Fase 2D: sleep_loop (Fase 9: respiración tumbada) ---------------
+    # Dos respiraciones lentas y ligeramente distintas sobre la pose tumbada.
+    # La caja del cuerpo se expande en vertical con `root_scale` en el eje Y
+    # de reposo de la raíz (que tras inclinarse mira hacia arriba) y se
+    # compensa con root_loc z para que las patitas y el vientre no se
+    # despeguen del suelo. Cabeza, orejas, patitas, cola, antena y bufanda
+    # siguen con retardos; el loop empieza y termina exactamente en `sleep_pose`.
     def f2_sleep_breath(
-        dz=0.0,
-        chest_extra=0.0,
+        scale_y=0.0,
         head_extra=0.0,
         sway=0.0,
         ear_extra=0.0,
@@ -4857,22 +4945,31 @@ def define_fase2_upgrades(clips):
         arm_extra=0.0,
         scarf_extra=0.0,
     ):
+        # El eje local Z de la raíz (Y de reposo) apunta hacia abajo tras
+        # inclinarse: al expandir la caja las patitas bajarían; se sube la
+        # raíz ~0.325 por unidad de escala para dejarlas apoyadas (+2 mm).
+        z_lift = 0.30 * scale_y
+        base_scale = sleep_pose["root_scale"]
         return merge(
             sleep_pose,
             dict(
-                root_loc=(0.0, 0.0, 0.001 + dz),
-                root_scale=(1.02, 1.02, 0.97 + dz * 1.8),
-                hips=(sleep_pose["hips"][0] + chest_extra * 0.22, 0.0, sway * 0.25),
-                spine=(sleep_pose["spine"][0] + chest_extra, 0.0, sway * 0.5),
-                chest=(
-                    sleep_pose["chest"][0] + chest_extra * 1.25,
-                    0.0,
-                    sway * 0.4,
+                root_loc=(
+                    sleep_pose["root_loc"][0],
+                    sleep_pose["root_loc"][1],
+                    sleep_pose["root_loc"][2] + z_lift,
                 ),
+                root_scale=(
+                    base_scale[0] * (1.0 + scale_y * 0.15),
+                    base_scale[1] * (1.0 + scale_y),
+                    base_scale[2] * (1.0 + scale_y * 0.10),
+                ),
+                hips=(sleep_pose["hips"][0], 0.0, sway * 0.15),
+                spine=(sleep_pose["spine"][0], 0.0, sway * 0.30),
+                chest=(sleep_pose["chest"][0], 0.0, sway * 0.25),
                 neck=(
                     sleep_pose["neck"][0] - head_extra * 0.35,
-                    sway * 0.3,
-                    sway * 0.2,
+                    0.0,
+                    sway * 0.20,
                 ),
                 head=(
                     sleep_pose["head"][0] + head_extra,
@@ -4883,8 +4980,16 @@ def define_fase2_upgrades(clips):
                 ear_L_2=(0.0, sleep_pose["ear_L_2"][1] + ear_extra * 1.6, 0.0),
                 ear_R_1=(0.0, sleep_pose["ear_R_1"][1] - ear_extra, 0.0),
                 ear_R_2=(0.0, sleep_pose["ear_R_2"][1] - ear_extra * 1.6, 0.0),
-                arm_L_1=(sleep_pose["arm_L_1"][0] + arm_extra, 0.04, 0.0),
-                arm_R_1=(sleep_pose["arm_R_1"][0] + arm_extra, -0.04, 0.0),
+                arm_L_1=(
+                    sleep_pose["arm_L_1"][0] + arm_extra,
+                    sleep_pose["arm_L_1"][1],
+                    0.0,
+                ),
+                arm_R_1=(
+                    sleep_pose["arm_R_1"][0] + arm_extra,
+                    sleep_pose["arm_R_1"][1],
+                    0.0,
+                ),
                 arm_L_2=(sleep_pose["arm_L_2"][0] - arm_extra * 0.4, 0.0, 0.0),
                 arm_R_2=(sleep_pose["arm_R_2"][0] - arm_extra * 0.4, 0.0, 0.0),
                 tail_1=(0.0, sleep_pose["tail_1"][1], tail_extra * 0.4),
@@ -4901,7 +5006,7 @@ def define_fase2_upgrades(clips):
                     0.03 * sway,
                 ),
                 antenna_3=(
-                    sleep_pose.get("antenna_3", (0.0, 0.0, 0.0))[0],
+                    0.0,
                     sleep_pose.get("antenna_3", (0.0, 0.0, 0.0))[1] - ear_extra * 1.0,
                     0.03 * sway,
                 ),
@@ -4915,57 +5020,17 @@ def define_fase2_upgrades(clips):
         [
             (0.0, sleep_pose),
             # Primera inspiración.
-            (
-                0.55,
-                f2_sleep_breath(
-                    0.0022, 0.016, -0.006, 0.004, 0.005, 0.008, 0.006, 0.004
-                ),
-            ),
-            (
-                1.25,
-                f2_sleep_breath(
-                    0.0068, 0.046, -0.022, 0.008, 0.013, 0.020, 0.015, 0.011
-                ),
-            ),
+            (0.55, f2_sleep_breath(0.008, -0.004, 0.004, 0.005, 0.008, 0.004, 0.004)),
+            (1.25, f2_sleep_breath(0.022, -0.012, 0.008, 0.012, 0.018, 0.010, 0.010)),
             # Al soltar el aire la cabeza se le vence un pelín y las orejas
             # y la antena llegan tarde.
-            (
-                1.95,
-                f2_sleep_breath(
-                    0.0030, 0.016, 0.009, 0.002, -0.004, -0.008, 0.004, 0.002
-                ),
-            ),
-            (
-                2.60,
-                f2_sleep_breath(
-                    0.0005, -0.003, 0.004, -0.003, -0.003, -0.010, -0.002, -0.002
-                ),
-            ),
+            (1.95, f2_sleep_breath(0.010, 0.008, 0.002, -0.004, -0.008, 0.002, 0.002)),
+            (2.60, f2_sleep_breath(0.001, 0.003, -0.003, -0.003, -0.010, -0.001, -0.002)),
             # Segunda inspiración (un poco más corta y con balanceo opuesto).
-            (
-                3.05,
-                f2_sleep_breath(
-                    0.0020, 0.014, -0.004, -0.004, 0.005, -0.006, 0.005, 0.004
-                ),
-            ),
-            (
-                3.80,
-                f2_sleep_breath(
-                    0.0062, 0.042, -0.018, -0.007, 0.011, -0.016, 0.013, 0.010
-                ),
-            ),
-            (
-                4.38,
-                f2_sleep_breath(
-                    0.0028, 0.014, 0.008, -0.002, -0.004, 0.006, 0.003, 0.002
-                ),
-            ),
-            (
-                4.88,
-                f2_sleep_breath(
-                    0.0004, -0.002, 0.003, 0.002, -0.002, 0.008, -0.001, -0.001
-                ),
-            ),
+            (3.05, f2_sleep_breath(0.007, -0.003, -0.004, 0.005, -0.006, 0.004, 0.004)),
+            (3.80, f2_sleep_breath(0.019, -0.010, -0.007, 0.010, -0.014, 0.009, 0.009)),
+            (4.38, f2_sleep_breath(0.009, 0.007, -0.002, -0.004, 0.006, 0.002, 0.002)),
+            (4.88, f2_sleep_breath(0.001, 0.003, 0.002, -0.002, 0.008, -0.001, -0.001)),
             (5.20, sleep_pose),
         ],
     )
@@ -5342,64 +5407,93 @@ def define_fase2_upgrades(clips):
         dict(loop=False),
         [
             (0.0, sleep_pose),
-            # Se despereza: levanta la cabeza y entreabre las orejitas.
             (
-                0.42,
-                merge(
-                    sleep_pose,
-                    dict(
-                        root_loc=(0.0, 0.0, 0.003),
-                        root_scale=(1.012, 1.01, 0.985),
-                        spine=(0.045, 0.0, 0.0),
-                        chest=(0.035, 0.0, 0.0),
-                        neck=(0.055, 0.0, 0.02),
-                        head=(0.11, 0.07, 0.08),
-                        ear_L_1=(0.0, -0.08, 0.0),
-                        ear_L_2=(0.0, -0.12, 0.0),
-                        ear_R_1=(0.0, 0.08, 0.0),
-                        ear_R_2=(0.0, 0.12, 0.0),
-                        arm_L_1=(0.02, 0.02, 0.0),
-                        arm_R_1=(0.04, -0.03, 0.0),
-                        tail_1=(0.0, -0.02, 0.03),
-                        tail_2=(0.0, -0.04, 0.05),
-                        tail_3=(0.0, -0.05, 0.06),
-                        antenna_1=(0.0, 0.06, 0.02),
-                        antenna_2=(0.0, 0.09, 0.03),
-                        scarf_1=(0.005, 0.0, 0.0),
-                        scarf_2=(0.01, 0.0, 0.0),
-                    ),
-                ),
-            ),
-            # Empieza a abrir los brazos hacia los lados.
-            (
-                0.92,
+                0.45,
                 p(
-                    root_loc=(0.0, 0.0, 0.004),
-                    root_scale=(0.988, 1.0, 1.025),
-                    spine=(-0.055, 0.0, 0.01),
-                    chest=(-0.06, 0.0, 0.0),
-                    neck=(-0.09, 0.0, 0.0),
-                    head=(-0.16, 0.05, -0.04),
-                    ear_L_1=(0.0, -0.07, 0.0),
-                    ear_L_2=(0.0, -0.10, 0.0),
-                    ear_R_1=(0.0, 0.07, 0.0),
-                    ear_R_2=(0.0, 0.10, 0.0),
-                    arm_L_1=(-0.82, -0.12, 0.42),
-                    arm_L_2=(-0.48, 0.0, 0.16),
-                    arm_R_1=(-0.76, 0.11, -0.38),
-                    arm_R_2=(-0.42, 0.0, -0.14),
-                    tail_1=(0.0, 0.05, 0.05),
-                    tail_2=(0.0, 0.08, 0.07),
-                    tail_3=(0.0, 0.07, 0.09),
-                    antenna_1=(0.0, 0.06, -0.02),
-                    antenna_2=(0.0, 0.09, -0.03),
-                    scarf_1=(0.01, -0.01, 0.0),
-                    scarf_2=(0.015, -0.02, 0.0),
+                    root=(1.38, 0.0, -1.334), root_loc=(0.414, 0.2392, 0.3215),
+                    root_scale=(1.028, 0.871, 1.0), hips=(0.074, 0.0, 0.0),
+                    spine=(0.092, 0.0, 0.0), chest=(0.037, 0.0, 0.0),
+                    neck=(-0.481, 0.38, 0.263), head=(-0.714, 0.604, 0.326),
+                    ear_L_1=(0.0, 0.256, 0.0), ear_L_2=(0.0, 0.31, 0.0),
+                    ear_R_1=(0.0, -0.228, 0.0), ear_R_2=(0.0, -0.274, 0.0),
+                    arm_L_1=(-0.414, 0.232, 0.0), arm_L_2=(-1.61, 0.0, 0.0),
+                    hand_L=(0.23, 0.0, 0.0), arm_R_1=(-0.414, -0.232, 0.0),
+                    arm_R_2=(-1.61, 0.0, 0.0), hand_R=(0.23, 0.0, 0.0),
+                    leg_L_1=(0.368, 0.0, 0.0), leg_L_2=(-0.23, 0.0, 0.0),
+                    foot_L=(-0.55, 0.0, 0.0), leg_R_1=(0.368, 0.0, 0.0),
+                    leg_R_2=(-0.23, 0.0, 0.0), foot_R=(-0.55, 0.0, 0.0),
+                    tail_1=(0.0, -0.228, 0.004), tail_2=(0.0, -0.32, 0.006),
+                    tail_3=(0.0, -0.32, 0.008), antenna_1=(0.0, -1.01, 0.0),
+                    antenna_2=(0.0, -1.101, 0.0), antenna_3=(0.0, -0.598, 0.0),
+                    scarf_1=(0.23, 0.0, 0.0), scarf_2=(0.322, 0.0, 0.0),
                 ),
             ),
-            # Gran estiramiento en V.
             (
-                1.36,
+                0.68,
+                p(
+                    root=(1.2, 0.0, -1.16), root_loc=(0.36, 0.208, 0.2729),
+                    root_scale=(1.024, 0.888, 1.0), hips=(0.064, 0.0, 0.0),
+                    spine=(0.08, 0.0, 0.0), chest=(0.032, 0.0, 0.0),
+                    neck=(-0.445, 0.298, 0.27), head=(-0.652, 0.483, 0.356),
+                    ear_L_1=(0.0, 0.22, 0.0), ear_L_2=(0.0, 0.266, 0.0),
+                    ear_R_1=(0.0, -0.196, 0.0), ear_R_2=(0.0, -0.234, 0.0),
+                    arm_L_1=(-0.36, 0.204, 0.0), arm_L_2=(-1.4, 0.0, 0.0),
+                    hand_L=(0.2, 0.0, 0.0), arm_R_1=(-0.36, -0.204, 0.0),
+                    arm_R_2=(-1.4, 0.0, 0.0), hand_R=(0.2, 0.0, 0.0),
+                    leg_L_1=(0.32, 0.0, 0.0), leg_L_2=(-0.2, 0.0, 0.0),
+                    foot_L=(-0.55, 0.0, 0.0), leg_R_1=(0.32, 0.0, 0.0),
+                    leg_R_2=(-0.2, 0.0, 0.0), foot_R=(-0.55, 0.0, 0.0),
+                    tail_1=(0.0, -0.196, 0.01), tail_2=(0.0, -0.274, 0.016),
+                    tail_3=(0.0, -0.276, 0.02), antenna_1=(0.0, -0.874, 0.0),
+                    antenna_2=(0.0, -0.952, 0.0), antenna_3=(0.0, -0.52, 0.0),
+                    scarf_1=(0.2, 0.0, 0.0), scarf_2=(0.28, 0.0, 0.0),
+                ),
+            ),
+            (
+                0.90,
+                p(
+                    root=(0.825, 0.0, -0.7975), root_loc=(0.2475, 0.143, 0.1958),
+                    root_scale=(1.016, 0.923, 1.0), hips=(0.044, 0.0, 0.0),
+                    spine=(0.055, 0.0, 0.0), chest=(0.022, 0.0, 0.0),
+                    neck=(-0.343, 0.142, 0.228), head=(-0.503, 0.239, 0.323),
+                    ear_L_1=(0.0, 0.145, 0.0), ear_L_2=(0.0, 0.174, 0.0),
+                    ear_R_1=(0.0, -0.129, 0.0), ear_R_2=(0.0, -0.151, 0.0),
+                    arm_L_1=(-0.25, 0.15, 0.35), arm_L_2=(-0.95, 0.0, 0.0),
+                    hand_L=(0.138, 0.0, 0.0), arm_R_1=(-0.25, -0.15, -0.35),
+                    arm_R_2=(-0.95, 0.0, 0.0), hand_R=(0.138, 0.0, 0.0),
+                    leg_L_1=(0.22, 0.0, 0.0), leg_L_2=(-0.138, 0.0, 0.0),
+                    foot_L=(-0.55, 0.0, 0.0), leg_R_1=(0.22, 0.0, 0.0),
+                    leg_R_2=(-0.138, 0.0, 0.0), foot_R=(-0.55, 0.0, 0.0),
+                    tail_1=(0.0, -0.129, 0.022), tail_2=(0.0, -0.179, 0.036),
+                    tail_3=(0.0, -0.184, 0.045), antenna_1=(0.0, -0.592, 0.0),
+                    antenna_2=(0.0, -0.642, 0.0), antenna_3=(0.0, -0.358, 0.0),
+                    scarf_1=(0.138, 0.0, 0.0), scarf_2=(0.193, 0.0, 0.0),
+                ),
+            ),
+            (
+                1.40,
+                p(
+                    root=(0.33, 0.0, -0.319), root_loc=(0.099, 0.0572, 0.085),
+                    root_scale=(0.99, 1.0, 1.02), hips=(0.018, 0.0, 0.0),
+                    spine=(-0.008, 0.0, 0.0), chest=(-0.021, 0.0, 0.0),
+                    neck=(-0.157, 0.009, 0.104), head=(-0.234, 0.019, 0.156),
+                    ear_L_1=(0.0, 0.046, 0.0), ear_L_2=(0.0, 0.051, 0.0),
+                    ear_R_1=(0.0, -0.039, 0.0), ear_R_2=(0.0, -0.043, 0.0),
+                    arm_L_1=(-0.20, 0.12, 0.45), arm_L_2=(-0.35, 0.0, 0.0),
+                    hand_L=(0.055, 0.0, 0.0), arm_R_1=(-0.20, -0.12, -0.45),
+                    arm_R_2=(-0.35, 0.0, 0.0), hand_R=(0.055, 0.0, 0.0),
+                    leg_L_1=(0.088, 0.0, 0.0), leg_L_2=(-0.055, 0.0, 0.0),
+                    foot_L=(-0.55, 0.0, 0.0), leg_R_1=(0.088, 0.0, 0.0),
+                    leg_R_2=(-0.055, 0.0, 0.0), foot_R=(-0.55, 0.0, 0.0),
+                    tail_1=(0.0, -0.039, 0.039), tail_2=(0.0, -0.054, 0.062),
+                    tail_3=(0.0, -0.061, 0.078), antenna_1=(0.0, -0.219, 0.0),
+                    antenna_2=(0.0, -0.233, 0.0), antenna_3=(0.0, -0.143, 0.0),
+                    scarf_1=(0.055, 0.0, 0.0), scarf_2=(0.077, 0.0, 0.0),
+                ),
+            ),
+            # Gran estiramiento en V con la cabeza ladeándose (bostezo).
+            (
+                1.95,
                 p(
                     root_loc=(0.0, 0.0, 0.0),
                     root_scale=(0.975, 0.995, 1.04),
@@ -5420,108 +5514,44 @@ def define_fase2_upgrades(clips):
                     tail_3=(0.0, 0.16, 0.11),
                     antenna_1=(0.0, 0.16, 0.03),
                     antenna_2=(0.0, 0.24, 0.05),
+                    antenna_3=(0.0, 0.12, 0.03),
                     scarf_1=(0.07, 0.03, 0.0),
                     scarf_2=(0.11, 0.05, 0.0),
                 ),
             ),
-            # Sostiene el estiramiento con la cabeza ladeándose (bostezo).
+            # Asentamiento con rebote antes de volver al reposo.
             (
-                1.58,
-                p(
-                    root_loc=(0.0, 0.0, 0.0),
-                    root_scale=(0.97, 0.995, 1.045),
-                    spine=(-0.095, 0.0, 0.0),
-                    chest=(-0.09, 0.0, 0.0),
-                    neck=(-0.15, 0.0, 0.01),
-                    head=(-0.30, 0.06, 0.02),
-                    ear_L_1=(0.0, -0.10, 0.0),
-                    ear_L_2=(0.0, -0.15, 0.0),
-                    ear_R_1=(0.0, 0.10, 0.0),
-                    ear_R_2=(0.0, 0.15, 0.0),
-                    arm_L_1=(-1.48, -0.12, 0.66),
-                    arm_L_2=(-0.30, 0.0, 0.26),
-                    arm_R_1=(-1.42, 0.13, -0.59),
-                    arm_R_2=(-0.38, 0.0, -0.20),
-                    tail_1=(0.0, 0.13, 0.02),
-                    tail_2=(0.0, 0.19, 0.03),
-                    tail_3=(0.0, 0.17, 0.04),
-                    antenna_1=(0.0, 0.18, -0.02),
-                    antenna_2=(0.0, 0.26, -0.03),
-                    scarf_1=(0.08, -0.015, 0.0),
-                    scarf_2=(0.13, -0.025, 0.0),
-                ),
-            ),
-            # Baja los brazos con rebote hacia delante y mirada curiosa.
-            (
-                1.94,
-                p(
-                    root_scale=(1.008, 1.0, 0.994),
-                    spine=(0.03, 0.015, 0.0),
-                    chest=(0.02, 0.01, 0.0),
-                    neck=(0.02, 0.0, -0.02),
-                    head=(0.05, 0.07, -0.10),
-                    ear_L_1=(0.0, 0.02, 0.0),
-                    ear_L_2=(0.0, 0.06, 0.0),
-                    ear_R_1=(0.0, -0.02, 0.0),
-                    ear_R_2=(0.0, -0.06, 0.0),
-                    arm_L_1=(-0.48, -0.03, 0.24),
-                    arm_L_2=(-0.22, 0.0, 0.08),
-                    arm_R_1=(-0.44, 0.03, -0.22),
-                    arm_R_2=(-0.20, 0.0, -0.07),
-                    tail_1=(0.0, 0.04, -0.08),
-                    tail_2=(0.0, 0.06, -0.12),
-                    tail_3=(0.0, 0.05, -0.15),
-                    antenna_1=(0.0, -0.04, 0.03),
-                    antenna_2=(0.0, -0.06, 0.05),
-                    scarf_1=(-0.03, 0.02, 0.0),
-                    scarf_2=(-0.05, 0.03, 0.0),
-                ),
-            ),
-            # Asentamiento con ladeo curioso antes de volver al reposo.
-            (
-                2.24,
+                2.35,
                 merge(
                     idle_pose,
                     dict(
-                        root_scale=(0.998, 1.0, 1.002),
-                        spine=(-0.012, 0.01, 0.0),
-                        chest=(-0.008, 0.005, 0.0),
-                        neck=(-0.01, 0.0, 0.02),
-                        head=(-0.04, -0.06, 0.07),
-                        ear_L_1=(0.0, -0.01, 0.0),
-                        ear_L_2=(0.0, -0.015, 0.0),
-                        ear_R_1=(0.0, 0.01, 0.0),
-                        ear_R_2=(0.0, 0.015, 0.0),
-                        arm_L_1=(-0.10, 0.03, 0.04),
-                        arm_L_2=(-0.04, 0.0, 0.01),
-                        arm_R_1=(-0.07, -0.04, -0.03),
-                        arm_R_2=(-0.03, 0.0, -0.01),
-                        tail_1=(0.0, 0.025, 0.065),
-                        tail_2=(0.0, 0.035, 0.095),
-                        tail_3=(0.0, 0.025, 0.115),
-                        antenna_1=(0.0, 0.035, 0.0),
-                        antenna_2=(0.0, 0.045, 0.0),
-                    ),
-                ),
-            ),
-            (
-                2.46,
-                merge(
-                    idle_pose,
-                    dict(
-                        root_scale=(1.001, 1.0, 0.999),
-                        head=(0.005, 0.02, -0.015),
-                        arm_L_1=(0.01, 0.02, 0.0),
-                        arm_L_2=(0.005, 0.0, 0.0),
-                        arm_R_1=(0.01, -0.02, 0.0),
-                        arm_R_2=(0.005, 0.0, 0.0),
+                        root_scale=(1.0, 1.0, 0.995),
+                        spine=(0.01, 0.0, 0.0),
+                        chest=(0.01, 0.0, 0.0),
+                        neck=(0.01, 0.0, 0.0),
+                        head=(0.02, 0.03, 0.02),
+                        ear_L_1=(0.0, -0.10, 0.0),
+                        ear_L_2=(0.0, -0.14, 0.0),
+                        ear_R_1=(0.0, 0.10, 0.0),
+                        ear_R_2=(0.0, 0.14, 0.0),
+                        arm_L_1=(-0.10, 0.06, 0.20),
+                        arm_L_2=(-0.04, 0.0, 0.0),
+                        arm_R_1=(-0.10, -0.06, -0.20),
+                        arm_R_2=(-0.04, 0.0, 0.0),
+                        tail_1=(0.0, 0.03, 0.02),
+                        tail_2=(0.0, 0.04, 0.03),
+                        tail_3=(0.0, 0.03, 0.04),
+                        antenna_1=(0.0, 0.0, 0.0),
+                        antenna_2=(0.0, 0.0, 0.0),
+                        antenna_3=(0.0, 0.0, 0.0),
+                        scarf_1=(0.0, 0.0, 0.0),
+                        scarf_2=(0.0, 0.0, 0.0),
                     ),
                 ),
             ),
             (2.70, idle_pose),
         ],
     )
-
     return clips
 
 
@@ -5601,22 +5631,18 @@ def _f8_offset_quat_key(action, bone, frame, rx, ry, rz):
 
 
 def f8_fix_arm_contact(rig):
-    """Elimina el contacto/penetración manos-manos en idle_yawn y wake_stretch.
+    """Elimina el contacto/penetración manos-manos en idle_yawn.
 
     - idle_yawn frame 4: la mano izquierda roza la derecha al iniciar el
       bostezo; se abre 0.08 rad hacia fuera en la clave de 0.42 s (frame 13).
-    - wake_stretch frames 0–11: hereda la pose de sueño con manos cruzadas;
-      se abren ambos brazos 0.08 rad en las claves de 0.0 y 0.42 s.
+    (Fase 9: wake_stretch ya no hereda manos cruzadas: parte de la pose
+    tumbada con las patitas delanteras apoyadas bajo la cabeza.)
     """
     yawn = bpy.data.actions.get("idle_yawn")
-    wake = bpy.data.actions.get("wake_stretch")
-    if yawn is None or wake is None:
-        raise RuntimeError("F8: faltan idle_yawn o wake_stretch")
+    if yawn is None:
+        raise RuntimeError("F8: falta idle_yawn")
     _f8_offset_quat_key(yawn, "arm_L_1", 13, 0.0, -0.08, 0.0)
-    for frame in (0, 13):
-        _f8_offset_quat_key(wake, "arm_L_1", frame, 0.0, -0.08, 0.0)
-        _f8_offset_quat_key(wake, "arm_R_1", frame, 0.0, 0.08, 0.0)
-    print("F8 ARM CONTACT FIX: idle_yawn@13 L; wake_stretch@0,13 L/R")
+    print("F8 ARM CONTACT FIX: idle_yawn@13 L")
 
 
 def f8_fix_ground_penetration(rig):
