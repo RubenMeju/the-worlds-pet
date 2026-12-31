@@ -1,0 +1,36 @@
+{
+  "id": "Z1d_castellano",
+  "description": "Z1 con referencia 100% castellana (Piper sharvard sintética) + mastering.",
+  "tts": "zonos",
+  "seed": 20261231,
+  "controls": {
+    "identity.gender": 1.0,
+    "identity.age": -1.5,
+    "pitch.pitch": 0.5,
+    "pitch.pitch_range": 1.5,
+    "texture.shrill": 1.0,
+    "texture.soft": 1.0,
+    "room.clean": 1.0,
+    "expressive.expressive": 1.2,
+    "emotions.cute": 1.2,
+    "emotions.happy": 1.0,
+    "mood.valence": 1.0,
+    "mood.arousal": 0.5,
+    "delivery.conversational": 1.0
+  },
+  "language_controls": {
+    "en": {
+      "accents_en.american": 1.0
+    }
+  },
+  "languages": {
+    "es": {
+      "lang": "es"
+    },
+    "en": {
+      "lang": "en_us"
+    }
+  },
+  "speaker_embedding_base64": "k05VTVBZAQB2AHsnZGVzY3InOiAnPGY0JywgJ2ZvcnRyYW5fb3JkZXInOiBGYWxzZSwgJ3NoYXBlJzogKDE5MiwpLCB9ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIApBo/o+o0WCPm615D6L46G+1kaYPYxVVb2AO8k6cNYEv8SZOL/AB526YGY0PdSuhT7iEcy9oJZevqywoD5kb7q+1JyQPjvGG716cqs97DgsvxOSYT6aY5S+pfCevpD31L7feJ++lLCVPtXZ2z7g870+DzCHvuQg3L4Et1I+gs/fPSjYET5ceBa+ekh0PufoIb8J69C+7R0Jvx3h9z74wdC8Pgklv55vvL2r6DC+0LiHPsiCZ73AZ028PB6EPh7GoL5aiFA/sLjnva+R6z4af/u+EhO+PuAgmD71Ojw+iFsLPgSOKD9Bwz4/hfUPPgNplL70dQE9lLU1PgYhuz0HUYE+rHgjPwBKPLvKT36+JL0CPMXS272M8Ja+4ezZPgIfy77dBpI+4xoLPtXJ8b4EeB2/0JLxvQkPKj6s4Ri+xofXPXDmkz7U9A2/XHy9vkaJ0b7ILCy+pERcPTSuPr/C3c0+fYDhvohCHz69XJq+IliXvfCyzzxIzAQ/qOwIv5QbGz8RG7Y99uTGPmZKob5hD6k+hk+gvqXg9L7CGsa+ljJjPvDXUT3Wciu/TIJvPYAAzr28d9I+DvkUP7y4xL6snPq+HlnhPdRLnz5m1be9tKdsvr74Ar6OWdS9wi1qPgBjeL+erSa+5OknvXIDAb4lG8E9kH40vK7Fyz08bna+/yUcPpY1cr0Oaio/RlWxPnx9FL7quas+Z7wAPjVLDz5aUYW93N2PPeC4tz5INzm/5IfRvmwAQD3CUG2+WRivvXhAGTxuGxS/gezoPYeK2L34bQ8/qm+jPbWTG7/NmSc/8IqZvnKbmb6+ZHw+yeHUvih2ED538lG+ihEcPoY97b4igJm++Jn2PmbjCz/6aKy9vHYMPvJdeT7IcEY+F0TLPYsmCD+QuBO+XfC5PrsgL76Ct9I9tiLvvoZmED6uzl8+YtD0vfDAo70A6/u5Xo2OvE7XBD+gy02/iFB6PvRGq74q0Cm/WDqpvNSx3D4Qc3+8eOQVP1MfmT6OgeG+HRwHPpbfYj4=",
+  "mastering": true
+}

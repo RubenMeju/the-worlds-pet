@@ -18,9 +18,40 @@ Navegador (micrófono / altavoz)
 
 Respuesta (si la cuenta tiene voice_output_enabled)
   → POST /api/voice/synthesize   (JSON ≤500 caracteres, throttle voice_synthesize)
-  → sidecar POST /v1/synthesize  Piper (es_ES-davefx / en_US-ljspeech)
+  → sidecar POST /v1/synthesize  Kokoro-ONNX + perfil `meli-v1` (voz propia de Meli)
   ← audio/wav efímero (no-store), reproducido por el AudioContext compartido
 ```
+
+## Voz de Meli (`meli-v1`)
+
+- **Perfil versionado:** `apps/voice/voices/meli-v1.json` define el motor, el
+  código de idioma y la mezcla de voicepacks por idioma (pesos que suman 1) y
+  la velocidad. La receta se cambia editando el JSON (o publicando
+  `meli-v2.json` y apuntando `VOICE_PROFILE_PATH`); no se toca código.
+- **Motor por defecto:** Kokoro-ONNX 0.7.0, modelo `kokoro-v1.0.fp16.onnx` +
+  `voices-v1.0.bin` (hashes fijados en `Dockerfile` y en `docs/voice-spike.md`).
+  `VOICE_TTS_ENGINE=piper` mantiene el respaldo Piper con las voces fijas
+  anteriores. La interfaz `/v1/synthesize`, Django y el frontend no cambian.
+- **Carga al arrancar:** STT (`ensure_stt_loaded`) y TTS (`ensure_tts_loaded`)
+  se precargan en el lifespan; si falta un modelo, el contenedor no pasa el
+  healthcheck en vez de fallar a la primera voz.
+- **Identidad:** el mismo perfil (misma receta y velocidad) se aplica a `es` y
+  `en`; el brief y los criterios de escucha están en
+  `docs/product/VOICE_BRIEF.md`, las mediciones en `docs/voice-spike.md`.
+- **Audición local:** `apps/voice/scripts/audition_voice.py` renderiza las
+  frases de prueba a WAV fuera de CI; las muestras generadas no se versionan
+  (`.gitignore`: `apps/voice/samples/`).
+- **Laboratorio de voz (provisional, solo desarrollo):** con
+  `VOICE_LAB_ENABLED=true` el sidecar carga además los perfiles
+  `apps/voice/voices/lab/*.json` (presets `Z1_peluche`/`Z1b_suave`/`Z1c_mezcla`/
+  `Z1d_castellano` sobre **ZONOS3-Mini** local vía `VOICE_ZONOS_URL`, con
+  `controls`, `speaker_embedding_base64` opcional y `mastering`; `TtsRouter`
+  enruta Kokoro/Piper/Zonos) y acepta el campo opcional `preset` en
+  `/v1/synthesize`; el backend lo
+  reenvía (`VoiceSynthesizeRequest.preset`) y la UI en modo `DEV` muestra un
+  selector «Voz (lab)» con botón «Probar voz». En producción el flag está
+  apagado por defecto y el bloque no se renderiza. Se retirará al congelar
+  `meli-v2`.
 
 ## Garantías y límites
 
@@ -47,7 +78,9 @@ Respuesta (si la cuenta tiene voice_output_enabled)
   `GET/PATCH /api/auth/me`; el toggle de la cabecera no afecta al sonido del
   mundo (`worldAudio` comparte el mismo `AudioContext`).
 - **CI:** el sidecar se prueba con motor `fake` (sin modelos ni red); el
-  backend inyecta `FakeVoiceProvider`. Lo real solo se verifica en manual.
+  backend inyecta `FakeVoiceProvider`. El perfil y la mezcla de voces se
+  validan con tests puros (sin cargar el modelo). Lo real solo se verifica en
+  manual.
 
 ## Operación local
 

@@ -97,6 +97,7 @@ services:
     restart: unless-stopped
     environment:
       VOICE_ENGINE: real
+      VOICE_TTS_ENGINE: ${VOICE_TTS_ENGINE:-kokoro}
       VOICE_CPU_THREADS: ${VOICE_CPU_THREADS:-4}
       VOICE_MAX_AUDIO_BYTES: ${VOICE_MAX_AUDIO_BYTES:-2097152}
       VOICE_MAX_AUDIO_SECONDS: ${VOICE_MAX_AUDIO_SECONDS:-30}

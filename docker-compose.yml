@@ -33,7 +33,13 @@ services:
     profiles: ["voice"]
     environment:
       VOICE_ENGINE: ${VOICE_ENGINE:-real}
+      VOICE_TTS_ENGINE: ${VOICE_TTS_ENGINE:-kokoro}
+      VOICE_LAB_ENABLED: ${VOICE_LAB_ENABLED:-false}
+      # Solo laboratorio: servidor ZONOS3-Mini en el host (ver docs/voice-spike.md).
+      VOICE_ZONOS_URL: ${VOICE_ZONOS_URL:-http://host.docker.internal:1919}
       VOICE_CPU_THREADS: ${VOICE_CPU_THREADS:-8}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${VOICE_PORT:-8011}:8080"
     mem_limit: 2560m

@@ -1,0 +1,23 @@
+{
+  "id": "meli-v1",
+  "description": "Voz de Meli: neutra-femenina, cálida y curiosa; la misma criatura en es y en.",
+  "tts": "kokoro",
+  "languages": {
+    "es": {
+      "lang": "es",
+      "speed": 1.0,
+      "voices": [
+        { "name": "ef_dora", "weight": 0.8 },
+        { "name": "em_alex", "weight": 0.2 }
+      ]
+    },
+    "en": {
+      "lang": "en-us",
+      "speed": 1.0,
+      "voices": [
+        { "name": "af_nova", "weight": 0.7 },
+        { "name": "af_heart", "weight": 0.3 }
+      ]
+    }
+  }
+}

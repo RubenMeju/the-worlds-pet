@@ -1,0 +1,35 @@
+{
+  "id": "Z1_peluche",
+  "description": "Z1 original (referencia, sin mastering): peluche mágico de Valo.",
+  "tts": "zonos",
+  "seed": 20261231,
+  "controls": {
+    "identity.gender": 1.0,
+    "identity.age": -1.5,
+    "pitch.pitch": 0.5,
+    "pitch.pitch_range": 1.5,
+    "texture.shrill": 1.0,
+    "texture.soft": 1.0,
+    "room.clean": 1.0,
+    "expressive.expressive": 1.2,
+    "emotions.cute": 1.2,
+    "emotions.happy": 1.0,
+    "mood.valence": 1.0,
+    "mood.arousal": 0.5,
+    "delivery.conversational": 1.0
+  },
+  "language_controls": {
+    "en": {
+      "accents_en.american": 1.0
+    }
+  },
+  "languages": {
+    "es": {
+      "lang": "es"
+    },
+    "en": {
+      "lang": "en_us"
+    }
+  },
+  "speaker_id": "default_43e790fc116fd62a"
+}

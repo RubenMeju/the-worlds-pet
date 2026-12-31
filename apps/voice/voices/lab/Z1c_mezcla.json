@@ -1,0 +1,36 @@
+{
+  "id": "Z1c_mezcla",
+  "description": "Z1 con mezcla 50/50 de la referencia castellana Piper y Ximena + mastering.",
+  "tts": "zonos",
+  "seed": 42,
+  "controls": {
+    "identity.gender": 1.0,
+    "identity.age": -1.5,
+    "pitch.pitch": 0.5,
+    "pitch.pitch_range": 1.5,
+    "texture.shrill": 1.0,
+    "texture.soft": 1.0,
+    "room.clean": 1.0,
+    "expressive.expressive": 1.2,
+    "emotions.cute": 1.2,
+    "emotions.happy": 1.0,
+    "mood.valence": 1.0,
+    "mood.arousal": 0.5,
+    "delivery.conversational": 1.0
+  },
+  "language_controls": {
+    "en": {
+      "accents_en.american": 1.0
+    }
+  },
+  "languages": {
+    "es": {
+      "lang": "es"
+    },
+    "en": {
+      "lang": "en_us"
+    }
+  },
+  "speaker_embedding_base64": "k05VTVBZAQB2AHsnZGVzY3InOiAnPGY0JywgJ2ZvcnRyYW5fb3JkZXInOiBGYWxzZSwgJ3NoYXBlJzogKDE5MiwpLCB9ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIAoG/Qo/xASEPv+rKj/VLy6+9r55PBTsMr67y5O+L67pvgguar/nvKS+Nm4fPmhtNb76W1u9f8BjPcvLGD5cvrm+gk68PXNSkj5OFIQ+xBCDvk0WtT3OB92+4vV6vK9fy72IfK++/tAxP+a9Ej9H7D098mpCPoITYr63TYi+ht8fPg/qBb7au0a+JYZRPpFr0758fqC+uEg8Pp52+z5XvTO+liW7vKaEgr6nix++GCIUPr3AjL5e75U9zBoaPx0Nsb6iJD8/j43CvYbNED++/aC+YOYKPwLWcL2rYE++MpqCPoMO+z4GcRg/rvxMPq7yDb9iW3e+UGYUvvrei74s7ao+SkQfPz4zbL2b2WK9TCM9vfwHrL27dgW9+N9qPrPnor6rSQq8dnvTPp5tXL6r8bG+5uyIPtu7rj6/lgK+ji88PjqrfL2XvLW+5uMBv/wq8731mNS83daBvU/eib7YQzQ/sHFMvk2trr0FcX6+IXI2PhIRmj3arHc+Nq+evn9zrD4scxO9zsGjPmSKET6Q+Uq97S0XvhQ57b5PCBm9S+iWPo7dnb2U8BG/f260PsD3ejsoxr4+QscDP46AZ77Kt4q+Ixr4vaDdyD29AYQ9T2xWvkE8p75zeOQ9mfSpPYynOL8X3/89xL9dPnazkr5C79w9Gh+Avv3tiL6beBq/ugucPDGqlL54VLM+IX8QPiOnGL0Tm8c+GbVPPg0Ylz7L2bS+J4ccviEgnD7JGC2/tOTPvvfyFL5xape+2BN8vt0dDT7xX0W+NRU7PlgY873LMWo7AwY+vtYRAL8Za4M+Hg6rvrYj97soAkG9WO8QPMMtOT3oDMC+N4ySPUUVFD4fGhS/ERAhPojGRz0+uOA8hkSIPlPW8j4LSXY+CdHwPQrFpT6aJs49crERPsk9g750MP8+WdZOv3onK76AdEU+Wk1/vsrNU74gQaM+COQMPzf0eD7Duya/4C4IPqqjvb4e0Su/Z6Wvvodalj4XhJm9TaDIPuyF0z4xexK/WC7XvZNQir4=",
+  "mastering": true
+}
