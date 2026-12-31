@@ -1,7 +1,7 @@
 """
 API de cuentas (Sprints 1-2 de la Fase 3 multiusuario).
 
-- `GET  /api/auth/csrf` instala la cookie CSRF (vista Django, no DRF).
+- `GET  /api/auth/csrf` instala la cookie CSRF y devuelve el token en el body.
 - `POST /api/auth/register` — 202 genérico siempre (crea la cuenta sin
   verificar y envía el correo de verificación; si ya existía sin verificar,
   reemite respetando el cooldown; si estaba verificada, no envía nada).
@@ -26,10 +26,8 @@ from django.contrib.auth import logout as auth_logout
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_GET
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
@@ -48,6 +46,7 @@ from .emails import send_password_reset_email, send_verification_email
 from .models import EmailToken
 from .serializers import (
     ChangePasswordSerializer,
+    CsrfTokenSerializer,
     DeleteAccountSerializer,
     DetailSerializer,
     EmailOnlySerializer,
@@ -73,11 +72,18 @@ _REGISTER_202 = {"detail": "Registro recibido."}
 _INVALID_CREDENTIALS = {"detail": "Credenciales no válidas."}
 
 
+@extend_schema(
+    operation_id="getCsrfToken",
+    tags=["auth"],
+    responses={200: CsrfTokenSerializer},
+)
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
 @ensure_csrf_cookie
-@require_GET
 def csrf_view(request):
     """Instala la cookie `csrftoken` y la devuelve también en el body."""
-    return JsonResponse({"csrf_token": get_token(request)})
+    return Response({"csrf_token": get_token(request)})
 
 
 @extend_schema(

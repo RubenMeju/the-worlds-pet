@@ -33,19 +33,7 @@ export type UserMemoryResponse = components["schemas"]["UserMemory"];
 export type DeleteAccountRequest = components["schemas"]["DeleteAccount"];
 
 /** Estrella del cielo colectivo (Sprint 5): un concepto accepted. */
-export interface ConstellationStar {
-  id: string;
-  term: string;
-  description: string | null;
-  language: string | null;
-  confidence: number;
-  created_at: string;
-}
+export type ConstellationStar = components["schemas"]["ConstellationStar"];
 
 /** Cuerpo de GET /api/constellation (cacheado 5 min por lang+limit). */
-export interface ConstellationResponse {
-  count: number;
-  limit: number;
-  lang: string | null;
-  stars: ConstellationStar[];
-}
+export type ConstellationResponse = components["schemas"]["Constellation"];

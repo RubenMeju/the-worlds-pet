@@ -43,6 +43,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/csrf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Instala la cookie `csrftoken` y la devuelve también en el body. */
+        get: operations["getCsrfToken"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/delete-account": {
         parameters: {
             query?: never;
@@ -222,6 +239,28 @@ export interface paths {
         };
         /** @description Listado público paginado de conceptos aprendidos (accepted). */
         get: operations["listConcepts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/constellation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Cielo de la memoria colectiva (Sprint 5): cada concepto accepted es
+         *     una estrella en el cielo de TODAS las personas, con su término en el
+         *     idioma del visitante. Público y anónimo; cacheado 5 min por (lang,
+         *     limit); sin ningún dato personal (AUD-09: jamás contribuciones).
+         */
+        get: operations["getConstellation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -466,6 +505,27 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        Constellation: {
+            count: number;
+            limit: number;
+            lang?: string | null;
+            stars: components["schemas"]["ConstellationStar"][];
+        };
+        /**
+         * @description Una estrella del cielo colectivo: concepto accepted resuelto al
+         *     idioma del visitante (Sprint 5). Sin datos personales, solo luz.
+         */
+        ConstellationStar: {
+            /** Format: uuid */
+            id: string;
+            term: string;
+            description?: string | null;
+            language?: string | null;
+            /** Format: double */
+            confidence: number;
+            /** Format: date-time */
+            created_at: string;
+        };
         Conversation: {
             /** Format: uuid */
             id: string;
@@ -481,6 +541,9 @@ export interface components {
         ConversationCreate: {
             title?: string;
             content_language?: string | null;
+        };
+        CsrfToken: {
+            csrf_token: string;
         };
         /**
          * @description * `ok` - ok
@@ -745,6 +808,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getCsrfToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsrfToken"];
+                };
             };
         };
     };
@@ -1076,6 +1158,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConceptList"];
+                };
+            };
+        };
+    };
+    getConstellation: {
+        parameters: {
+            query?: {
+                /** @description Idioma preferido para el término (alias); p. ej. «es». */
+                lang?: string;
+                /** @description Máximo de estrellas devueltas (1–300; por defecto 300). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Constellation"];
                 };
             };
         };

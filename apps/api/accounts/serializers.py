@@ -37,6 +37,10 @@ class DetailSerializer(serializers.Serializer):
     detail = serializers.CharField()
 
 
+class CsrfTokenSerializer(serializers.Serializer):
+    csrf_token = serializers.CharField()
+
+
 class RegisterSerializer(serializers.Serializer):
     email = serializers.EmailField()
     # Las contraseñas no se recortan: espacios extremos pueden ser reales.
