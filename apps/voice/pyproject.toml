@@ -1,0 +1,34 @@
+[project]
+name = "worlds-pet-voice"
+version = "0.1.0"
+description = "THE WORLD'S PET — sidecar de voz autogestionada (PROJECT_SPEC.md §10.2)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "av>=16,<17",
+    "fastapi>=0.115",
+    "faster-whisper==1.2.1",
+    "numpy>=2.0",
+    "piper-tts==1.9.3",
+    "uvicorn>=0.34",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28",
+    "pytest>=8.3",
+    "ruff>=0.12",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]

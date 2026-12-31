@@ -240,6 +240,10 @@ REST_FRAMEWORK = {
         # Revisión staff (saneamiento): la cola solo la toca personal
         # autorizado; el límite por cuenta acota el reproceso con IA.
         "staff_review": "30/min",
+        # Voz autogestionada: el STT es lo caro en CPU (un motor, de uno en
+        # uno); la síntesis es barata pero también pasa por el mismo motor.
+        "voice_transcribe": "20/min",
+        "voice_synthesize": "40/min",
     },
 }
 
@@ -355,6 +359,27 @@ AI_API_KEY = os.environ.get("AI_API_KEY", "")
 AI_BASE_URL = os.environ.get("AI_BASE_URL", "https://api.openai.com/v1")
 AI_MODEL_EXTRACTION = os.environ.get("AI_MODEL_EXTRACTION", "")
 AI_MODEL_CONVERSATION = os.environ.get("AI_MODEL_CONVERSATION", "")
+
+# --- Voz autogestionada (spec §10.2): sidecar local, audio efímero ----------
+VOICE_ENABLED = _env_bool("VOICE_ENABLED", default=False)
+VOICE_PROVIDER = os.environ.get("VOICE_PROVIDER", "http").strip().lower()
+if VOICE_PROVIDER not in {"http", "fake"}:
+    raise ImproperlyConfigured("VOICE_PROVIDER debe ser 'http' o 'fake'.")
+VOICE_SERVICE_URL = os.environ.get("VOICE_SERVICE_URL", "").strip()
+if VOICE_ENABLED and VOICE_PROVIDER == "http" and not VOICE_SERVICE_URL:
+    raise ImproperlyConfigured(
+        "VOICE_ENABLED=true con VOICE_PROVIDER=http requiere VOICE_SERVICE_URL."
+    )
+VOICE_TRANSCRIBE_TIMEOUT_MS = _env_int("VOICE_TRANSCRIBE_TIMEOUT_MS", 30_000)
+VOICE_SYNTHESIZE_TIMEOUT_MS = _env_int("VOICE_SYNTHESIZE_TIMEOUT_MS", 15_000)
+VOICE_MAX_AUDIO_BYTES = _env_int("VOICE_MAX_AUDIO_BYTES", 2 * 1024 * 1024)
+VOICE_MAX_AUDIO_SECONDS = _env_int("VOICE_MAX_AUDIO_SECONDS", 30)
+if VOICE_MAX_AUDIO_BYTES <= 0 or VOICE_MAX_AUDIO_SECONDS <= 0:
+    raise ImproperlyConfigured("Los límites VOICE_MAX_AUDIO_* deben ser > 0.")
+# El multipart de voz (≤ VOICE_MAX_AUDIO_BYTES) se queda en memoria: por
+# encima de FILE_UPLOAD_MAX_MEMORY_SIZE Django escribiría a temporal.
+DATA_UPLOAD_MAX_MEMORY_SIZE = VOICE_MAX_AUDIO_BYTES + 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = VOICE_MAX_AUDIO_BYTES + 1024 * 1024
 
 if AI_PROVIDER == "opencode-go" and not OPENCODE_API_KEY:
     raise ImproperlyConfigured(

@@ -6,6 +6,7 @@ Sin lógica de negocio compleja aquí.
 from django.conf import settings
 from django.core.cache import cache
 from django.db import connection
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -15,10 +16,12 @@ from rest_framework import status
 from rest_framework.decorators import (
     api_view,
     authentication_classes,
+    parser_classes,
     permission_classes,
     throttle_classes,
 )
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 
@@ -33,6 +36,8 @@ from accounts.throttling import (
     MessagesThrottle,
     StaffReviewThrottle,
     TeachThrottle,
+    VoiceSynthesizeThrottle,
+    VoiceTranscribeThrottle,
 )
 
 from . import conversation_flow, learning, retrieval, services
@@ -73,7 +78,12 @@ from .serializers import (
     TeachResponseSerializer,
     TeachUnavailableSerializer,
     UserMemorySerializer,
+    VoiceErrorSerializer,
+    VoiceSynthesizeRequestSerializer,
+    VoiceTranscribeRequestSerializer,
+    VoiceTranscribeResponseSerializer,
 )
+from .voice import VoiceError, create_voice_provider
 
 
 def _pet_not_seeded_response():
@@ -659,6 +669,84 @@ def constellation_view(request):
         ).data
         cache.set(cache_key, body, CONSTELLATION_CACHE_SECONDS)
     return Response(body)
+
+
+# --- Voz autogestionada (spec §10.2): audio efímero, nunca persistido ------
+
+
+def _voice_error_response(exc):
+    return Response({"error": exc.code}, status=exc.status)
+
+
+@extend_schema(
+    operation_id="transcribeVoice",
+    tags=["voice"],
+    request=VoiceTranscribeRequestSerializer,
+    responses={200: VoiceTranscribeResponseSerializer, 400: VoiceErrorSerializer},
+)
+@api_view(["POST"])
+@parser_classes([MultiPartParser, FormParser])
+@authentication_classes([CsrfEnforcingSessionAuthentication])
+@permission_classes([IsAuthenticated])
+@throttle_classes([VoiceTranscribeThrottle])
+def transcribe_voice_view(request):
+    """Micrófono → texto editable. Exige cuenta; no guarda nada.
+
+    La transcripción solo puede persistir si la persona la envía después
+    por conversación, donde pasa por moderación como cualquier mensaje.
+    """
+    serializer = VoiceTranscribeRequestSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    upload = serializer.validated_data["audio"]
+    max_bytes = int(getattr(settings, "VOICE_MAX_AUDIO_BYTES", 2 * 1024 * 1024))
+    if upload.size is not None and upload.size > max_bytes:
+        return Response(
+            {"error": "audio_too_large"}, status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+        )
+    audio = upload.read()
+    if len(audio) > max_bytes:
+        return Response(
+            {"error": "audio_too_large"}, status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+        )
+    language = serializer.validated_data["language"].split("-")[0]
+    try:
+        provider = create_voice_provider()
+        text = provider.transcribe(audio, language=language)
+    except VoiceError as exc:
+        return _voice_error_response(exc)
+    body = VoiceTranscribeResponseSerializer({"text": text, "language": language}).data
+    return Response(body)
+
+
+@extend_schema(
+    operation_id="synthesizeVoice",
+    tags=["voice"],
+    request=VoiceSynthesizeRequestSerializer,
+    responses={
+        200: OpenApiTypes.BINARY,
+        400: VoiceErrorSerializer,
+        503: VoiceErrorSerializer,
+    },
+)
+@api_view(["POST"])
+@authentication_classes([CsrfEnforcingSessionAuthentication])
+@permission_classes([IsAuthenticated])
+@throttle_classes([VoiceSynthesizeThrottle])
+def synthesize_voice_view(request):
+    """Texto → WAV efímero (sin caché ni persistencia). Exige cuenta."""
+    serializer = VoiceSynthesizeRequestSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    language = serializer.validated_data["language"].split("-")[0]
+    try:
+        provider = create_voice_provider()
+        audio = provider.synthesize(serializer.validated_data["text"], language=language)
+    except VoiceError as exc:
+        return _voice_error_response(exc)
+    return HttpResponse(
+        audio,
+        content_type="audio/wav",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 # --- Revisión staff (saneamiento): cola pending_review y retirada ----------

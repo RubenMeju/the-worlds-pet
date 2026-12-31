@@ -31,6 +31,8 @@ export type SendMessageRequest = components["schemas"]["SendMessageRequest"];
 export type SendMessageResponse = components["schemas"]["SendMessageResponse"];
 export type UserMemoryResponse = components["schemas"]["UserMemory"];
 export type DeleteAccountRequest = components["schemas"]["DeleteAccount"];
+export type VoiceTranscribeResponse = components["schemas"]["VoiceTranscribeResponse"];
+export type VoiceSynthesizeRequest = components["schemas"]["VoiceSynthesizeRequest"];
 
 /** Estrella del cielo colectivo (Sprint 5): un concepto accepted. */
 export type ConstellationStar = components["schemas"]["ConstellationStar"];

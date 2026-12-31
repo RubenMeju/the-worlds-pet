@@ -95,6 +95,14 @@ class CareThrottle(PetUserThrottle):
     scope = "pet_care"
 
 
+class VoiceTranscribeThrottle(PetUserThrottle):
+    scope = "voice_transcribe"
+
+
+class VoiceSynthesizeThrottle(PetUserThrottle):
+    scope = "voice_synthesize"
+
+
 class StaffReviewThrottle(PetUserThrottle):
     """Revisión staff (cola pending_review/retirada): por cuenta staff.
 

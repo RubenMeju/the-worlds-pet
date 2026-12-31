@@ -495,6 +495,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/voice/synthesize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Texto → WAV efímero (sin caché ni persistencia). Exige cuenta. */
+        post: operations["synthesizeVoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice/transcribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Micrófono → texto editable. Exige cuenta; no guarda nada.
+         *
+         *     La transcripción solo puede persistir si la persona la envía después
+         *     por conversación, donde pasa por moderación como cualquier mensaje.
+         */
+        post: operations["transcribeVoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -842,6 +881,23 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        VoiceError: {
+            error: string;
+        };
+        VoiceSynthesizeRequest: {
+            text: string;
+            language?: string;
+        };
+        /** @description Multipart de voz: el audio viaja en memoria y no se persiste. */
+        VoiceTranscribeRequest: {
+            /** Format: uri */
+            audio: string;
+            language?: string;
+        };
+        VoiceTranscribeResponse: {
+            text: string;
+            language: string;
         };
     };
     responses: never;
@@ -1709,6 +1765,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotFoundDetail"];
+                };
+            };
+        };
+    };
+    synthesizeVoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoiceSynthesizeRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["VoiceSynthesizeRequest"];
+                "multipart/form-data": components["schemas"]["VoiceSynthesizeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceError"];
+                };
+            };
+        };
+    };
+    transcribeVoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["VoiceTranscribeRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["VoiceTranscribeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceTranscribeResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceError"];
                 };
             };
         };

@@ -71,6 +71,14 @@ services:
       AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
       AI_MODEL_EXTRACTION: ${AI_MODEL_EXTRACTION:-}
       AI_MODEL_CONVERSATION: ${AI_MODEL_CONVERSATION:-}
+      # Voz autogestionada (sidecar interno, sin claves ni BD).
+      VOICE_ENABLED: ${VOICE_ENABLED:-false}
+      VOICE_PROVIDER: http
+      VOICE_SERVICE_URL: ${VOICE_SERVICE_URL:-http://voice:8080}
+      VOICE_TRANSCRIBE_TIMEOUT_MS: ${VOICE_TRANSCRIBE_TIMEOUT_MS:-30000}
+      VOICE_SYNTHESIZE_TIMEOUT_MS: ${VOICE_SYNTHESIZE_TIMEOUT_MS:-15000}
+      VOICE_MAX_AUDIO_BYTES: ${VOICE_MAX_AUDIO_BYTES:-2097152}
+      VOICE_MAX_AUDIO_SECONDS: ${VOICE_MAX_AUDIO_SECONDS:-30}
       # Límites de mensaje y confianza provisionales (P-07).
       ASK_QUESTION_MAX_LENGTH: ${ASK_QUESTION_MAX_LENGTH:-500}
       TEACH_TEXT_MAX_LENGTH: ${TEACH_TEXT_MAX_LENGTH:-1000}
@@ -79,6 +87,28 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  # Voz autogestionada: red interna, sin puertos. El backend Django la
+  # alcanza por el nombre de servicio; si se cae, la voz degrada a texto.
+  voice:
+    build:
+      context: .
+      dockerfile: apps/voice/Dockerfile
+    restart: unless-stopped
+    environment:
+      VOICE_ENGINE: real
+      VOICE_CPU_THREADS: ${VOICE_CPU_THREADS:-4}
+      VOICE_MAX_AUDIO_BYTES: ${VOICE_MAX_AUDIO_BYTES:-2097152}
+      VOICE_MAX_AUDIO_SECONDS: ${VOICE_MAX_AUDIO_SECONDS:-30}
+    expose:
+      - "8080"
+    mem_limit: 2560m
+    cpus: "4"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
 
   web:
     build:

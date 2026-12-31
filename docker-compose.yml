@@ -23,5 +23,25 @@ services:
       timeout: 3s
       retries: 10
 
+  # Voz autogestionada (perfil `voice`): en desarrollo Django corre en el
+  # host, así que el sidecar se publica solo en loopback. Sin el perfil, el
+  # texto funciona igual (la voz responde voice_unavailable).
+  voice:
+    build:
+      context: .
+      dockerfile: apps/voice/Dockerfile
+    profiles: ["voice"]
+    environment:
+      VOICE_ENGINE: ${VOICE_ENGINE:-real}
+      VOICE_CPU_THREADS: ${VOICE_CPU_THREADS:-8}
+    ports:
+      - "127.0.0.1:${VOICE_PORT:-8011}:8080"
+    mem_limit: 2560m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
 volumes:
   worlds_pet_pgdata:

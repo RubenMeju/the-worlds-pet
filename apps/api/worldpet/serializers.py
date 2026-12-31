@@ -318,6 +318,45 @@ class StaffErrorSerializer(serializers.Serializer):
     error = serializers.CharField()
 
 
+class VoiceTranscribeRequestSerializer(serializers.Serializer):
+    """Multipart de voz: el audio viaja en memoria y no se persiste."""
+
+    audio = serializers.FileField()
+    language = serializers.CharField(required=False, allow_blank=True, max_length=35)
+
+    def validate_language(self, value: str) -> str:
+        try:
+            canonical = canonicalize_language_tag(value) or "es"
+        except ValueError:
+            raise serializers.ValidationError("Idioma no válido (se espera BCP 47).")
+        if canonical.split("-")[0] not in ("es", "en"):
+            raise serializers.ValidationError("La voz solo está instalada para es/en.")
+        return canonical
+
+
+class VoiceTranscribeResponseSerializer(serializers.Serializer):
+    text = serializers.CharField()
+    language = serializers.CharField()
+
+
+class VoiceSynthesizeRequestSerializer(serializers.Serializer):
+    text = serializers.CharField(max_length=500, trim_whitespace=True, allow_blank=False)
+    language = serializers.CharField(required=False, allow_blank=True, max_length=35)
+
+    def validate_language(self, value: str) -> str:
+        try:
+            canonical = canonicalize_language_tag(value) or "es"
+        except ValueError:
+            raise serializers.ValidationError("Idioma no válido (se espera BCP 47).")
+        if canonical.split("-")[0] not in ("es", "en"):
+            raise serializers.ValidationError("La voz solo está instalada para es/en.")
+        return canonical
+
+
+class VoiceErrorSerializer(serializers.Serializer):
+    error = serializers.CharField()
+
+
 class ClaimWithdrawResponseSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     status = serializers.CharField()

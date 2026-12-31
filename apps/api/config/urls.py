@@ -31,7 +31,9 @@ from worldpet.views import (
     pet_history_view,
     pet_view,
     reject_pending_review_view,
+    synthesize_voice_view,
     teach_view,
+    transcribe_voice_view,
     withdraw_claim_view,
 )
 
@@ -67,6 +69,8 @@ urlpatterns = [
     path("api/concepts", concepts_view, name="concepts"),
     path("api/constellation", constellation_view, name="constellation"),
     path("api/care/<str:action>", care_view, name="care"),
+    path("api/voice/transcribe", transcribe_voice_view, name="voice-transcribe"),
+    path("api/voice/synthesize", synthesize_voice_view, name="voice-synthesize"),
     path("api/ask", ask_view, name="ask"),
     path("api/interactions/teach", teach_view, name="teach"),
     # Revisión staff interna (saneamiento): solo cuentas is_staff.

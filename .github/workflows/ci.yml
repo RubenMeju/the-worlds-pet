@@ -193,6 +193,27 @@ jobs:
       - name: Check translated documentation
         run: python3 scripts/check_docs_i18n.py
 
+  voice:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build voice sidecar image (sin modelos)
+        run: docker build -f apps/voice/Dockerfile --build-arg VOICE_BAKE_MODELS=0 -t worlds-pet-voice:ci .
+      - name: Run sidecar fake and probe endpoints
+        run: |
+          docker run -d --rm --name worlds-pet-voice-ci -e VOICE_ENGINE=fake -p 127.0.0.1:18080:8080 worlds-pet-voice:ci
+          trap 'docker logs worlds-pet-voice-ci || true; docker rm -f worlds-pet-voice-ci || true' EXIT
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18080/healthz
+          python3 -c "import wave; wf=wave.open('/tmp/voice-smoke.wav','wb'); wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(16000); wf.writeframes(b'\\x00\\x00' * 16000); wf.close()"
+          curl -fsS -X POST --data-binary @/tmp/voice-smoke.wav -H 'Content-Type: audio/wav' 'http://127.0.0.1:18080/v1/transcribe?language=es'
+          echo
+          curl -fsS -X POST -H 'Content-Type: application/json' -d '{"text":"Hola","language":"es"}' http://127.0.0.1:18080/v1/synthesize -o /tmp/voice-synth.wav
+          python3 -c "data=open('/tmp/voice-synth.wav','rb').read(); assert data[:4] == b'RIFF', data[:8]"
+
   docker-api:
     runs-on: ubuntu-latest
     steps:
