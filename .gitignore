@@ -18,6 +18,9 @@ coverage/
 # Arte 3D local: las fuentes (scripts .py e informes .md) sí van a git;
 # los binarios derivados no — los GLB de runtime viven en apps/web/public/pet/
 *.blend
+!art/mascot-design/pip-baby-v4/pip_baby_v4.blend
+!art/mascot-design/pip-baby-v4/pip_baby_v4_rig.blend
+!art/mascot-design/pip-baby-v4/pip_baby_v4_character.blend
 *.blend1
 art/**/*.png
 art/**/*.glb

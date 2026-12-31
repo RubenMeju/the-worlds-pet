@@ -79,7 +79,7 @@ export type VisemeId = (typeof VISEME_MORPHS)[number];
 /**
  * Morphs del rig facial y corporal de Pip V4 (`pip-baby-v4-rig.glb`, generado
  * por `build_pip_v4_character.py`): párpados, cejas, boca, mirada, bostezo y
- * postura (`joy`, `perk`, `droop`, `yawn` ya existen en el GLB; 22 morphs).
+ * postura (`joy`, `perk`, `droop`, `yawn` ya existen en el GLB; 30 morphs: 22 base + 7 visemas + `jaw_open`).
  */
 export const PIP_V4_RIG_MORPHS: readonly string[] = [
   "blink",
@@ -115,14 +115,14 @@ export const PIP_V4_RIG_MORPHS: readonly string[] = [
 ];
 
 /**
- * Única criatura del producto. `?v=4`: cache-busting tras bajar el pivote de
+ * Única criatura del producto. `?v=9`: cache-busting tras bajar el pivote de
  * cuello/cabeza y acotar los clips de la cadena anatómica.
  * El póster `/pet/pip-poster.png` es el fallback 2D y la carga previa.
  */
 export const PIP_V4: PetCreature = {
   id: "pip-v4",
   label: "Meli",
-  url: "/pet/pip-baby-v4-rig.glb?v=8",
+  url: "/pet/pip-baby-v4-rig.glb?v=9",
   avatar: "/pet/avatars/pip-v4.png?v=2",
   morphs: PIP_V4_RIG_MORPHS,
 };

@@ -1271,3 +1271,39 @@ Capa de locomoción en pantalla separada del rig y de la animación interna.
   que el pie de apoyo mantiene z de tobillo constante, recorre y linealmente
   durante todo el stance y que el punto más bajo del mesh Body queda 0,005–
   0,008 por encima del suelo (sin penetración).
+
+### S7 — Auditoría de home, mundo y Meli (31 dic 2026)
+
+Correcciones derivadas de la auditoría de solo lectura del home, el mundo y el
+activo Pip V4. Sin cambios de contrato de producto.
+
+- **Entrega (`Caddyfile` + `index.html` + `styles.css`):** `encode zstd gzip`
+  con matcher explícito de Content-Type que incluye `model/gltf-binary` (Caddy
+  no comprime GLB por defecto); caché inmutable un año para `/assets/*` y
+  `/fonts/*`, una semana con `stale-while-revalidate` para `/pet/*` y
+  `no-cache` para HTML/fallback SPA; preload de Fredoka 600 y Nunito 400/700;
+  póster `pip-poster.webp` (72 KB) con fallback PNG vía `image-set()`.
+- **Fuentes del activo:** los tres `.blend` de V4 se versionan en Git
+  (excepciones en `.gitignore`); `SOURCE_MANIFEST.json` fija hashes de fuentes
+  y GLB; `verify_sources.py` se ejecuta en el job `asset-qa` de CI.
+- **Runtime (`director.ts`, `App.tsx`, `PetCanvas3D.tsx`):** `PetDirector`
+  actualiza `sleepAfterMs` sin recrearse al cambiar la fase del día (conserva
+  `speaking/thinking` en curso); con `prefers-reduced-motion` no se programa el
+  `IdleScheduler` ni one-shots de idle y el render se limita a ~5 fps.
+- **Animación (Blender):** `f8_fix_ground_penetration()` eleva la raíz de los
+  8 clips con baseline de suelo hasta +0.5 mm (offset constante, bucles
+  intactos); `f8_fix_arm_contact()` abre 0.08 rad los brazos en `idle_yawn`
+  (frame 4) y `wake_stretch` (frames 0–11). `qa_blender_fase8.py` exige suelo
+  ≥ 0 y 0 solapes sin baselines; GLB reexportado y optimizado con
+  `optimize_fase6.py`, `?v=9`, **4.826.100 bytes**. Los 23 clips faciales
+  portables se conservan (15,6 KB, contrato de 51 clips).
+- **QA/CI:** `scripts/qa-home-smoke.mjs` (Chromium CDP: escritorio, móvil 390,
+  `reduced-motion` >10 s, overflow, consola, paseo), job `home-e2e` en CI,
+  `scripts/check-bundle-budget.mjs` + validación de `Caddyfile` en CI.
+- **Documentación:** recuentos reales (30 morphs, 37 huesos, 28 clips
+  corporales + 23 faciales portables), notas de estado de `web-visual.md` y
+  `SOURCE_MANIFEST.md`; informe de cierre en
+  `art/mascot-design/pip-baby-v4/FASE8_REPORT.md`.
+- **UX móvil:** `.pet-frame` pasa de `min(100%, 15rem, 23dvh)` a
+  `min(100%, 17rem, 30dvh)` en ≤44rem (Meli pasa de 194×168 a 253×219 px en
+  390×844, sin overflow y con el chat operativo).

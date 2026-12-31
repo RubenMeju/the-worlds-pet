@@ -522,37 +522,84 @@ F3_FACIAL_PRESETS = {
     "idle": {"smile": 0.22, "joy": 0.08},
     "listening": {"perk": 0.65, "brow_up": 0.25, "o": 0.28, "smile": 0.2, "joy": 0.12},
     "thinking": {
-        "half": 0.55, "wavy": 0.7, "brow_inner_up": 0.25, "droop": 0.25,
-        "gaze_up": 0.5, "gaze_left": 0.3,
+        "half": 0.55,
+        "wavy": 0.7,
+        "brow_inner_up": 0.25,
+        "droop": 0.25,
+        "gaze_up": 0.5,
+        "gaze_left": 0.3,
     },
     "speaking": {"smile": 0.32, "joy": 0.1, "perk": 0.15},
     "happy": {"open_happy": 0.82, "smile": 0.48, "joy": 0.9, "perk": 0.55},
-    "learn": {"open_happy": 0.95, "smile": 0.45, "joy": 0.95, "perk": 0.8, "brow_up": 0.3},
+    "learn": {
+        "open_happy": 0.95,
+        "smile": 0.45,
+        "joy": 0.95,
+        "perk": 0.8,
+        "brow_up": 0.3,
+    },
     "curious": {
-        "o": 0.7, "perk": 0.6, "smile": 0.2, "joy": 0.1, "brow_up": 0.3, "gaze_up": 0.25,
+        "o": 0.7,
+        "perk": 0.6,
+        "smile": 0.2,
+        "joy": 0.1,
+        "brow_up": 0.3,
+        "gaze_up": 0.25,
     },
     "confused": {
-        "half": 0.45, "wavy": 0.85, "brow_inner_up": 0.7, "brow_down": 0.15, "o": 0.28,
-        "droop": 0.35, "gaze_right": 0.35, "gaze_down": 0.1,
+        "half": 0.45,
+        "wavy": 0.85,
+        "brow_inner_up": 0.7,
+        "brow_down": 0.15,
+        "o": 0.28,
+        "droop": 0.35,
+        "gaze_right": 0.35,
+        "gaze_down": 0.1,
     },
     "eat": {"o": 0.5, "smile": 0.48, "joy": 0.35, "perk": 0.2},
     "play": {"open_happy": 0.85, "smile": 0.5, "joy": 0.8, "perk": 0.4},
     "affection": {
-        "joy": 0.95, "smile": 0.65, "open_happy": 0.35, "brow_up": 0.2, "perk": 0.3,
+        "joy": 0.95,
+        "smile": 0.65,
+        "open_happy": 0.35,
+        "brow_up": 0.2,
+        "perk": 0.3,
     },
-    "sleep": {"sleepy": 0.95, "half": 0.15, "droop": 0.3, "smile": 0.05, "gaze_down": 0.35},
+    "sleep": {
+        "sleepy": 0.95,
+        "half": 0.15,
+        "droop": 0.3,
+        "smile": 0.05,
+        "gaze_down": 0.35,
+    },
     "error": {
-        "frown": 0.8, "sad": 0.7, "droop": 0.75, "brow_inner_up": 0.25, "tiny": 0.3,
+        "frown": 0.8,
+        "sad": 0.7,
+        "droop": 0.75,
+        "brow_inner_up": 0.25,
+        "tiny": 0.3,
         "gaze_down": 0.25,
     },
     "surprise": {"brow_up": 1.0, "lid_raise": 0.7, "o": 0.9},
     "delight": {"open_happy": 0.7, "joy": 0.6, "brow_up": 0.35},
     "yawn": {
-        "yawn": 0.82, "half": 0.3, "sleepy": 0.25, "brow_up": 0.12,
-        "smile": 0.22, "joy": 0.08,
+        "yawn": 0.82,
+        "half": 0.3,
+        "sleepy": 0.25,
+        "brow_up": 0.12,
+        "smile": 0.22,
+        "joy": 0.08,
     },
 }
-F3_VISEME_PRESETS = ["viseme_a", "viseme_e", "viseme_i", "viseme_o", "viseme_u", "viseme_m", "viseme_fv"]
+F3_VISEME_PRESETS = [
+    "viseme_a",
+    "viseme_e",
+    "viseme_i",
+    "viseme_o",
+    "viseme_u",
+    "viseme_m",
+    "viseme_fv",
+]
 
 
 def f3_resolve_weights(base, visemes=None):
@@ -646,7 +693,9 @@ def f3_resolve_weights(base, visemes=None):
     if c > 0:
         out["gaze_up"] -= c
         out["gaze_down"] -= c
-    gs = sum(out.get(n, 0.0) for n in ("gaze_left", "gaze_right", "gaze_up", "gaze_down"))
+    gs = sum(
+        out.get(n, 0.0) for n in ("gaze_left", "gaze_right", "gaze_up", "gaze_down")
+    )
     if gs > 1:
         for n in ("gaze_left", "gaze_right", "gaze_up", "gaze_down"):
             if n in out:
@@ -703,7 +752,14 @@ def add_portable_facial_clips(path):
         times = struct.pack("<2f", 0.0, 0.1)
         tview = add_view(times)
         tacc = add_accessor(
-            {"bufferView": tview, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0.0], "max": [0.1]}
+            {
+                "bufferView": tview,
+                "componentType": 5126,
+                "count": 2,
+                "type": "SCALAR",
+                "min": [0.0],
+                "max": [0.1],
+            }
         )
         anim = {"name": name, "channels": [], "samplers": []}
         for ni, names in morph_nodes:
@@ -713,10 +769,22 @@ def add_portable_facial_clips(path):
             raw = struct.pack("<" + "f" * (len(vals) * 2), *(vals + vals))
             oview = add_view(raw)
             oacc = add_accessor(
-                {"bufferView": oview, "componentType": 5126, "count": len(vals) * 2, "type": "SCALAR"}
+                {
+                    "bufferView": oview,
+                    "componentType": 5126,
+                    "count": len(vals) * 2,
+                    "type": "SCALAR",
+                }
             )
-            anim["samplers"].append({"input": tacc, "output": oacc, "interpolation": "LINEAR"})
-            anim["channels"].append({"sampler": len(anim["samplers"]) - 1, "target": {"node": ni, "path": "weights"}})
+            anim["samplers"].append(
+                {"input": tacc, "output": oacc, "interpolation": "LINEAR"}
+            )
+            anim["channels"].append(
+                {
+                    "sampler": len(anim["samplers"]) - 1,
+                    "target": {"node": ni, "path": "weights"},
+                }
+            )
         if anim["channels"]:
             j.setdefault("animations", []).append(anim)
 
@@ -921,9 +989,7 @@ def body_weights(ob, rig):
         chest = smoothstep(0.39, 0.51, z)
         spine = max(0.0, 1.0 - hips - chest)
         base = {"hips": hips, "spine": spine, "chest": chest}
-        side = smoothstep(0.075, 0.155, abs(p.x)) * (
-            1.0 - smoothstep(0.205, 0.30, z)
-        )
+        side = smoothstep(0.075, 0.155, abs(p.x)) * (1.0 - smoothstep(0.205, 0.30, z))
         if side > 0.001:
             tag = "L" if p.x > 0 else "R"
             chain_names = [
@@ -5459,6 +5525,162 @@ def define_fase2_upgrades(clips):
     return clips
 
 
+# ---------------------------------------------------------------------------
+# Fase 8 — corrección de penetración de suelo (auditoría 31 dic 2026)
+# ---------------------------------------------------------------------------
+# Clips que la QA de Fase 7 dejó con baseline heredado de penetración. La
+# corrección es determinista: se eleva la raíz del clip (canal location de
+# `root`) lo justo para que el mínimo del cuerpo y de los dedos quede a
+# +0.5 mm del suelo, sin tocar el resto de la animación. Es un offset
+# constante por clip, así que los bucles siguen cerrados y los saltos
+# conservan su forma.
+F8_GROUND_FIX_CLIPS = (
+    "error_deflate",
+    "greet_wave",
+    "happy_bounce",
+    "idle_bored",
+    "idle_shift",
+    "learn_eureka",
+    "play_jump",
+    "trot_loop",
+)
+F8_GROUND_MARGIN = 0.0005
+
+
+def _f8_body_min_z(body, dg):
+    import numpy as np
+
+    ev = body.evaluated_get(dg)
+    me = ev.to_mesh()
+    n = len(me.vertices)
+    arr = np.empty(n * 3, dtype=np.float32)
+    me.vertices.foreach_get("co", arr)
+    arr = arr.reshape(-1, 3)
+    mw = np.array(ev.matrix_world)
+    z = arr @ mw[2, :3] + mw[2, 3]
+    value = float(z.min())
+    ev.to_mesh_clear()
+    return value
+
+
+def _f8_action_fcurves(action):
+    out = []
+    if hasattr(action, "layers"):
+        for layer in action.layers:
+            for strip in layer.strips:
+                if hasattr(strip, "channelbags"):
+                    for bag in strip.channelbags:
+                        out.extend(list(bag.fcurves))
+    return out
+
+
+def _f8_offset_quat_key(action, bone, frame, rx, ry, rz):
+    """Aplica una rotación mundo extra a la clave cuaternión de un hueso."""
+    dp = f'pose.bones["{bone}"].rotation_quaternion'
+    curves = sorted(
+        [fc for fc in _f8_action_fcurves(action) if fc.data_path == dp],
+        key=lambda fc: fc.array_index,
+    )
+    if len(curves) != 4:
+        raise RuntimeError(f"F8: {action.name}/{bone} sin 4 curvas de rotación")
+    kps = []
+    for fc in curves:
+        kp = next((k for k in fc.keyframe_points if abs(k.co.x - frame) < 0.01), None)
+        if kp is None:
+            raise RuntimeError(f"F8: {action.name}/{bone} sin clave en frame {frame}")
+        kps.append(kp)
+    q = Quaternion(tuple(k.co.y for k in kps))
+    q.normalize()
+    qn = world_rot_to_local_quat(bone, rx, ry, rz) @ q
+    qn.normalize()
+    for idx, (fc, kp) in enumerate(zip(curves, kps)):
+        kp.co.y = qn[idx]
+        kp.handle_left.y = kp.co.y
+        kp.handle_right.y = kp.co.y
+        fc.update()
+
+
+def f8_fix_arm_contact(rig):
+    """Elimina el contacto/penetración manos-manos en idle_yawn y wake_stretch.
+
+    - idle_yawn frame 4: la mano izquierda roza la derecha al iniciar el
+      bostezo; se abre 0.08 rad hacia fuera en la clave de 0.42 s (frame 13).
+    - wake_stretch frames 0–11: hereda la pose de sueño con manos cruzadas;
+      se abren ambos brazos 0.08 rad en las claves de 0.0 y 0.42 s.
+    """
+    yawn = bpy.data.actions.get("idle_yawn")
+    wake = bpy.data.actions.get("wake_stretch")
+    if yawn is None or wake is None:
+        raise RuntimeError("F8: faltan idle_yawn o wake_stretch")
+    _f8_offset_quat_key(yawn, "arm_L_1", 13, 0.0, -0.08, 0.0)
+    for frame in (0, 13):
+        _f8_offset_quat_key(wake, "arm_L_1", frame, 0.0, -0.08, 0.0)
+        _f8_offset_quat_key(wake, "arm_R_1", frame, 0.0, 0.08, 0.0)
+    print("F8 ARM CONTACT FIX: idle_yawn@13 L; wake_stretch@0,13 L/R")
+
+
+def f8_fix_ground_penetration(rig):
+    """Eleva los clips con baseline de suelo hasta dejar el mínimo en +0.5 mm."""
+    scene = bpy.context.scene
+    body = bpy.data.objects[PREFIX + "Body"]
+    ad = rig.animation_data
+    for track in ad.nla_tracks:
+        track.mute = True
+    dg = bpy.context.evaluated_depsgraph_get()
+    root = rig.pose.bones["root"]
+    world_to_local = (
+        rig.matrix_world.to_3x3() @ root.bone.matrix_local.to_3x3()
+    ).inverted()
+    report = {}
+    for name in F8_GROUND_FIX_CLIPS:
+        action = bpy.data.actions.get(name)
+        if action is None:
+            raise RuntimeError(f"F8: no existe la acción {name}")
+        ad.action = action
+        if hasattr(ad, "action_slot") and action.slots:
+            ad.action_slot = action.slots[0]
+        f0, f1 = map(int, action.frame_range)
+        min_body = 1e9
+        min_toe = 1e9
+        for fr in range(f0, f1 + 1):
+            scene.frame_set(fr)
+            dg.update()
+            min_body = min(min_body, _f8_body_min_z(body, dg))
+            toe_l = float((rig.matrix_world @ rig.pose.bones["toe_L"].tail).z)
+            toe_r = float((rig.matrix_world @ rig.pose.bones["toe_R"].tail).z)
+            min_toe = min(min_toe, toe_l, toe_r)
+        low = min(min_body, min_toe)
+        lift = (-low + F8_GROUND_MARGIN) if low < -1e-4 else 0.0
+        if lift > 0.0:
+            delta = world_to_local @ Vector((0.0, 0.0, lift))
+            root_curves = [
+                fc
+                for fc in action_fcurves(action)
+                if fc.data_path == 'pose.bones["root"].location'
+            ]
+            if len(root_curves) != 3:
+                raise RuntimeError(f"F8: {name} no tiene las 3 curvas de root.location")
+            for fc in root_curves:
+                d = float(delta[fc.array_index])
+                if abs(d) < 1e-12:
+                    continue
+                for kp in fc.keyframe_points:
+                    kp.co.y += d
+                    kp.handle_left.y += d
+                    kp.handle_right.y += d
+                fc.update()
+        report[name] = {
+            "body_min_before": round(min_body, 5),
+            "toe_min_before": round(min_toe, 5),
+            "lift": round(lift, 5),
+        }
+    ad.action = None
+    apply_pose(rig, {})
+    scene.frame_set(0)
+    print("F8 GROUND FIX:", report)
+    return report
+
+
 def build_animations(rig, clips):
     recalc_rest(rig)
     # quitar NLA previas y acciones viejas
@@ -5513,7 +5735,12 @@ F6_MERGE_GROUPS = [
     (("PipV4_LowerLid_L", "PipV4_LowerLid_R"), "PipV4_F6_LowerLids"),
     (("PipV4_Ear_L", "PipV4_Ear_R"), "PipV4_F6_Ears"),
     (
-        ("PipV4_CrownTuft0", "PipV4_CrownTuft1", "PipV4_CrownTuft2", "PipV4_CrownTuft3"),
+        (
+            "PipV4_CrownTuft0",
+            "PipV4_CrownTuft1",
+            "PipV4_CrownTuft2",
+            "PipV4_CrownTuft3",
+        ),
         "PipV4_F6_CrownTufts",
     ),
     (
@@ -5588,6 +5815,7 @@ def f6_cleanup_export_meshes(temp_objs, export_meshes):
                 bpy.data.meshes.remove(data)
         except Exception:
             pass
+
 
 def export_glb(path=OUT_GLB):
     scene = bpy.context.scene
@@ -5992,6 +6220,8 @@ def build(save=True, export=True):
     clips = define_clips(rig)
     clips = define_fase2_upgrades(clips)
     build_animations(rig, clips)
+    f8_fix_ground_penetration(rig)
+    f8_fix_arm_contact(rig)
     build_control_rig(rig)
     if save:
         save_blend()

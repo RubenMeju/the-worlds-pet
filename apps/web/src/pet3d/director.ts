@@ -83,7 +83,7 @@ const DEFAULT_SLEEP_AFTER_MS = 45_000;
 const DEFAULT_MIN_DWELL_MS = 250;
 
 export class PetDirector {
-  private readonly sleepAfterMs: number;
+  private sleepAfterMs: number;
   private readonly minDwellMs: number;
   private current: PetAction = "idle";
   private since = 0;
@@ -101,6 +101,15 @@ export class PetDirector {
   constructor(options: PetDirectorOptions = {}) {
     this.sleepAfterMs = options.sleepAfterMs ?? DEFAULT_SLEEP_AFTER_MS;
     this.minDwellMs = options.minDwellMs ?? DEFAULT_MIN_DWELL_MS;
+  }
+
+  /**
+   * Actualiza el tiempo de inactividad para dormir sin recrear el director.
+   * La fase del día cambia 4 veces al día: conservar el estado evita cortar
+   * una respuesta en curso (speaking/thinking) al cruzar el minuto de cambio.
+   */
+  setSleepAfterMs(ms: number): void {
+    if (Number.isFinite(ms) && ms > 0) this.sleepAfterMs = ms;
   }
 
   dispatch(event: DirectorEvent, now: number): PetAction {

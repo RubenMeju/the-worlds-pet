@@ -2,7 +2,7 @@ import type { PetAction } from "./PetViewport.js";
 import type { PersonalityBands } from "./expressions.js";
 
 /**
- * Contrato de clips de Pip V4 (GLB con esqueleto + 21 acciones + 7 de locomoción).
+ * Contrato de clips de Pip V4 (GLB con esqueleto + 28 clips corporales (21 de actuación + 7 de locomoción)).
  * La cara y el lip-sync no van en los clips: los superpone el runtime.
  * Datos puros y deterministas (sin Three.js ni DOM) para poder testearlos.
  */

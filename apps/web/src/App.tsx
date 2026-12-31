@@ -246,10 +246,7 @@ export function App() {
     document.documentElement.dataset.phase = phase;
   }, [phase]);
   useEffect(() => {
-    directorRef.current = new PetDirector({
-      sleepAfterMs: phase === "night" ? 22_000 : 45_000,
-      minDwellMs: 250,
-    });
+    directorRef.current?.setSleepAfterMs(phase === "night" ? 22_000 : 45_000);
   }, [phase]);
 
   // Estrella de deseo (Sprint 1): clic → curiosidad de Meli + nota breve.

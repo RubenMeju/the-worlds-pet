@@ -15,6 +15,8 @@
     "build": "pnpm --filter @worldspet/web run build",
     "typecheck": "pnpm --filter @worldspet/web run typecheck",
     "test": "pnpm --filter @worldspet/web run test && uv --directory apps/api run pytest -q",
+    "qa:budget": "node scripts/check-bundle-budget.mjs",
+    "qa:smoke": "node scripts/qa-home-smoke.mjs",
     "db:migrate": "uv --directory apps/api run python manage.py migrate",
     "db:seed": "uv --directory apps/api run python manage.py seed_pet",
     "api:check": "uv --directory apps/api run python manage.py check",

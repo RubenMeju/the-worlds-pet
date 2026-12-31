@@ -270,7 +270,7 @@ validação mais ampla · 🔜 ainda não disponível.
 | Contas: registo, verificação/reset de correio, sessões, CSRF, throttling por conta | ✅ Implementado 🧪 |
 | Conversas privadas por conta (histórico, idempotência, isolamento de propriedade) | ✅ Implementado 🧪 |
 | Moderação determinista de primeira camada (listas ES/EN, padrões de PII/URL/spam/manipulação) aplicada a ensinos, perguntas e transcrições de voz (quando existirem) | ✅ Implementado 🧪 · ⏳ moderação completa (P-09) pendente — **não expor publicamente por enquanto** |
-| Meli — rig 3D Pip V4 (18 morphs faciais), gestos procedurais e fallback CSS — única criatura em runtime, sem seletor de criaturas/avaliação | ✅ Implementado 🧪 |
+| Meli — rig 3D Pip V4 (30 morphs, 37 ossos, 51 clipes), gestos procedurais e fallback CSS — única criatura em runtime, sem seletor de criaturas/avaliação | ✅ Implementado 🧪 |
 | Boca que fala em modo de texto (relógio de fala estimado, revelação progressiva do texto) | ✅ Implementado (S1) 🧪 · 🖐️ verificação manual pendente |
 | Shell frontend com i18n (ES/EN), páginas de acesso, página `/account`, histórico de conversas, home responsiva de um único ecrã e composer unificado | ✅ Implementado 🧪 |
 | Docker: PostgreSQL para desenvolvimento; imagens de produção preparadas (não implantadas) | ✅ Preparado — **não implantado** |

@@ -2,29 +2,32 @@
 
 Referencia: `ejemplo.png`. La web se plantea como un **cuento nocturno full-bleed**: cielo índigo con estrellas, nebulosa, Tierra con continentes/nubes/atmósfera, luna, nubes, colinas, luciérnagas, halo cálido del orbe, cristal flotante y tipografía redondeada. Sin imágenes pesadas: fondo y planeta son SVG/CSS puros.
 
-> **Nota v0.6 (30 dic 2026, actualizada tras S1):** el «selector de mascotas», el
-> desplegable de evaluación y los assets de Claude/Pip V2/V3 descritos abajo eran
-> **temporales de evaluación**: **ya se retiraron en S1** y la UI es solo **Pip V4**
-> (`/pet/pip-baby-v4-rig.glb` + póster/avatar de Meli), con fallback CSS. La visión
-> sigue añadiendo composer único, micrófono push-to-talk, boca de habla (S1 ya mueve
-> la boca en texto) y director de animación (S4/S5/S6). Ver `PROJECT_SPEC.md`
-> §6.2/§11.
+> **Nota v0.7 (31 dic 2026, tras auditoría de home/mundo):** el «selector de
+> mascotas», el desplegable de evaluación, los avatares de criaturas
+> alternativas y el toggle 3D/2D descritos en las fases 2 y 5 eran
+> **temporales de evaluación** y **ya no existen en runtime**. La UI es solo
+> **Meli / Pip V4** (`/pet/pip-baby-v4-rig.glb?v=9` + póster WebP/PNG de
+> respaldo), con mundo por fases del día, constelación, estrella de deseo,
+> sonido opcional y paseo DOM. El activo tiene 30 morphs, 37 huesos y 51 clips
+> (28 corporales + 23 faciales portables). Ver `PROJECT_SPEC.md`
+> §6.2/§11 y `docs/architecture/pet-gestures.md`.
 
 ## Fases aplicadas
 
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Sesión same-origin (proxy Vite `/api`+`/health` → API), avisos accionables en el composer; requisitos intactos (preguntar con sesión, enseñar con email verificado) | ✅ |
-| 2 | Vida visible: respiración más perceptible, deriva ocular ambiental con pausas, parpadeo doble ocasional (25 %), selector temporal «Probar gesto» (`?gesture=<acción>`), cache-busting del GLB (`?v=2`) | ✅ |
+| 2 | Vida visible: respiración más perceptible, deriva ocular ambiental con pausas, parpadeo doble ocasional (25 %); el selector temporal de gestos (`?gesture=`) se retiró en S1 | ✅ |
 | 3–4 | Mundo full-bleed (`components/NightSky.tsx`): cielo, estrellas titilantes, estrella fugaz, Tierra SVG con continentes/nubes/atmósfera, luna, nubes, colinas, rayos, luciérnagas, bokeh, viñeta y grano. Marca v2 (`Logo.tsx` + favicon), Fredoka/Nunito autoalojadas (`public/fonts/`, OFL, latino, `font-display: swap`), tokens nocturnos y glass v2 | ✅ |
-| 5 | Escena hero: saludo grande con degradado, Meli 3D con cámara baja hero + deriva/parallax de puntero, rig de luces cálida/fría de cine, orbe con glow multicapa/luz/chispas que reaccionan al estado, sombra de contacto; selector «Elige tu mascota» con avatares transparentes reales; toggle 3D/2D; carga con póster de Meli y fallback 2D ilustrado (sin blob emoji) | ✅ |
+| 5 | Escena hero: saludo grande con degradado, Meli 3D con cámara baja hero + deriva/parallax de puntero, rig de luces cálida/fría de cine, orbe con glow multicapa/luz/chispas que reaccionan al estado, sombra de contacto; carga con póster de Meli y fallback 2D ilustrado (sin blob emoji). El selector «Elige tu mascota» y el toggle 3D/2D eran temporales y se retiraron en S1 | ✅ |
 | 6 | Coreografía y deleite: entradas escalonadas, efectos de mundo por estado (halo/pulso en listening, anillo y tinte violeta en thinking, estallido dorado en learn, lluvia y desaturación en error), composer píldora blanca con botón circular, chat glass, personalidad con barras degradadas, pie con «¿Cómo funciona?»/«Una mascota para todos»/estado colapsable, responsive 1440/1024/390, `focus-visible`, `prefers-reduced-motion`/`reduced-transparency` | ✅ |
+| 7 | Mundo vivo (v0.7): fases del día (`dawn/day/dusk/night`), constelación de memoria, estrella de deseo, vuelo de estrella, sonido generativo opcional, intro cinematográfica y paseo DOM de Meli con locomoción 3D | ✅ |
 
 ## Recursos visuales
 
-- **Avatares** (`apps/web/public/pet/avatars/*.png`, 256×256): renders transparentes reales de cada GLB (capturados en la propia web con `?creature=<id>` y `prefers-reduced-motion`), con fondo circular degradado en CSS.
-- **Póster / fallback 2D** (`apps/web/public/pet/pip-poster.png`): render transparente de Pip V4 para la vista 2D, el error y la animación de carga.
-- **Fuentes** (`apps/web/public/fonts/`): Fredoka 500/600/700 y Nunito 400/600/700/800 (OFL, subconjunto latino, woff2) enlazadas desde `index.html`; sin CDN.
+- **Póster / fallback 2D** (`apps/web/public/pet/pip-poster.webp` con respaldo `pip-poster.png`): render transparente de Pip V4 para la carga y el error; el CSS usa `image-set()` con fallback PNG.
+- **Avatares**: `/pet/avatars/pip-v4.png` se conserva como recurso de arte; no hay selector de criaturas en runtime.
+- **Fuentes** (`apps/web/public/fonts/`): Fredoka 500/600/700 y Nunito 400/600/700/800 (OFL, subconjunto latino, woff2) enlazadas desde `index.html`; sin CDN. Se precargan Fredoka 600 y Nunito 400/700.
 - **Marca**: `Logo.tsx` (patita multicolor), `favicon.svg`.
 
 ## Post-proceso WebGL: camino preparado

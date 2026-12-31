@@ -4,7 +4,7 @@
 **Norma rectora:** `PROJECT_SPEC.md` v0.6. Este documento es operativo y no
 contradice el spec; si hay duda, manda el spec y se corrige aquí.
 **Base de código:** backend Django 5.2/DRF + PostgreSQL 17; frontend React 19 +
-Vite + Three.js vanilla; Pip V4 con rig facial de 18 morphs
+Vite + Three.js vanilla; Pip V4 con 30 morphs, 37 huesos y 51 clips (28 corporales + 23 faciales portables)
 (`apps/web/public/pet/pip-baby-v4-rig.glb`).
 **Modo de trabajo:** desarrollo y pruebas **en el PC del promotor**; la
 suscripción actual de OpenCode Go se mantiene como proveedor de prototipo hasta

@@ -1,0 +1,9 @@
+{
+  "blender_version": "5.3.0",
+  "files": {
+    "art/mascot-design/pip-baby-v4/pip_baby_v4.blend": "60d9abbc0111823db3a0fc81e8292b469131947487a110e36a0b20fe11e90d22",
+    "art/mascot-design/pip-baby-v4/pip_baby_v4_rig.blend": "9fec36899be7470ee61dbbdf8d03053134a4f5df816a8aaefafb106aff09a64e",
+    "art/mascot-design/pip-baby-v4/pip_baby_v4_character.blend": "0d01f09f7e600aed9f78bfab2b0200f77a87c440438c646e4d8b9d2cead842c5",
+    "apps/web/public/pet/pip-baby-v4-rig.glb": "14f82b679e0e22d89d6e7a546a4dbc3e29203520928beb4dac91c719ab3b22de"
+  }
+}

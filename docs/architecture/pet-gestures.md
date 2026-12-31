@@ -42,7 +42,7 @@ Evento/interacción ──► Estado + Reacción ──► Director + IdleSchedu
 ## 2. Vocabulario canónico de morphs
 
 `RIG_MORPHS` en `apps/web/src/pet3d/expressions.ts` es la única lista válida.
-Pip V4 declara `PIP_V4_RIG_MORPHS` (22):
+Pip V4 declara `PIP_V4_RIG_MORPHS` (30):
 
 | Familia | Morphs |
 |---|---|
@@ -107,7 +107,7 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
 | Fase | Contenido | Estado |
 |---|---|---|
 | 0–3b | Contrato, rig facial 18, estados, Pip V4 única criatura, boca S1 | ✅ |
-| 4 (v0.7) | Rig de producción: esqueleto 23 huesos + pesos + 22 morphs + 21 clips | ✅ |
+| 4 (v0.7) | Rig inicial: esqueleto 23 huesos + pesos + 22 morphs + 21 clips (ampliado en 9–12 a 37 huesos, 30 morphs y 28 clips corporales) | ✅ |
 | 5 (v0.7) | Runtime híbrido: clips, idle scheduler, gaze/saccades, springs, vitalidad, lip-sync v2 | ✅ |
 | 6 | Voz S5/S6: RMS real del TTS en `speechMouthFrame` | 🔜 cuando exista sidecar |
 | 7 (v0.7) | Locomoción en pantalla: paseo local + excursión tras inactividad, capa DOM separada del rig | ✅ |
@@ -116,6 +116,7 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
 | 10 (Fase 4) | Rigging/skinning: pesos suavizados, 4 twist helpers (`arm_L/R_twist`, `leg_L/R_twist`), rig de control IK/FK no exportado | ✅ |
 | 11 (Fase 6) | Optimización del GLB: decimación base, fusión de mallas compatibles en exportación, texturas recompresas; GLB 10,2 MB → 4,81 MB | ✅ |
 | 12 (Fase 7) | QA y contrato: `verify_glb.py` completo (presupuestos, skin, morphs, 51 anims, duraciones CLIPS, bucles, weights), tests negativos, QA Blender, contrato GLB↔TS y CI | ✅ |
+| 13 (Fase 8) | Auditoría 31 dic: contacto de suelo y manos corregido en 10 clips (QA estricta sin baselines), entrega comprimida/cacheada, fuentes `.blend` versionadas, runtime reduced-motion/director, smoke E2E y héroe móvil | ✅ |
 
 ## 7. Rig facial de Pip V4
 
@@ -123,7 +124,7 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
   `pip_baby_v4_rig.glb` (export final, también en `apps/web/public/pet/`).
 - **Reproducible:** `build_pip_v4_character.py` sobre `pip_baby_v4_rig.blend`
   (morphs base de `add_pip_baby_v4_rig.py` + morphs nuevos + esqueleto + pesos
-  + clips + export GLB); `verify_glb.py` exige los 22 morphs.
+  + clips + export GLB); `verify_glb.py` exige los 30 morphs.
 - **Renders de verificación:** `renders/v4_anim/` (poses, clips y expresiones).
 
 ## 8. Esqueleto, pesos y clips
@@ -148,7 +149,7 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
   distancia a segmentos con anclaje de base (oreja→head, cola→hips,
   antena→head, bufanda→chest, patas→chest); normalizado, máx. 4 influencias,
   `WEIGHTS OK` validado.
-- **21 clips de actuación (GLB animations):** `idle_breath`, `idle_bored`,
+- **21 clips de actuación (GLB animations; además de los 7 de locomoción):** `idle_breath`, `idle_bored`,
   `idle_look`, `idle_shift`, `idle_yawn`, `idle_stretch`, `greet_wave`,
   `happy_bounce`, `learn_eureka`, `curious_tilt`, `confused_hmm`,
   `think_paw`, `speaking_base`, `listening_base`, `error_deflate`,
@@ -197,7 +198,7 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
 - **Draw calls / mallas:** `f6_prepare_export_meshes()` une en copias temporales **solo para exportar** grupos con mismo material y morphs (`Brows`, `Eyes`, `UpperLids`, `UpperLidFolds`, `LowerLids`, `GlintMain`, `GlintSmall`, `Ears`, `CrownTufts`, `ScarfKnit`): 37 → **23 primitivas**, 35 → **22 mallas**. El `.blend` guardado conserva las 35 mallas originales (decimadas) y editables.
 - **Texturas:** `optimize_fase6.py` (Python del host con Pillow) recompone los 5 JPEG sin cambiar nombres: `scarf_normal` 1024→512, calidades moderadas; 0,81 → **0,32 MB**.
 - **Normales de morphs:** se evaluó quitarlas; no fue necesario (el objetivo de peso se cumple conservándolas) y se mantienen para no arriesgar el sombreado de ojos/párpados/boca.
-- **Contrato:** 37 joints, 30 morphs y 51 animaciones con los mismos nombres; 3.108 canales de hueso de los 28 clips corporales con huella idéntica; 23 clips faciales portables intactos; `verify_glb.py` `valid: true`. Cache-busting `?v=8`. GLB final: **4.810.268 bytes**.
+- **Contrato:** 37 joints, 30 morphs y 51 animaciones con los mismos nombres; 3.108 canales de hueso de los 28 clips corporales con huella idéntica; 23 clips faciales portables intactos; `verify_glb.py` `valid: true`. Cache-busting `?v=9`. GLB final tras Fase 8: **4.826.100 bytes**.
 - Texturas y geometría validadas con hojas antes/después (`renders/fase6/`).
 
 ## 8.e Fase 7 — QA y contrato del activo
@@ -205,7 +206,7 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
 - **`verify_glb.py`** valida el contrato completo: cabecera/bounds, presupuestos (≤5,5 MB, ≤60k tris, ≤30k vértices, ≤25 mallas/prims, 5 imágenes ≤450 KB sin ICC), 19 materiales, 37 joints exactos (incluidos 4 twist), pesos normalizados y sin vértices sin peso, 30 morphs con comprobaciones por malla crítica, 51 animaciones exactas (28 corporales + 16 `face_*` + 7 `viseme_*`), duraciones contra `CLIPS`, cierre de bucles, cuaterniones normalizados, delta máximo por frame en todos los huesos (≤35°/frame; máximo real 33,03 en `trot_loop`), canales `weights` portables (count = keys × morphs, rango [0,1]), y ausencia de `PipV4_ControlRig`/IK/POLE.
 - **`test_verify_glb.py`**: 13 casos negativos sobre copias mutadas del GLB (morph ausente, hueso renombrado, animación ausente, duración mala, bucle abierto, pesos sin normalizar, visema fuera de rango, bufferView fuera de límites, imagen ausente, nodo de control, ICC, canal de hueso ausente, morph duplicado) + el GLB real válido.
 - **`qa_blender_fase7.py`**: QA en Blender de los 28 clips (delta máximo por frame, duración, bucle, suelo con baseline heredado documentado), colisiones brazos-rostro/brazos-brazos y párpado-ojo en 30 estados faciales; salida `renders/fase7/qa_blender_report.json`.
-- **`assetContract.test.ts`**: contraste GLB público ↔ `PIP_V4_RIG_MORPHS`/`CLIPS`/nombres de clips faciales/`?v=8`.
+- **`assetContract.test.ts`**: contraste GLB público ↔ `PIP_V4_RIG_MORPHS`/`CLIPS`/nombres de clips faciales/`?v=9`.
 - **`qa_runtime_cdp.mjs`**: smoke real en Chromium (carga, paseo con secundaria no nula, `prefers-reduced-motion` sin secundaria, 0 errores de consola).
 - **CI:** job `asset-qa` ejecuta `verify_glb.py` y `test_verify_glb.py`.
 

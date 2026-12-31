@@ -52,6 +52,22 @@ describe("PetDirector (S4)", () => {
     expect(director.dispatch({ type: "idle_timeout" }, 1_200)).toBe("sleep");
   });
 
+  it("cambiar el tiempo de sueño conserva el estado en curso", () => {
+    const director = new PetDirector({ sleepAfterMs: 45_000, minDwellMs: 100 });
+    expect(director.dispatch({ type: "send" }, 0)).toBe("thinking");
+    expect(director.dispatch({ type: "response" }, 50)).toBe("speaking");
+    director.setSleepAfterMs(22_000);
+    expect(director.tick(100)).toBe("speaking");
+    expect(director.tick(21_000)).toBe("speaking");
+    director.dispatch({ type: "speech_done", action: "happy" }, 21_100);
+    expect(director.tick(21_200)).toBe("happy");
+    // El nuevo umbral se mide desde la última interacción, sin resetearla.
+    expect(director.tick(22_600)).toBe("happy");
+    expect(director.tick(22_800)).toBe("idle");
+    expect(director.tick(43_000)).toBe("idle");
+    expect(director.tick(43_200)).toBe("sleep");
+  });
+
   it("micrófono/transcripción y cancel funcionan como estados de conversación", () => {
     const director = new PetDirector({ minDwellMs: 100 });
     expect(director.dispatch({ type: "mic_start" }, 0)).toBe("listening");

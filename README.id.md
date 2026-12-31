@@ -272,7 +272,7 @@ validasi yang lebih luas · 🔜 belum tersedia.
 | Akun: pendaftaran, verifikasi/reset email, sesi, CSRF, throttling per akun | ✅ Diimplementasikan 🧪 |
 | Percakapan privat per akun (riwayat, idempotensi, isolasi kepemilikan) | ✅ Diimplementasikan 🧪 |
 | Moderasi deterministik lapisan pertama (daftar ES/EN, pola PII/URL/spam/manipulasi) yang diterapkan pada pengajaran, pertanyaan, dan transkripsi suara (ketika ada) | ✅ Diimplementasikan 🧪 · ⏳ moderasi lengkap (P-09) menunggu — **jangan memaparkan ke publik dulu** |
-| Meli — rig 3D Pip V4 (18 morph wajah), gestur prosedural, dan fallback CSS — satu-satunya makhluk saat runtime, tanpa pemilih makhluk/evaluasi | ✅ Diimplementasikan 🧪 |
+| Meli — rig 3D Pip V4 (30 morph, 37 tulang, 51 klip), gestur prosedural, dan fallback CSS — satu-satunya makhluk saat runtime, tanpa pemilih makhluk/evaluasi | ✅ Diimplementasikan 🧪 |
 | Mulut yang berbicara dalam mode teks (jam bicara perkiraan, pengungkapan teks secara progresif) | ✅ Diimplementasikan (S1) 🧪 · 🖐️ pengecekan manual menunggu |
 | Shell frontend dengan i18n (ES/EN), halaman akses, halaman `/account`, riwayat percakapan, beranda responsif satu layar, dan composer terpadu | ✅ Diimplementasikan 🧪 |
 | Docker: PostgreSQL untuk pengembangan; citra produksi disiapkan (tidak diterapkan) | ✅ Disiapkan — **tidak diterapkan** |

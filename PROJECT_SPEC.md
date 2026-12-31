@@ -152,7 +152,7 @@ necesidad de exponer datos personales de quien enseñó.
 | Capa | Tecnología | Notas |
 |---|---|---|
 | Frontend | React + TypeScript + Vite | SPA responsive (escritorio y móvil), preparada para i18n y RTL desde el inicio (§6.2, §14) |
-| Mascota 3D | Three.js vanilla (decidido; sin React Three Fiber) | Activo único **Pip V4** (GLB con rig facial de 18 morphs); animación procedural por capas, boca sincronizada al hablar (§11, §17 P-05) |
+| Mascota 3D | Three.js vanilla (decidido; sin React Three Fiber) | Activo único **Pip V4** (GLB con 30 morphs, 37 huesos y 51 clips: 28 corporales + 23 faciales portables); animación híbrida por capas, boca sincronizada al hablar (§11, §17 P-05) |
 | Backend | Python + Django + Django REST Framework | Único escritor de la memoria; servicios de dominio separados de las vistas HTTP (§6.1) |
 | Base de datos | PostgreSQL + Django ORM | Migraciones nativas de Django, versionadas |
 | Validación | Serializers de DRF + validaciones de dominio | En el backend (Python); el frontend valida su entrada frente al contrato de la API |
@@ -704,7 +704,7 @@ locales sin servicios en la nube (decisión v0.6, §3.14):
 La representación definitiva es **3D en el navegador** (no imagen estática ni SVG) con
 **Three.js vanilla** (sin React Three Fiber), decidido en el prototipo (v0.6, §17
 P-05). La criatura es **una sola: Pip V4** (`pip-baby-v4-rig.glb`, licencia del
-proyecto, rig facial de 18 morphs: párpados, cejas, boca y mirada). No hay selector de
+proyecto, rig de 30 morphs: párpados, cejas, boca, mirada, visemas y mandíbula). No hay selector de
 mascotas ni criaturas alternativas en el runtime; los assets temporales de evaluación
 se retiran de `public/` (las fuentes de arte quedan en `art/`). El contrato de
 separación se mantiene:
@@ -902,7 +902,7 @@ Incremental y verificable; no adelantar fases secundarias antes de validar el n�
   (p. ej. `zh-Hans`, árabe RTL) en la medida en que el proveedor los verifique (§16).
   Nada de esto exige rediseñar el backend: las piezas de la Fase 1 ya son las de Django.
 - **Fase 3 — Mascota 3D (v0.6: Pip V4 único):** Three.js vanilla y **Pip V4** (GLB con
-  rig facial de 18 morphs) como única criatura; director de animación por capas con
+  30 morphs, 37 huesos y 51 clips) como única criatura; director de animación por capas con
   estados `listening/thinking/speaking/happy/learn/curious/confused/error/sleep` y
   acciones de cuidado; **boca sincronizada al hablar** (nivel real del TTS o reloj de
   habla estimado desde el texto); fallback CSS; sin selector de criaturas en el runtime.
@@ -1027,7 +1027,7 @@ No inventar respuestas a estas cuestiones; resolverlas en su fase o preguntar al
    (extracción en un idioma, respuesta en otro); elegir tras el checklist anterior y
    midiendo consumo real por idioma (`ai_invocations.language`).
 5. **P-05 Mascota 3D (resuelto en v0.6):** Three.js vanilla (sin React Three Fiber),
-   activo único **Pip V4** (`pip-baby-v4-rig.glb`, rig facial de 18 morphs, licencia del
+   activo único **Pip V4** (`pip-baby-v4-rig.glb`, 30 morphs, 37 huesos y 51 clips, licencia del
    proyecto). El presupuesto de rendimiento móvil del GLB ya pesado (5,5 MB) y la
    compresión diferida son trabajo de optimización de Fase 5, no bloquean la decisión.
 6. **P-06 Nombre, planeta y «nacimiento»:** **nombre decidido: Meli** (semilla nueva y

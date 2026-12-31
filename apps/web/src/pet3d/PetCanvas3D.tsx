@@ -619,6 +619,7 @@ export function PetCanvas3D({
 
       const startNow = performance.now();
       let lastNow = startNow;
+      let lastRenderAt = 0;
       let announced = false;
       const tick = () => {
         if (cancelled || !renderer || !pivot) return;
@@ -752,7 +753,7 @@ export function PetCanvas3D({
               sleepState = "loop";
               playClip("sleep_loop", now, 0.25);
             }
-            if (currentAction === "idle" && !wakeActive) {
+            if (currentAction === "idle" && !wakeActive && !reducedMotion) {
               const base = idleBaseClip(energyNow, mood);
               idleBase = base;
               if (idleOneShot) {
@@ -1138,8 +1139,13 @@ export function PetCanvas3D({
           }
         }
 
-        if (postFx) postFx.render();
-        else renderer.render(scene, camera);
+        // En movimiento reducido la pose es estática: basta ~5 fps para no
+        // quemar GPU/batería mientras se mantiene cualquier cambio de estado.
+        if (!reducedMotion || !announced || now - lastRenderAt >= 200) {
+          if (postFx) postFx.render();
+          else renderer.render(scene, camera);
+          lastRenderAt = now;
+        }
         if (!announced) {
           announced = true;
           readyRef.current?.();

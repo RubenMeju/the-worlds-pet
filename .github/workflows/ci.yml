@@ -70,8 +70,81 @@ jobs:
         run: pnpm --filter @worldspet/web run test
       - name: Production build
         run: pnpm --filter @worldspet/web run build
+      - name: Bundle budget
+        run: node scripts/check-bundle-budget.mjs
+      - name: Validate Caddyfile
+        run: docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: JS dependency audit
         run: pnpm audit --audit-level high
+
+  home-e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: worldspet
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: worlds_pet
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U worldspet -d worlds_pet"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DEBUG: "true"
+      DJANGO_SECRET_KEY: "ci-only-secret-key-not-used-in-production-0123456789abcdef"
+      DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1,testserver"
+      DATABASE_URL: "postgresql://worldspet:postgres@localhost:5432/worlds_pet"
+      AI_PROVIDER: "mock"
+      EMAIL_BACKEND: "django.core.mail.backends.locmem.EmailBackend"
+      EMAIL_HOST: "localhost"
+      DEFAULT_FROM_EMAIL: "no-reply@example.com"
+      FRONTEND_BASE_URL: "http://127.0.0.1:5173"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.7"
+          enable-cache: true
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: |
+          uv --directory apps/api sync --frozen
+          pnpm install --frozen-lockfile
+      - name: Migrate and seed the pet
+        run: |
+          uv --directory apps/api run python manage.py migrate --noinput
+          uv --directory apps/api run python manage.py seed_pet
+      - name: Start API and Vite
+        run: |
+          nohup uv --directory apps/api run python manage.py runserver 127.0.0.1:8001 --noreload > /tmp/api.log 2>&1 &
+          nohup pnpm --filter @worldspet/web exec vite --host 127.0.0.1 --port 5173 --strictPort > /tmp/vite.log 2>&1 &
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8001/health >/dev/null && curl -fsS http://127.0.0.1:5173/ >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "API/Vite no arrancaron"; cat /tmp/api.log; cat /tmp/vite.log; exit 1
+      - name: Home smoke (Chromium CDP)
+        env:
+          APP_URL: "http://127.0.0.1:5173"
+          QA_OUT_DIR: "artifacts/home-smoke"
+        run: node scripts/qa-home-smoke.mjs
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-smoke
+          path: artifacts/home-smoke
+          if-no-files-found: ignore
 
   contracts:
     runs-on: ubuntu-latest
@@ -105,6 +178,8 @@ jobs:
           python-version: "3.13"
       - name: Validate GLB asset contract
         run: python3 art/mascot-design/pip-baby-v4/verify_glb.py apps/web/public/pet/pip-baby-v4-rig.glb
+      - name: Verify source asset manifest
+        run: python3 art/mascot-design/pip-baby-v4/verify_sources.py
       - name: Validator negative tests
         run: python3 art/mascot-design/pip-baby-v4/test_verify_glb.py
 

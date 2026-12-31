@@ -1120,7 +1120,15 @@ html {
 .pet-body {
   position: relative;
   z-index: 1;
-  background: url("/pet/pip-poster.png") 50% 130% / auto 95% no-repeat;
+  background-color: transparent;
+  background-image: url("/pet/pip-poster.png");
+  background-image: image-set(
+    url("/pet/pip-poster.webp?v=1") type("image/webp"),
+    url("/pet/pip-poster.png") type("image/png")
+  );
+  background-position: 50% 130%;
+  background-size: auto 95%;
+  background-repeat: no-repeat;
   filter: drop-shadow(0 1.2rem 2rem rgb(0 0 0 / 0.45));
   opacity: 1;
   pointer-events: none;
@@ -2375,7 +2383,9 @@ html {
   .pet-id { margin-top: 0.3rem; padding: 0.22rem 0.65rem; }
   .pet-name { font-size: 0.92rem; }
   .pet-state { font-size: 0.78rem; }
-  .pet-frame { width: min(100%, 15rem, 23dvh); }
+  /* Héroe móvil: Meli manda en la pantalla (antes 15rem/23dvh = 194 px de
+     alto en 390×844 y el transcript vacío dominaba la home). */
+  .pet-frame { width: min(100%, 17rem, 30dvh); }
   .pet-notes { min-height: 1.1rem; margin-top: 0.15rem; gap: 0.2rem; }
   .pet-note { padding: 0.25rem 0.6rem; font-size: 0.74rem; }
   .care-panel { padding: 0.4rem 0.5rem; gap: 0.25rem; }
