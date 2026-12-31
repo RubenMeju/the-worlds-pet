@@ -287,7 +287,7 @@ validación más amplia · 🔜 aún no disponible.
 | Autoconocimiento y lore de Meli (identidad, Valo, edad terrestre/Valo, dueño, número de aprendizajes, capacidades; 0 IA), respuestas empáticas de estado del usuario («me encuentro bien hoy», 0 IA, nunca guardadas como conocimiento) | ✅ Implementado (S2c) 🧪 |
 | Preguntas por iniciativa de Meli (S3): `pending_questions` (una viva por conversación), detección determinista de huecos (cantidad, término desconocido, ambigüedad, alias ausente, raza privada), plantillas de seguimiento, respuestas validadas, cooldown/topes diarios/caducidad, `initiative_level` por usuario | ✅ Implementado (S3) 🧪 |
 | Director de animación por prioridades (`director.ts`), sueño por inactividad, acciones de cuidado (alimentar/acariciar/jugar, 0 IA), decaimiento perezoso de ánimo/energía, diario público `/api/pet/history` y conceptos `/api/concepts` | ✅ Implementado (S4) 🧪 |
-| Reglas evolutivas de personalidad y sus efectos | 🔜 Evolución posterior (Fase 4 del spec); S4 cubrió director y cuidado |
+| Reglas evolutivas de personalidad y sus efectos | ✅ Implementado 🧪 curiosidad al aprender, sociabilidad al acertar y afectividad al cuidar, con topes ±2/evento y ±4/día por rasgo (calibración P-07 pendiente) |
 | Moderación comunitaria completa, anti-spam, revisión/retirada | 🔜 Fase 6 / S7, puerta pre-VPS |
 | Despliegue público en servidor propio, backups, monitorización | 🔜 Fase 7 — solo con el producto terminado (puerta pre-VPS) |
 

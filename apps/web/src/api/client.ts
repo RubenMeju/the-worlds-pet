@@ -30,12 +30,10 @@ import type {
   UserMemoryResponse,
 } from "./types.js";
 
-// 35 s: por encima del timeout de IA del backend, para no abortar respuestas
-// lentas pero legítimas del proveedor (diagnóstico Sprint 7). Ojo: el defecto
-// del backend es 20 s (AI_TIMEOUT_MS en settings/.env.example); la demo local
-// verificada usó 30 s solo vía .env local. 35 s cubre ambos casos. Formalizar
-// el defecto del repo (20 s vs 30 s) es decisión pendiente documentada en
-// docs/provider-verification.md §5 — este cliente no la cambia.
+// 35 s: por encima del timeout de IA del backend (30 s por defecto en
+// settings/.env.example desde el saneamiento, el valor de la demo local
+// verificada), para no abortar respuestas lentas pero legítimas del
+// proveedor (diagnóstico Sprint 7; ver docs/provider-verification.md §5).
 export const TIMEOUT_MS = 35_000;
 
 export class ApiUnavailableError extends Error {

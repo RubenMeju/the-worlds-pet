@@ -253,7 +253,6 @@ export function composeMorphWeights(base: MorphWeights, blink: number): Record<s
 // Resolvedor facial con reglas de colisión (Fase 3)
 // ---------------------------------------------------------------------------
 
-const LID_CLOSERS = ["half", "sleepy", "sad"] as const;
 const BASE_MOUTH_OPEN = ["o", "open_happy", "tiny", "yawn"] as const;
 const VISEME_KEYS: readonly string[] = VISEME_MORPHS;
 const GAZE_KEYS = ["gaze_left", "gaze_right", "gaze_up", "gaze_down"] as const;

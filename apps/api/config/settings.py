@@ -213,10 +213,12 @@ CACHES = {
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
-    # Fase 1 sin autenticación: las vistas públicas lo declaran explícitamente.
+    # Sin autenticación por defecto: cada vista declara explícitamente su
+    # autenticación (p. ej. CsrfEnforcingSessionAuthentication) y permisos;
+    # los GET públicos no imponen sesión.
     "DEFAULT_AUTHENTICATION_CLASSES": [],
-    # Tasas por scope para las vistas de auth (Sprint 2). Sin clases por
-    # defecto: teach/ask no cambian hasta el Sprint 5.
+    # Tasas por scope para las vistas con throttle explícito (auth,
+    # conversación, teach/ask legadas, cuidados, constelación).
     "DEFAULT_THROTTLE_RATES": {
         "auth_register": "5/day",
         "auth_login": "10/min",
@@ -323,7 +325,7 @@ if CARE_ENERGY_DECAY_PER_HOUR < 0 or CARE_SLEEP_AFTER_HOURS <= 0 or CARE_HAPPY_M
     raise ImproperlyConfigured("Los valores CARE_* deben ser válidos.")
 
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "mock").strip().lower()
-AI_TIMEOUT_MS = _env_int("AI_TIMEOUT_MS", 20_000)
+AI_TIMEOUT_MS = _env_int("AI_TIMEOUT_MS", 30_000)
 # 0 = sin límite explícito (lo fija el proveedor). Ver ai_usage.py.
 AI_MAX_OUTPUT_TOKENS = _env_int("AI_MAX_OUTPUT_TOKENS", 0)
 # Precios opcionales para estimar coste en AiInvocation; sin ellos el coste

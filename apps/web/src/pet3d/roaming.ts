@@ -204,7 +204,6 @@ function viewportRanges(env: RoamEnvironment): { x: AxisRange; y: AxisRange } {
 }
 
 function localRanges(env: RoamEnvironment): { x: AxisRange; y: AxisRange } {
-  const margin = env.margin ?? ROAM_MARGIN;
   const viewport = viewportRanges(env);
   const localX = rangeFor(env.local.x, env.local.width, env.actor.width);
   const localY = rangeFor(env.local.y, env.local.height, env.actor.height);

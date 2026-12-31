@@ -233,14 +233,6 @@ def _persist_pair(
         return user_message, assistant_message
 
 
-def _unavailable_text(language):
-    return (
-        "Ahora mismo no puedo pensar con claridad. Inténtalo de nuevo en un rato."
-        if (language or "").startswith("es")
-        else "I can't think clearly right now. Please try again in a little while."
-    )
-
-
 def send_message(
     user, conversation, *, kind=None, content, language, idempotency_key, provider=None
 ):
@@ -464,7 +456,7 @@ def send_message(
                 operation,
                 user_content=content,
                 user_language=language,
-                assistant_content=_unavailable_text(language),
+                assistant_content=conversation_flow.unavailable_text(language),
                 assistant_language=language,
                 outcome="unavailable",
                 pending_resolution=pending_resolution,

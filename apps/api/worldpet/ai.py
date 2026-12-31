@@ -573,7 +573,7 @@ def _chat_completions_url(base_url: str) -> str:
 class _HTTPConfig:
     api_key: str = field(repr=False)
     base_url: str = ""
-    timeout_ms: int = 20_000
+    timeout_ms: int = 30_000
     extraction_model: str = ""
     conversation_model: str = ""
     max_output_tokens: int = 0
@@ -1076,7 +1076,7 @@ def _band_instructions(input: GeneratePetResponseInput) -> str:
 class OpenCodeGoConfig:
     api_key: str = field(repr=False)
     base_url: str = "https://opencode.ai/inference/go/openai/v1"
-    timeout_ms: int = 20_000
+    timeout_ms: int = 30_000
     extraction_model: str = ""
     conversation_model: str = ""
     max_output_tokens: int = 0
@@ -1118,7 +1118,7 @@ class OpenCodeGoProvider(_HTTPChatProvider):
 class OpenAICompatibleConfig:
     api_key: str = field(repr=False)
     base_url: str = "https://api.openai.com/v1"
-    timeout_ms: int = 20_000
+    timeout_ms: int = 30_000
     extraction_model: str = ""
     conversation_model: str = ""
     max_output_tokens: int = 0
@@ -1166,7 +1166,7 @@ def create_ai_provider() -> AIProvider:
                     "OPENCODE_BASE_URL",
                     "https://opencode.ai/inference/go/openai/v1",
                 ),
-                timeout_ms=int(getattr(settings, "AI_TIMEOUT_MS", 20_000)),
+                timeout_ms=int(getattr(settings, "AI_TIMEOUT_MS", 30_000)),
                 extraction_model=getattr(settings, "OPENCODE_MODEL_EXTRACTION", ""),
                 conversation_model=getattr(settings, "OPENCODE_MODEL_CONVERSATION", ""),
                 max_output_tokens=int(getattr(settings, "AI_MAX_OUTPUT_TOKENS", 0)),
@@ -1179,7 +1179,7 @@ def create_ai_provider() -> AIProvider:
             OpenAICompatibleConfig(
                 api_key=getattr(settings, "AI_API_KEY", ""),
                 base_url=getattr(settings, "AI_BASE_URL", "https://api.openai.com/v1"),
-                timeout_ms=int(getattr(settings, "AI_TIMEOUT_MS", 20_000)),
+                timeout_ms=int(getattr(settings, "AI_TIMEOUT_MS", 30_000)),
                 extraction_model=getattr(settings, "AI_MODEL_EXTRACTION", ""),
                 conversation_model=getattr(settings, "AI_MODEL_CONVERSATION", ""),
                 max_output_tokens=int(getattr(settings, "AI_MAX_OUTPUT_TOKENS", 0)),

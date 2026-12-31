@@ -34,8 +34,8 @@ from accounts.throttling import (
     TeachThrottle,
 )
 
+from . import conversation_flow, learning, retrieval, services
 from . import conversations as conversation_service
-from . import learning, retrieval, services
 from .ai import AIProviderError, create_ai_provider
 from .models import Concept, Contribution, Conversation, Memory, Personality, UserMemory
 from .serializers import (
@@ -60,6 +60,10 @@ from .serializers import (
     TeachUnavailableSerializer,
     UserMemorySerializer,
 )
+
+
+def _pet_not_seeded_response():
+    return Response({"error": "pet_not_seeded"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
 def _database_ok() -> bool:
@@ -93,7 +97,7 @@ def teach_view(request):
     falla, 503 honesto y ninguna escritura.
     """
     if services.get_pet() is None:
-        return Response({"error": "pet_not_seeded"}, status=503)
+        return _pet_not_seeded_response()
 
     serializer = TeachRequestSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -114,11 +118,7 @@ def teach_view(request):
             session_ref=None,
         )
     except AIProviderError:
-        pet_text = (
-            "Ahora mismo no puedo pensar con claridad. Inténtalo de nuevo en un rato."
-            if language.startswith("es")
-            else "I can't think clearly right now. Please try again in a little while."
-        )
+        pet_text = conversation_flow.unavailable_text(language)
         return Response({"error": "ai_unavailable", "pet_text": pet_text}, status=503)
 
     body = TeachResponseSerializer(
@@ -156,7 +156,7 @@ def ask_view(request):
     KNOWN redacta con plantilla conservadora ante cualquier fallo.
     """
     if services.get_pet() is None:
-        return Response({"error": "pet_not_seeded"}, status=503)
+        return _pet_not_seeded_response()
 
     serializer = AskRequestSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -217,16 +217,16 @@ def health_view(request):
 def pet_view(request):
     pet = services.get_pet()
     if pet is None:
-        return Response({"error": "pet_not_seeded"}, status=503)
+        return _pet_not_seeded_response()
 
     try:
         pet.personality
     except Personality.DoesNotExist:
-        return Response({"error": "pet_not_seeded"}, status=503)
+        return _pet_not_seeded_response()
 
     state = services.compute_pet_state(pet)
     if state is None:
-        return Response({"error": "pet_not_seeded"}, status=503)
+        return _pet_not_seeded_response()
     return Response(PetStateSerializer(state.as_dict()).data)
 
 
@@ -376,7 +376,7 @@ def _send_message_response(request, pk):
             provider=provider,
         )
     except conversation_service.PetNotSeededError:
-        return Response({"error": "pet_not_seeded"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return _pet_not_seeded_response()
     except conversation_service.ArchivedConversationError:
         return Response({"detail": "Conversación archivada."}, status=status.HTTP_409_CONFLICT)
     except conversation_service.OperationConflictError:
@@ -495,7 +495,7 @@ def care_view(request, action):
     if action not in services.CARE_ACTIONS:
         return Response({"detail": "Acción no válida."}, status=status.HTTP_404_NOT_FOUND)
     if services.get_pet() is None:
-        return Response({"error": "pet_not_seeded"}, status=503)
+        return _pet_not_seeded_response()
     serializer = CareRequestSerializer(data=request.data or {})
     serializer.is_valid(raise_exception=True)
     try:
@@ -505,7 +505,7 @@ def care_view(request, action):
             language=serializer.validated_data.get("language") or "es",
         )
     except Personality.DoesNotExist:
-        return Response({"error": "pet_not_seeded"}, status=503)
+        return _pet_not_seeded_response()
     body = CareResponseSerializer({"action": action, "pet": state.as_dict()}).data
     return Response(body)
 

@@ -1,7 +1,7 @@
 [project]
 name = "worlds-pet-api"
 version = "0.1.0"
-description = "THE WORLD'S PET — backend Django (PROJECT_SPEC.md v0.5)"
+description = "THE WORLD'S PET — backend Django (PROJECT_SPEC.md v0.6)"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "dj-database-url>=3.2.0",

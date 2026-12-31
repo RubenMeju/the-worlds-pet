@@ -44,6 +44,11 @@ _REJECTED_TEMPLATES = {
     "en": "I can't answer that. Try asking in another way.",
 }
 
+_UNAVAILABLE_TEMPLATES = {
+    "es": "Ahora mismo no puedo pensar con claridad. Inténtalo de nuevo en un rato.",
+    "en": "I can't think clearly right now. Please try again in a little while.",
+}
+
 _PET_TAIL = r"(?:[ ,]+meli)?[!?.,;:¡¿\s]*"
 
 _GREETING_RE = re.compile(
@@ -272,6 +277,11 @@ def detect_intent(text: str) -> Intent:
 
 def _template(table: dict[str, str], language: str) -> str:
     return table.get((language or "es").split("-")[0], table["es"])
+
+
+def unavailable_text(language: str | None) -> str:
+    """«No puedo pensar ahora» localizado: única fuente para vistas y conversación."""
+    return _template(_UNAVAILABLE_TEMPLATES, language or "es")
 
 
 def _user_name(user) -> str | None:

@@ -80,7 +80,7 @@ describe("ActorMotionTracker (Fase 5)", () => {
 
   it("al parar el actor (active=false) frena sin latigazo de giro", () => {
     const tracker = new ActorMotionTracker();
-    run(tracker, 20, (i) => motion({ heading: 1.0, speed: 200, vx: Math.sin(1) * 200, vy: Math.cos(1) * 200 }));
+    run(tracker, 20, () => motion({ heading: 1.0, speed: 200, vx: Math.sin(1) * 200, vy: Math.cos(1) * 200 }));
     const stopping = tracker.update(
       motion({ active: false, heading: 0, speed: 0, vx: 0, vy: 0 }),
       1 / 60,

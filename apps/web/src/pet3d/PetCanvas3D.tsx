@@ -383,7 +383,6 @@ export function PetCanvas3D({
       const hasClips = clipActions.size > 0;
       let currentClip: ClipName | null = null;
       let currentActionObj: THREE.AnimationAction | null = null;
-      let idleBase: ClipName = idleBaseClip(energyRef.current ?? 100, moodKeyRef.current);
       let idleOneShot: { clip: OneShotIdleClip; endsAtMixer: number } | null = null;
       let sleepState: "enter" | "loop" = "loop";
       let sleepEnterAt = 0;
@@ -569,7 +568,7 @@ export function PetCanvas3D({
       // --- Control de clips ----------------------------------------------
       const playClip = (
         name: ClipName,
-        now: number,
+        _now: number,
         fade: number,
         options: { restart?: boolean; hold?: boolean; timeScale?: number } = {},
       ): void => {
@@ -603,7 +602,6 @@ export function PetCanvas3D({
       const playBase = (act: PetAction, now: number, fade: number): void => {
         if (act === "idle") {
           const base = idleBaseClip(energyRef.current ?? 100, moodKeyRef.current);
-          idleBase = base;
           playClip(base, now, fade);
           return;
         }
@@ -755,7 +753,6 @@ export function PetCanvas3D({
             }
             if (currentAction === "idle" && !wakeActive && !reducedMotion) {
               const base = idleBaseClip(energyNow, mood);
-              idleBase = base;
               if (idleOneShot) {
                 if (mt >= idleOneShot.endsAtMixer) {
                   idleOneShot = null;

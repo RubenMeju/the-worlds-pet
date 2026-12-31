@@ -1,8 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
-  ApiTimeoutError,
-  ApiUnavailableError,
   archiveConversation,
   carePet,
   createConversation,
@@ -18,7 +16,6 @@ import {
   updateMe,
 } from "./api/client.js";
 import type {
-  AskResponse,
   ConversationResponse,
   HealthResponse,
   MeResponse,
@@ -207,7 +204,6 @@ export function App() {
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const nextId = useRef(1);
   // S1: habla estimada de la respuesta recién recibida (modo texto).
   // Mientras `speaking` está activo, la boca de Meli se mueve, el texto del
   // mensaje se revela progresivamente y al terminar pasa al gesto del outcome.
@@ -521,11 +517,6 @@ export function App() {
     };
   }, []);
 
-  function append(role: ChatMessage["role"], text: string, chip?: string) {
-    const id = nextId.current++;
-    setMessages((current) => [...current, { id, role, text, chip }]);
-  }
-
   function stopSpeaking() {
     setSpeaking(null);
     setRevealed(null);
@@ -586,17 +577,6 @@ export function App() {
           : outcome === "pending_review"
             ? strings.outcomePending
             : strings.outcomeRejected;
-
-  const askStatusLabel = (status: AskResponse["status"]) =>
-    status === "known"
-      ? strings.statusKnown
-      : status === "disputed"
-        ? strings.outcomeDisputed
-        : status === "ambiguous"
-          ? strings.statusAmbiguous
-          : status === "rejected"
-            ? strings.statusRejected
-            : strings.statusUnknown;
 
   function chipForOutcome(outcome: string | null | undefined): string | undefined {
     if (!outcome) return undefined;
