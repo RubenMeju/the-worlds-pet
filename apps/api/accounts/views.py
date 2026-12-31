@@ -289,7 +289,12 @@ def me_view(request):
         serializer = MeUpdateSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         updates = serializer.validated_data
-        for field in ("ui_language", "preferred_content_language", "initiative_level"):
+        for field in (
+            "ui_language",
+            "preferred_content_language",
+            "initiative_level",
+            "voice_output_enabled",
+        ):
             if field in updates:
                 setattr(request.user, field, updates[field])
         if updates:

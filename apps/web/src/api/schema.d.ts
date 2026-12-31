@@ -704,6 +704,7 @@ export interface components {
             ui_language?: string | null;
             preferred_content_language?: string | null;
             initiative_level?: string;
+            voice_output_enabled?: boolean;
             /** Format: date-time */
             date_joined: string;
         };
@@ -743,6 +744,7 @@ export interface components {
             ui_language?: (components["schemas"]["UiLanguageEnum"] | components["schemas"]["NullEnum"]) | null;
             preferred_content_language?: string | null;
             initiative_level?: components["schemas"]["InitiativeLevelEnum"];
+            voice_output_enabled?: boolean;
         };
         /**
          * @description Aportación en cola de revisión. Solo visible para staff: incluye el

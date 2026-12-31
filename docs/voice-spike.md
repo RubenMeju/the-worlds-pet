@@ -23,7 +23,10 @@ tabla de métricas (la interfaz `VoiceProvider` no cambia).
 | en corta (3,2 s) | en_US-ljspeech-medium | 0,38 s | 0,09 s | 2,8 s | 0,032 | ~190 MB |
 | en media (7,5 s) | ídem | — | 0,22 s | 7,5 s | 0,029 | ~200 MB |
 
-- Voces fijadas (61 MB cada una, 22 050 Hz):
+- Voces fijadas (61 MB cada una, 22 050 Hz), servidas desde el commit
+  `8d2c956a41f53fda9e69322732b123196795ab29` de `rhasspy/piper-voices`
+  (no desde el tag `v1.0.0`: la voz española cambió después del tag y su
+  SHA-256 ya no coincide con el medido):
   - `es_ES-davefx-medium` — dataset CC0 (tarjeta del modelo en el repo de
     voces de Piper). SHA-256 `.onnx`:
     `d2c9224e122321aac3c33343957fff4d0f465226cb74c66b0f520ca3f8c0dd07`

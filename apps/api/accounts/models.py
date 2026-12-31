@@ -53,6 +53,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     # independiente del idioma de interfaz. None = sin preferencia guardada.
     preferred_content_language = models.CharField(max_length=35, null=True, blank=True)
     initiative_level = models.CharField(max_length=16, default="balanced")
+    # Voz de salida (TTS) por cuenta: apagada por defecto (spec §10.2).
+    voice_output_enabled = models.BooleanField(default=False)
     date_joined = models.DateTimeField(default=timezone.now)
 
     objects = UserManager()

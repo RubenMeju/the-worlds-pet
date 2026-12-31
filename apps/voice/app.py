@@ -252,7 +252,22 @@ def _default_service() -> VoiceService:
 
 def create_app(service: VoiceService | None = None) -> FastAPI:
     svc = service or _default_service()
-    app = FastAPI(title="worlds-pet-voice", docs_url=None, redoc_url=None, openapi_url=None)
+
+    async def lifespan(_app: FastAPI):
+        # En modo real se carga el STT al arrancar: si el modelo falta, el
+        # contenedor no pasa el healthcheck en vez de fallar a la primera voz.
+        ensure = getattr(svc.engine, "ensure_stt_loaded", None)
+        if callable(ensure):
+            await asyncio.to_thread(ensure)
+        yield
+
+    app = FastAPI(
+        title="worlds-pet-voice",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
     app.state.service = svc
 
     @app.get("/healthz")

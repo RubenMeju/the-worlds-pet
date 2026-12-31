@@ -2147,6 +2147,21 @@ html {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.12); }
 }
+.voice-controls {
+  display: flex;
+  gap: 0.45rem;
+  margin-top: 0.45rem;
+}
+.voice-control {
+  border: 1px solid rgb(124 92 214 / 0.45);
+  border-radius: 999px;
+  background: rgb(124 92 214 / 0.12);
+  color: #21303f;
+  padding: 0.3rem 0.85rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.voice-control:hover { filter: brightness(1.06); }
 .voice-notice {
   margin: 0.45rem 0.2rem 0;
   font-size: 0.85rem;

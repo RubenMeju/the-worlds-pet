@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  chunkSpeechText,
   estimateSpeechDurationMs,
   speechLevelAt,
   speechProgress,
@@ -151,5 +152,26 @@ describe("visemas reales (Fase 3)", () => {
     const v = speechVisemeAt("章", 20);
     expect(Object.keys(v.weights).length).toBe(1);
     expect(VISEME_MORPHS).toContain(Object.keys(v.weights)[0] as never);
+  });
+});
+
+describe("chunkSpeechText (TTS ≤500 por trozo)", () => {
+  it("agrupa frases cortas sin superar el límite ni perder texto", () => {
+    const text = "Hola. ¿Cómo estás hoy? Muy bien, gracias.";
+    const chunks = chunkSpeechText(text, 20);
+    expect(chunks.join(" ")).toBe(text);
+    expect(chunks.every((chunk) => chunk.length <= 20)).toBe(true);
+  });
+
+  it("parte una frase enorme por espacios sin cortar palabras", () => {
+    const text = Array.from({ length: 60 }, () => "palabra").join(" ");
+    const chunks = chunkSpeechText(text, 50);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((chunk) => chunk.length <= 50)).toBe(true);
+    expect(chunks.join(" ")).toBe(text);
+  });
+
+  it("texto vacío → ningún trozo", () => {
+    expect(chunkSpeechText("   ")).toEqual([]);
   });
 });

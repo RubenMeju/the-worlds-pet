@@ -27,6 +27,7 @@ class MeSerializer(serializers.Serializer):
     ui_language = serializers.CharField(allow_null=True, required=False)
     preferred_content_language = serializers.CharField(allow_null=True, required=False)
     initiative_level = serializers.CharField(required=False)
+    voice_output_enabled = serializers.BooleanField(required=False)
     date_joined = serializers.DateTimeField()
 
     def get_is_email_verified(self, obj) -> bool:
@@ -77,6 +78,7 @@ class MeUpdateSerializer(serializers.Serializer):
         required=False, allow_blank=True, allow_null=True, max_length=35
     )
     initiative_level = serializers.ChoiceField(choices=INITIATIVE_LEVELS, required=False)
+    voice_output_enabled = serializers.BooleanField(required=False)
 
     def validate_preferred_content_language(self, value):
         return _validate_preferred_content_language(value)

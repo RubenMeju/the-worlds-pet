@@ -40,11 +40,12 @@ Este repositorio contiene el código, la documentación y las especificaciones
 necesarios para construir esa criatura. Están implementadas y probadas la Fase
 1 (base técnica), el ciclo local de enseñanza → persistencia → pregunta de la
 Fase 2, las cuentas y conversaciones privadas de la Fase 3, **Meli** (la
-mascota 3D Pip V4) y los sprints **S0–S4** del producto vivo: conversación
-natural, memoria privada, curiosidad, cuidados y director de animación (ver
-[Estado actual del desarrollo](#estado-actual-del-desarrollo)). La visión
-restante —voz autogestionada (STT/TTS local), pulido de relación y puerta
-pre-VPS— está especificada en `PROJECT_SPEC.md` v0.6 y planificada en
+mascota 3D Pip V4), los sprints **S0–S4** del producto vivo (conversación
+natural, memoria privada, curiosidad, cuidados y director de animación) y la
+**voz autogestionada S5–S6** en es/en (ver
+[Estado actual del desarrollo](#estado-actual-del-desarrollo)). Lo restante
+—pulido de relación y puerta pre-VPS— está especificado en
+`PROJECT_SPEC.md` v0.6 y planificado en
 [`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md). Sigue
 siendo un prototipo local, no una beta pública.
 
@@ -120,10 +121,11 @@ sin exponer datos personales de quien se lo enseñó.
 > conversación natural con un único composer, la curiosidad acotada de Meli,
 > los cuidados (alimentar/acariciar/jugar) y el director de animación. El
 > composer unificado clasifica la intención y responde sin IA a saludos, estado
-> del usuario y preguntas sobre Meli/Valo. La voz autogestionada (S5–S6) sigue
-> planificada. Esto es un **prototipo local en una sola máquina**, no una beta
-> pública ni un servicio multiusuario desplegado: la moderación es una primera
-> capa mínima ES/EN, todavía no hay cola de revisión y el proveedor real de IA
+> del usuario y preguntas sobre Meli/Valo. La voz autogestionada (S5–S6) está
+> implementada en local en es/en (sidecar propio, apagada por defecto; ver
+> `docs/architecture/voice.md`). Esto es un **prototipo local en una sola
+> máquina**, no una beta pública ni un servicio multiusuario desplegado: la
+> moderación es una primera capa mínima ES/EN con cola staff mínima y el proveedor real de IA
 > (OpenCode Go) sigue **experimental y no autorizado para producción pública**
 > hasta verificar sus condiciones de uso (P-03). No lo expongas a Internet
 > todavía.
@@ -280,7 +282,7 @@ validación más amplia · 🔜 aún no disponible.
 | Caché compartida de throttles (`DatabaseCache` fuera de DEBUG, S0) | ✅ Implementado 🧪 |
 | Borrado de cuenta (confirmado con contraseña; borra datos privados, anonimiza procedencia global, revoca sesiones) | ✅ Implementado (S2a) 🧪 |
 | Cola de revisión para enseñanzas `pending_review`, retirada de conocimiento aceptado | ✅ Mínimo staff implementado 🧪 (`/api/staff/pending-reviews`: listar, aceptar reprocesando por el pipeline, rechazar; y retirar claims) — la moderación completa sigue en la puerta pre-VPS |
-| Conversaciones por texto o voz autogestionada (STT/TTS locales, sin nube, audio efímero) | 🔜 Planificado (S5–S6); el texto ya está completo |
+| Conversaciones por texto o voz autogestionada (STT/TTS locales, sin nube, audio efímero) | ✅ Implementado (S5–S6) 🧪 sidecar `apps/voice/` (Whisper `small` + Piper, es/en, uno en uno), micrófono push-to-talk con transcripción editable y voz de salida por cuenta con boca sincronizada al audio real; apagado por defecto y degradado a texto si el sidecar no está |
 | Memoria privada por usuario, transparencia y borrado (`GET/DELETE /api/me/memories`, panel UI, aislada de la memoria colectiva) | ✅ Implementado (S2a) 🧪 |
 | Conversación natural con un único composer (intención/alcance en backend, 0/1 llamada IA por turno; rutas ask/teach legadas siguen como envoltorios) | ✅ Implementado (S2b) 🧪 |
 | Núcleo de aprendizaje relacional (S2d): predicados canónicos, `qualifiers`/`polarity` en claims, extracción multi-concepto con candidatos existentes (1 llamada IA), fusión/corroboración entre usuarios, disputas contextuales, comparación multi-concepto y consultas inversas | ✅ Implementado (S2d) 🧪 |

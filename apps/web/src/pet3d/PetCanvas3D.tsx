@@ -19,7 +19,12 @@ import {
   smoothWeights,
   speechMouthFrame,
 } from "./rig.js";
-import { speechLevelAt, speechVisemeAt } from "./speech.js";
+import {
+  estimateSpeechDurationMs,
+  speechLevelAt,
+  speechVisemeAt,
+  type SpeechAudioState,
+} from "./speech.js";
 import {
   CLIPS,
   IdleScheduler,
@@ -55,6 +60,8 @@ interface PetCanvas3DProps {
   phase?: WorldPhase;
   /** Texto que Meli está pronunciando (lip-sync v2 en modo texto). */
   speechText?: string | null;
+  /** Nivel/progreso del audio TTS real (S6); sin ref manda el reloj estimado. */
+  speechAudioRef?: { current: SpeechAudioState };
   /** Velocidad de traslación en pantalla (la escribe PetRoamLayer). */
   locomotionRef?: LocomotionRef;
   onReady?: () => void;
@@ -142,6 +149,7 @@ export function PetCanvas3D({
   energy,
   phase,
   speechText,
+  speechAudioRef,
   locomotionRef,
   onReady,
   onError,
@@ -962,7 +970,20 @@ export function PetCanvas3D({
         // estimado si no hay texto. En `eat` se mantiene el gesto de masticar.
         let visemeTarget: Record<string, number> = {};
         if (currentAction === "speaking" && !reducedMotion) {
-          if (speechTextRef.current) {
+          const audioState = speechAudioRef?.current;
+          if (speechTextRef.current && audioState && audioState.progress !== null) {
+            // Audio TTS real (S6): el progreso proporcional sitúa el carácter
+            // y el RMS modula la apertura (pausas del audio cierran la boca).
+            const elapsed =
+              Math.min(1, Math.max(0, audioState.progress)) *
+              estimateSpeechDurationMs(speechTextRef.current);
+            const base = speechVisemeAt(speechTextRef.current, elapsed).weights;
+            const level = audioState.level ?? 1;
+            const scale = 0.15 + 0.85 * Math.min(1, Math.max(0, level * 1.8));
+            visemeTarget = Object.fromEntries(
+              Object.entries(base).map(([name, weight]) => [name, (weight ?? 0) * scale]),
+            );
+          } else if (speechTextRef.current) {
             visemeTarget = { ...speechVisemeAt(speechTextRef.current, now - actionSince).weights };
           } else {
             const level = speechLevelAt((now - actionSince) / 1000, reducedMotion);

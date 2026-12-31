@@ -82,6 +82,52 @@ function buildTimeline(text: string): SpeechTimeline {
   return { steps, totalMs: Math.max(cursor, MIN_DURATION_MS) };
 }
 
+/**
+ * Trocea un texto para síntesis de voz (máx. `maxChars` por trozo, el límite
+ * del endpoint) sin cortar palabras: por frases y, si una frase es enorme,
+ * por el último espacio antes del límite. Puro y testeable.
+ */
+export function chunkSpeechText(text: string, maxChars = 500): string[] {
+  const clean = text.replace(/\s+/gu, " ").trim();
+  if (!clean) return [];
+  const limit = Math.max(1, maxChars);
+  const sentences =
+    clean.match(/[^.!?…]+[.!?…]+["»”)]?\s*|[^.!?…]+$/gu) ?? [clean];
+  const chunks: string[] = [];
+  let current = "";
+  const pushLong = (sentence: string) => {
+    let rest = sentence;
+    while (rest.length > limit) {
+      const cut = rest.lastIndexOf(" ", limit);
+      const at = cut > 0 ? cut : limit;
+      chunks.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    return rest;
+  };
+  for (const raw of sentences) {
+    const sentence = raw.trim();
+    if (!sentence) continue;
+    if (sentence.length > limit) {
+      if (current) {
+        chunks.push(current);
+        current = "";
+      }
+      current = pushLong(sentence);
+      continue;
+    }
+    const candidate = current ? `${current} ${sentence}` : sentence;
+    if (candidate.length <= limit) {
+      current = candidate;
+    } else {
+      chunks.push(current);
+      current = sentence;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.filter(Boolean);
+}
+
 /** Duración estimada de la frase en milisegundos (0 si está vacía). */
 export function estimateSpeechDurationMs(text: string): number {
   return buildTimeline(text).totalMs;
@@ -133,6 +179,16 @@ export function speechProgress(text: string, elapsedMs: number): SpeechProgress 
   }
 
   return { revealed, total, done, level };
+}
+
+/**
+ * Estado mutable del audio real (TTS) que el reproductor escribe y el canvas
+ * lee por frame sin re-renders: `level` RMS 0..1 o null si aún no suena;
+ * `progress` 0..1 del texto consumido o null en modo estimado.
+ */
+export interface SpeechAudioState {
+  level: number | null;
+  progress: number | null;
 }
 
 /** Perfil de boca para un instante del habla (lip-sync v2, modo texto). */

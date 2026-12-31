@@ -1340,3 +1340,35 @@ Sin cambios de producto observables salvo la superficie staff interna; la voz
   `staff_review`. Detalle en `docs/architecture/teaching-and-conversation-flows.md` §8.
 - **Legado declarado:** `ask`/`teach` quedan como API soportada y marcada
   como legada en OpenAPI (el spec §6.1 permite la opción explícita).
+
+### Voz autogestionada S5–S6 (31 dic 2026)
+
+- **Spike medido antes de construir** (`docs/voice-spike.md`, P-16 cerrado):
+  STT `faster-whisper` `small` int8 (revisión fijada; `av~=16` obligatorio,
+  PyAV 19 rompe al adaptador) y TTS Piper por API Python con voces
+  `es_ES-davefx-medium` (CC0) y `en_US-ljspeech-medium` (dominio público;
+  `lessac` descartada por su licencia de dataset). Kokoro descartado por
+  peso/complejidad: Piper mide RTF ≈ 0,03. Modelos horneados en la imagen
+  con SHA-256; CI construye sin modelos y prueba el motor `fake`.
+- **Sidecar `apps/voice/`** (FastAPI, un solo worker, mutex sin cola ⇒
+  `voice_busy`): audio como cuerpo binario crudo decodificado con PyAV a
+  memoria (nunca `UploadFile` multipart, que haría spool a disco), ≤30 s y
+  ≤2 MB, logs sin contenido. En producción va sin puertos (red interna).
+- **Backend:** `VoiceProvider` propio con `HttpVoiceProvider` (urllib) y
+  `FakeVoiceProvider`; endpoints `POST /api/voice/transcribe|synthesize`
+  (cuenta, CSRF, throttles `voice_transcribe` 20/min y `voice_synthesize`
+  40/min). Django mantiene el multipart en memoria
+  (`FILE_UPLOAD_MAX_MEMORY_SIZE`). Sin `VOICE_ENABLED`, 503 honesto.
+- **Preferencia de salida por cuenta:** `voice_output_enabled` (migración
+  aditiva, defecto `False`) vía `GET/PATCH /api/auth/me`.
+- **Frontend:** push-to-talk con controlador inyectable y transcripción
+  editable; chunking de respuestas largas en trozos ≤500
+  (`chunkSpeechText`); reproducción secuencial y cancelable por el
+  `AudioContext` compartido con `worldAudio`; la boca usa nivel RMS +
+  progreso del audio real y el texto se revela con ese progreso, con
+  degradación al reloj estimado si la síntesis falla. Barge-in al enviar,
+  abrir el micrófono o pulsar detener; reescucha desde memoria de sesión.
+- **Congelación de idiomas:** no se añade ningún idioma (ni UI, ni voz, ni
+  moderación) hasta cerrar todo en `es`/`en`; cuando se reabra, la oleada
+  se decide con criterios explícitos (la lista objetivo actual no incluye
+  `it` y queda pendiente de revisión en esa conversación).

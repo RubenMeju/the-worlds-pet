@@ -12,6 +12,7 @@ import {
   listMessages,
   logoutAccount,
   sendMessage,
+  synthesizeSpeech,
   transcribeAudio,
   updateConversationTitle,
   updateMe,
@@ -45,6 +46,7 @@ import {
   useVoiceInput,
   type VoiceNoticeCode,
 } from "./voice/useVoiceInput.js";
+import { useVoiceOutput } from "./voice/useVoiceOutput.js";
 import { StarFlight, type FlightPoint } from "./world/StarFlight.js";
 import { usePointerParallax } from "./world/parallax.js";
 import { greetingKeyForPhase, useTimeOfDay } from "./world/useTimeOfDay.js";
@@ -216,6 +218,8 @@ export function App() {
     id: string | number;
     text: string;
     outcome: string | null;
+    voice: boolean;
+    language: string;
   } | null>(null);
   const [revealed, setRevealed] = useState<number | null>(null);
   // Historial privado (Sprint 5): la autoridad es el servidor; localStorage
@@ -247,6 +251,44 @@ export function App() {
     onNotice: (code) => setVoiceNoticeCode(code),
     dispatch: (event) => dispatchDirector(event),
   });
+  // Voz S6: salida TTS por cuenta (apagada por defecto; viene en /me).
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [lastSpoken, setLastSpoken] = useState<{
+    id: string | number;
+    text: string;
+    outcome: string | null;
+    language: string;
+  } | null>(null);
+  const voiceOutput = useVoiceOutput({
+    synthesize: (text, language, signal) =>
+      synthesizeSpeech(API_URL, text, language, signal),
+  });
+  useEffect(() => {
+    setVoiceEnabled(Boolean(me?.voice_output_enabled));
+  }, [me?.email, me?.voice_output_enabled]);
+
+  function startPushToTalk() {
+    stopSpeaking();
+    void voiceInput.start();
+  }
+
+  async function handleVoiceOutputToggle() {
+    if (!me) return;
+    const next = !voiceEnabled;
+    setVoiceEnabled(next);
+    if (!next) {
+      voiceOutput.stop();
+      if (speaking?.voice) setSpeaking({ ...speaking, voice: false });
+    }
+    try {
+      const updated = await updateMe(API_URL, { voice_output_enabled: next });
+      setMe(updated);
+      setVoiceEnabled(Boolean(updated.voice_output_enabled));
+    } catch {
+      setVoiceEnabled(!next);
+      setVoiceNoticeCode("voiceUnavailable");
+    }
+  }
   const directorRef = useRef<PetDirector | null>(null);
   if (!directorRef.current) {
     directorRef.current = new PetDirector({ sleepAfterMs: 45_000, minDwellMs: 250 });
@@ -540,6 +582,7 @@ export function App() {
   }, []);
 
   function stopSpeaking() {
+    voiceOutput.stop();
     setSpeaking(null);
     setRevealed(null);
     dispatchDirector({ type: "cancel" });
@@ -549,13 +592,22 @@ export function App() {
     messageId: string | number,
     text: string,
     outcome: string | null,
+    voice = false,
+    language = "es",
   ) {
     const total = Array.from(text).length;
+    setLastSpoken({ id: messageId, text, outcome, language });
     const reducedMotion =
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion || total === 0) {
+    if (total === 0) {
+      stopSpeaking();
+      dispatchDirector({ type: "response" });
+      dispatchDirector({ type: "speech_done", action: actionForOutcome(outcome) });
+      return;
+    }
+    if (reducedMotion && !voice) {
       // Movimiento reducido: sin boca animada ni revelado lento; gesto directo.
       stopSpeaking();
       dispatchDirector({ type: "response" });
@@ -563,12 +615,44 @@ export function App() {
       return;
     }
     setRevealed(0);
-    setSpeaking({ id: messageId, text, outcome });
+    setSpeaking({ id: messageId, text, outcome, voice, language });
     dispatchDirector({ type: "response" });
   }
 
   useEffect(() => {
     if (!speaking) return;
+    if (speaking.voice) {
+      // Con audio real manda el progreso del reproductor; sin él, el efecto
+      // de abajo (reloj estimado) vuelve al degradar `voice` a false.
+      let cancelled = false;
+      const total = Math.max(1, Array.from(speaking.text).length);
+      voiceOutput.playSmart(speaking.text, speaking.language, {
+        onStart: () => {
+          if (!cancelled) dispatchDirector({ type: "audio_start" });
+        },
+        onProgress: (progress) => {
+          if (!cancelled) setRevealed(Math.floor(progress * total));
+        },
+        onEnd: () => {
+          if (cancelled) return;
+          setSpeaking(null);
+          setRevealed(null);
+          dispatchDirector({
+            type: "speech_done",
+            action: actionForOutcome(speaking.outcome),
+          });
+        },
+        onError: () => {
+          if (cancelled) return;
+          setVoiceNoticeCode("voiceUnavailable");
+          setSpeaking({ ...speaking, voice: false });
+        },
+      });
+      return () => {
+        cancelled = true;
+        voiceOutput.stop();
+      };
+    }
     let raf = 0;
     const startedAt = performance.now();
     const tick = (now: number) => {
@@ -785,11 +869,21 @@ export function App() {
       if (result.assistant_message.outcome === "accepted") {
         worldAudio.playCue("learn");
       }
-      startSpeaking(
-        result.assistant_message.id,
-        messageDisplayText(result.assistant_message),
-        result.assistant_message.outcome ?? null,
-      );
+      {
+        const spokenText = messageDisplayText(result.assistant_message);
+        const voiceLanguage = (
+          result.assistant_message.language || attempt.language || "es"
+        )
+          .split("-")[0]
+          .toLowerCase();
+        startSpeaking(
+          result.assistant_message.id,
+          spokenText,
+          result.assistant_message.outcome ?? null,
+          voiceEnabled && (voiceLanguage === "es" || voiceLanguage === "en"),
+          voiceLanguage,
+        );
+      }
     } catch (error) {
       setSendFailed(true);
       dispatchDirector({ type: "error" });
@@ -925,6 +1019,22 @@ export function App() {
               stateLabel={soundOn ? strings.soundOnLabel : strings.soundOffLabel}
               onToggle={handleSoundToggle}
             />
+            {me && (
+              <SoundToggle
+                enabled={voiceEnabled}
+                title={
+                  voiceEnabled
+                    ? strings.voiceOutputDisable
+                    : strings.voiceOutputEnable
+                }
+                stateLabel={
+                  voiceEnabled
+                    ? strings.voiceOutputOnLabel
+                    : strings.voiceOutputOffLabel
+                }
+                onToggle={() => void handleVoiceOutputToggle()}
+              />
+            )}
             {MONETIZATION_VIEW_ENABLED && (
               <button
                 type="button"
@@ -1080,6 +1190,7 @@ export function App() {
               action={action}
               personality={personalityBands(pet.personality)}
               speechText={speaking?.text ?? null}
+              speechAudioRef={voiceOutput.audioStateRef}
               phase={phase}
               transientNote={wishNote}
               placeholderNote={strings.placeholderNote}
@@ -1290,7 +1401,7 @@ export function App() {
                       style={{ touchAction: "none" }}
                       onPointerDown={(event) => {
                         event.preventDefault();
-                        void voiceInput.start();
+                        startPushToTalk();
                       }}
                       onPointerUp={() => void voiceInput.finish()}
                       onPointerLeave={() => void voiceInput.finish()}
@@ -1299,7 +1410,7 @@ export function App() {
                       onKeyDown={(event) => {
                         if ((event.key === " " || event.key === "Enter") && !event.repeat) {
                           event.preventDefault();
-                          void voiceInput.start();
+                          startPushToTalk();
                         }
                       }}
                       onKeyUp={(event) => {
@@ -1344,6 +1455,36 @@ export function App() {
                     {strings[voiceNoticeCode]}
                   </p>
                 ) : null}
+                {(speaking || (voiceEnabled && lastSpoken && me)) && (
+                  <div className="voice-controls">
+                    {speaking && (
+                      <button
+                        type="button"
+                        className="voice-control"
+                        onClick={() => stopSpeaking()}
+                      >
+                        {strings.voiceStop}
+                      </button>
+                    )}
+                    {!speaking && lastSpoken && (
+                      <button
+                        type="button"
+                        className="voice-control"
+                        onClick={() =>
+                          startSpeaking(
+                            lastSpoken.id,
+                            lastSpoken.text,
+                            lastSpoken.outcome,
+                            true,
+                            lastSpoken.language,
+                          )
+                        }
+                      >
+                        {strings.voiceReplay}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {sendFailed && pendingAttempt && (
                   <button
                     type="button"

@@ -1079,13 +1079,18 @@ No inventar respuestas a estas cuestiones; resolverlas en su fase o preguntar al
    pendiente), preferencia por defecto (`balanced`) y catálogo de tipos de hueco; se
    calibran con las métricas respondidas/caducadas de las conversaciones reales. No
    inventar valores definitivos antes de medir.
-16. **P-16 Voz autogestionada (v0.6):** modelo/elegido STT (`faster-whisper` int8 u otro
-   Whisper-compatible) y TTS (Piper vs Kokoro-ONNX) tras spike con criterio escrito;
-   techos de RAM y RTF fijados en CPU-only antes de medir en la máquina objetivo;
-   idiomas con voz instalada (arranque `es`/`en`, el resto texto + boca estimada);
-   formatos de audio efímero aceptados por el sidecar y límites de duración/tamaño.
-   La voz de salida es opcional por usuario y viene apagada por defecto en la primera
-   versión.
+16. **P-16 Voz autogestionada (resuelto tras spike, 31-12-2026):** STT
+   `faster-whisper` `small` int8 (revisión fijada, `av~=16`) y TTS Piper con
+   voces `es_ES-davefx-medium` (CC0) y `en_US-ljspeech-medium` (dominio
+   público), elegidos con mediciones en CPU-only en `docs/voice-spike.md`
+   (techos: RTF STT ≤ 0,5 a 15 s, sidecar ≤ 2,5 GB de RAM, primer audio
+   ≤ 1,5 s). Kokoro queda descartado por peso/complejidad sin necesidad.
+   Idiomas con voz instalada: solo `es`/`en` hasta cerrar todo en ambos;
+   el resto responde texto con boca estimada. Formatos: contenedores del
+   navegador (webm/opus, mp4) decodificados en memoria, ≤30 s y ≤2 MB.
+   La voz de salida es opcional por cuenta (`voice_output_enabled`, apagada
+   por defecto). La naturalidad de las voces queda pendiente de escucha del
+   promotor; cambiar de voz Piper no exige tocar la interfaz.
 
 ## 18. Reglas que deben seguirse durante el desarrollo
 

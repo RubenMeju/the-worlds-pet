@@ -3,6 +3,7 @@ import { PetRoamLayer } from "./PetRoamLayer.js";
 import { PIP_V4, type PersonalityBands } from "./expressions.js";
 import { ZERO_LOCOMOTION, type LocomotionSignal } from "./locomotion.js";
 import type { WorldPhase } from "../world/useTimeOfDay.js";
+import type { SpeechAudioState } from "./speech.js";
 import { EnergyDial } from "../components/EnergyDial.js";
 
 // El canvas 3D arrastra three.js (~1MB): chunk perezoso para que la home
@@ -38,6 +39,8 @@ export interface PetViewportProps {
   moodKey?: string | null;
   /** Texto que Meli está pronunciando (lip-sync en modo texto). */
   speechText?: string | null;
+  /** Nivel/progreso del audio TTS real (S6); ausente = reloj estimado. */
+  speechAudioRef?: { current: SpeechAudioState };
   /** Fase del día (Sprint 1): tiñe el rig de luces del canvas. */
   phase?: WorldPhase;
   /** Nota transitoria bajo la escena (p. ej. la estrella de deseo). */
@@ -68,6 +71,7 @@ export function PetViewport({
   personality,
   moodKey,
   speechText,
+  speechAudioRef,
   phase,
   transientNote,
   placeholderNote,
@@ -117,6 +121,7 @@ export function PetViewport({
               moodKey={moodKey}
               energy={energy}
               speechText={speechText}
+              speechAudioRef={speechAudioRef}
               phase={phase}
               locomotionRef={locomotionRef}
               onReady={handleReady}

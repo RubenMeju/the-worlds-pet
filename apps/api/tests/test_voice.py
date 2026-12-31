@@ -121,6 +121,19 @@ def test_synthesize_returns_ephemeral_wav(client):
     assert response.content[:4] == b"RIFF"
 
 
+def test_voice_output_preference_defaults_off_and_persists(client):
+    me = client.get("/api/auth/me")
+    assert me.status_code == 200
+    assert me.json()["voice_output_enabled"] is False
+
+    patched = client.patch("/api/auth/me", {"voice_output_enabled": True}, format="json")
+    assert patched.status_code == 200
+    assert patched.json()["voice_output_enabled"] is True
+
+    again = client.get("/api/auth/me")
+    assert again.json()["voice_output_enabled"] is True
+
+
 def test_synthesize_disabled_and_unsupported_language(client):
     with override_settings(VOICE_ENABLED=False):
         response = client.post(
