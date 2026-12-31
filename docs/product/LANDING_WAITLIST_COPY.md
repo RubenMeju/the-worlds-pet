@@ -129,16 +129,18 @@ a cualquier cambio de proveedor o modelo. Nadie puede comprar sus recuerdos.
 > y **nunca** se financia con deuda ni ahorros personales.
 
 **Qué financiaría exactamente la primera ronda (3 meses de beta cerrada de
-20–30 personas):**
+10–30 personas) — escenario A del presupuesto F0, precios verificados el
+31-12-2026, sin IVA (detalle y fuentes en
+[`FUNDING_AND_LAUNCH_PLAN.md`](./FUNDING_AND_LAUNCH_PLAN.md) §2):**
 
 | Concepto | Mensual estimado | Notas |
 |---|---|---|
-| Servidor/VPS | _(pendiente de rellenar — F0)_ | Incluye margen para voz local en CPU |
-| Dominio y correo (SMTP) | _(pendiente)_ | Verificación y recuperación de cuentas |
-| Backups y monitorización | _(pendiente)_ | Restauración probada antes de público |
-| Proveedor de IA | _(pendiente)_ | Por turno; proveedor público por decidir (P-03) |
-| Colchón (10–20 %) | _(calcular)_ | Sobre el subtotal |
-| **Total 3 meses** | _(calcular)_ | Objetivo mínimo de la ronda |
+| Servidor/VPS | 9–19 € | 4 vCPU/8 GB con margen para voz local en CPU |
+| Dominio y correo (SMTP) | 1 € | .com al año + SMTP gratuito (3.000 correos/mes) |
+| Backups y monitorización | 5 € | Snapshot automático + copia externa de 1 TB; monitorización gratis |
+| Proveedor de IA | 3–5 € | Modelo «Flash-Lite» con cupo por cuenta y tope global de gasto |
+| Colchón (15–20 %) | 3–6 € | Sobre el subtotal |
+| **Total 3 meses** | **63–108 € netos** | **Objetivo de la ronda: 150 €** (peor caso con IVA + margen) |
 
 **Qué NO se promete:** no se vende nada hoy; no hay preventa de suscripciones
 ni ventajas de por vida; donar no da influencia alguna sobre lo que Meli

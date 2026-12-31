@@ -1,10 +1,14 @@
 # Plan de financiación y lanzamiento — THE WORLD'S PET
 
-**Versión:** v0.1
-**Fecha:** 30 de diciembre de 2026
+**Versión:** v0.2
+**Fecha:** 31 de diciembre de 2026 (v0.1: 30 de diciembre de 2026)
 **Relación:** desarrolla la sostenibilidad de
 [`MONETIZATION_SPEC.md`](./MONETIZATION_SPEC.md). Si hay conflicto, manda
 `PROJECT_SPEC.md`.
+
+> **Cambio v0.2 (31-12-2026):** la tabla de presupuesto de F0 está rellenada
+> con precios verificados ese día y hay propuesta de importe para P-21. Sin
+> cambios en fases, puertas ni reglas de parada.
 
 ## 1. Principio rector
 
@@ -27,17 +31,52 @@ con ahorros personales.** Si no hay fondo, el proyecto permanece en local.
   mínimas ya autorizadas.
 - Demo de 60–90 segundos: enseñar algo a Meli → recargar → preguntar →
   responde desde memoria.
-- Presupuesto de arranque en tres escenarios (10–30, 100 y 500 usuarios):
+- Presupuesto de arranque en tres escenarios (10–30, 100 y 500 usuarios),
+  mensual y **sin IVA**:
 
-  | Concepto | Mensual estimado | Notas |
-  |---|---|---|
-  | Servidor/VPS | _(rellenar)_ | Incluye margen para voz local en CPU |
-  | Dominio y correo (SMTP) | _(rellenar)_ | Verificación y recuperación de cuentas |
-  | Backups y monitorización | _(rellenar)_ | Restauración probada antes de público |
-  | Proveedor de IA | _(rellenar)_ | Por turno; hoy `unknown` con Go (P-03) |
-  | Moderación/soporte | _(rellenar)_ | Tiempo propio o servicios |
-  | Colchón (10–20 %) | _(calcular)_ | Sobre el subtotal |
-  | **Total 3 meses de beta** | _(calcular)_ | Objetivo mínimo de financiación |
+  | Concepto | A: beta 10–30 | B: 100 | C: 500 | Notas |
+  |---|---|---|---|---|
+  | Servidor/VPS | 9–19 € | 17–21 € | 30–40 € | Margen para voz local en CPU; la línea «cost-optimized» de Hetzner sufre falta de stock (ver supuestos) |
+  | Dominio y correo (SMTP) | 1 € | 10 € | 20 € | .com ≈ 11 €/año; SMTP gratuito en A (3.000 correos/mes), de pago en B/C |
+  | Backups y monitorización | 5 € | 7 € | 17 € | Snapshot automático + copia externa; monitorización en free tier (0 €) |
+  | Proveedor de IA | 3–5 € | 5–10 € | 15–50 € | Modelo clase «Flash-Lite» con cuotas y tope global; pendiente P-03 |
+  | Moderación/soporte | 0 € | 0 € | 0 € | Tiempo propio durante la beta cerrada |
+  | **Subtotal mensual** | **18–30 €** | **39–48 €** | **82–127 €** | Neto, sin IVA |
+  | Colchón (15–20 %) | 3–6 € | 6–10 € | 12–25 € | Sobre el subtotal |
+  | **Total 3 meses** | **63–108 €** | **135–174 €** | **282–456 €** | Objetivo mínimo de financiación: escenario A |
+
+  **Supuestos y fuentes** (precios verificados el 31-12-2026; revisar cada
+  trimestre):
+
+  - **VPS (Hetzner, netos/mes):** CX33 (4 vCPU/8 GB) 8,99 € · CX43 (8/16)
+    16,49 € · CX53 (16/32) 29,99 €. Hubo subida de precios en junio de 2026
+    y la línea *cost-optimized* tiene **stock inestable** (dic-2026): si no
+    hay CX33, el plan B es CPX22 (2 vCPU/4 GB) a 16,99–19,49 € o un
+    equivalente externo (p. ej. Hyperion Cloud, París, 4 vCPU/8 GB con
+    backups incluidos ≈ 7,90 €) — de ahí el rango 9–19 € del escenario A.
+    ARM es viable (CAX21 10,99 € · CAX31 21,49 €): todo el stack del
+    proyecto tiene imágenes arm64.
+  - **Backups:** snapshot automático de Hetzner (+20 % del precio del
+    servidor) + copia externa en Storage Box BX11 (1 TB, rsync/Borg/restic,
+    3,20 €/mes; BX21 de 5 TB a 10,90 € para el escenario C). Monitorización
+    con free tiers (UptimeRobot, Better Stack): 0 €.
+  - **Dominio:** .com ≈ 11–12 $/año con renovación plana (Cloudflare
+    11,17 $ · Porkbun 11,81 $): ~1 €/mes amortizado.
+  - **SMTP:** Resend Free 3.000 correos/mes (tope 100/día) cubre la beta A;
+    Brevo Starter 9 $/mes (5.000 correos) para B; Resend Pro 20 $/mes
+    (50.000) para C. Solo verificación de correo y recuperación de cuenta.
+  - **IA por turno** (ancla de presupuesto, **no** una autorización — P-03
+    sigue abierto, `docs/provider-verification.md`): modelos «Flash-Lite»
+    verificados dic-2026: Gemini 2.5 Flash-Lite 0,10 $/1M entradas ·
+    0,40 $/1M salidas (Google); DeepSeek V4.1 Flash 0,15–0,30 $ · 0,60–1,20 $
+    según hora valle/pico. Turno medio estimado ~1.500 entradas + 300
+    salidas → **0,0003–0,001 $ por turno**. Uso asumido: A = 15
+    activos/día × ≤10 turnos con IA (≈4.500 turnos/mes), B = 40×8, C = 200×8.
+    Un modelo «Pro» multiplicaría ×10: por eso el tope global de gasto y la
+    degradación a plantillas (§4) son obligatorios antes de invitar a nadie.
+  - **Fiscalidad:** todos los precios son netos, sin IVA; la revisión
+    administrativa de F0 determina la figura fiscal y los impuestos
+    aplicables.
 
 - Dossier breve: problema, diferenciación, estado real (prototipo local, no
   beta pública), qué financiaría exactamente y qué no se promete.
@@ -163,7 +202,8 @@ datos y decisión explícita de lanzar, aplazar o reducir alcance.
 
 ## 8. Primeros pasos concretos
 
-1. Rellenar la tabla de presupuesto F0 con proveedores reales.
+1. Rellenar la tabla de presupuesto F0 con proveedores reales — **completado
+   el 31-12-2026** (§2, con supuestos y fuentes); revisar cada trimestre.
 2. Grabar la demo de 60–90 segundos.
 3. Consultar la situación administrativa/fiscal antes de abrir donaciones.
 4. Preparar la campaña de mecenas con objetivo transparente (3 meses de beta).
@@ -174,8 +214,11 @@ datos y decisión explícita de lanzar, aplazar o reducir alcance.
 
 ## 9. Decisiones abiertas
 
-- **P-21 (nueva):** importe objetivo de la primera ronda (3 meses de beta)
-  tras rellenar el presupuesto F0.
+- **P-21 (nueva):** importe objetivo de la primera ronda (3 meses de beta).
+  *Propuesta v0.1 con la tabla ya rellenada:* **150 €** — cubre el peor caso
+  del escenario A (63–108 € netos) con IVA (~131 €) más un pequeño margen
+  para imprevistos; el sobrante, si lo hay, pasa a colchón del mes 4.
+  Pendiente de confirmación del promotor.
 - **P-22 (nueva):** plataforma de donaciones y figura fiscal del promotor
   tras la consulta administrativa.
 - Siguen abiertos P-03, P-09, P-10, P-18 y P-19; condicionan F2–F4.
