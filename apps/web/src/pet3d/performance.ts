@@ -29,6 +29,9 @@ export type ClipName =
   | "eat_chew"
   | "play_jump"
   | "affection_nuzzle"
+  | "sit_idle"
+  | "idle_sniff"
+  | "idle_bow"
   | "stand_idle"
   | "sit_to_stand"
   | "stand_to_sit"
@@ -51,7 +54,16 @@ export type OneShotIdleClip =
   | "idle_shift"
   | "idle_yawn"
   | "idle_stretch"
-  | "greet_wave";
+  | "greet_wave"
+  | "idle_sniff"
+  | "idle_bow";
+
+/** Secuencias de descanso planificadas en reposo (no son clips aislados). */
+export type IdleSequenceId = "sit_rest" | "lie_rest";
+
+export type IdlePick =
+  | { kind: "clip"; clip: OneShotIdleClip }
+  | { kind: "sequence"; id: IdleSequenceId };
 
 export interface ClipInfo {
   durationMs: number;
@@ -89,6 +101,9 @@ export const CLIPS: Readonly<Record<ClipName, ClipInfo>> = {
   trot_loop: { durationMs: 600, loop: true },
   turn_left: { durationMs: 800, loop: true },
   turn_right: { durationMs: 800, loop: true },
+  sit_idle: { durationMs: 4200, loop: true },
+  idle_sniff: { durationMs: 2200, loop: false },
+  idle_bow: { durationMs: 2000, loop: false },
 };
 
 export interface ClipPlan {
@@ -143,14 +158,32 @@ export interface IdleSchedulerContext {
   personality?: PersonalityBands;
 }
 
+/** Retención en cada secuencia de descanso (pausa sentada / tumbado). */
+export const IDLE_REST_HOLD_MS: Readonly<Record<IdleSequenceId, number>> = {
+  sit_rest: 8000,
+  lie_rest: 11000,
+};
+
+/** Duración nominal de la secuencia completa (para cooldown del planificador). */
+export const IDLE_SEQUENCE_MS: Readonly<Record<IdleSequenceId, number>> = {
+  sit_rest:
+    CLIPS.stand_to_sit.durationMs +
+    IDLE_REST_HOLD_MS.sit_rest +
+    CLIPS.sit_to_stand.durationMs,
+  lie_rest:
+    CLIPS.sleep_enter.durationMs +
+    IDLE_REST_HOLD_MS.lie_rest +
+    CLIPS.wake_stretch.durationMs,
+};
+
 /**
  * Planificador de micro-comportamientos de reposo (puro, RNG inyectable).
- * Elige un one-shot de idle cada pocos segundos con pesos según energía, ánimo
- * y personalidad, sin repetir el mismo dos veces seguidas y con cooldown.
+ * Elige un one-shot o una secuencia de descanso cada pocos segundos con pesos
+ * según energía, ánimo y personalidad, sin repetir siempre y con cooldown.
  */
 export class IdleScheduler {
   private nextAt = 0;
-  private last: OneShotIdleClip | null = null;
+  private last: string | null = null;
   private started = false;
 
   constructor(private readonly rng: () => number = Math.random) {}
@@ -161,14 +194,16 @@ export class IdleScheduler {
     this.nextAt = now + 4500 + this.rng() * 3500;
   }
 
-  /** Devuelve un one-shot si toca, o null. */
-  next(now: number, context: IdleSchedulerContext = {}): OneShotIdleClip | null {
+  /** Devuelve el siguiente plan de reposo si toca, o null. */
+  next(now: number, context: IdleSchedulerContext = {}): IdlePick | null {
     if (!this.started) this.reset(now);
     if (now < this.nextAt) return null;
     const picked = this.pick(context);
-    this.last = picked;
+    this.last = picked.kind === "clip" ? picked.clip : picked.id;
     const gap = 3800 + this.rng() * 5200 - this.patienceDiscount(context);
-    this.nextAt = now + CLIPS[picked].durationMs + Math.max(1800, gap);
+    const duration =
+      picked.kind === "clip" ? CLIPS[picked.clip].durationMs : IDLE_SEQUENCE_MS[picked.id];
+    this.nextAt = now + duration + Math.max(1800, gap);
     return picked;
   }
 
@@ -182,7 +217,7 @@ export class IdleScheduler {
     return discount;
   }
 
-  private pick(context: IdleSchedulerContext): OneShotIdleClip {
+  private pick(context: IdleSchedulerContext): IdlePick {
     const energy =
       typeof context.energy === "number" && Number.isFinite(context.energy)
         ? Math.max(0, Math.min(100, context.energy))
@@ -198,6 +233,8 @@ export class IdleScheduler {
           idle_stretch: 0.35,
           idle_look: 0.8,
           greet_wave: 0.05,
+          idle_sniff: 0.5,
+          idle_bow: 0.15,
         }
       : sad
         ? {
@@ -206,6 +243,8 @@ export class IdleScheduler {
             idle_yawn: 1.1,
             idle_stretch: 0.5,
             greet_wave: 0.05,
+            idle_sniff: 0.3,
+            idle_bow: 0.1,
           }
         : {
             idle_look: 3,
@@ -213,19 +252,51 @@ export class IdleScheduler {
             idle_stretch: 1.2,
             idle_yawn: energy < 55 ? 1.8 : 0.7,
             greet_wave: p.sociability === "high" ? 1.1 : p.sociability === "low" ? 0.1 : 0.35,
+            idle_sniff: 1.2,
+            idle_bow: 0.9,
           };
-    if (p.curiosity === "high") weights.idle_look *= 1.35;
-    if (p.curiosity === "low") weights.idle_look *= 0.75;
-    if (p.humor === "high") weights.idle_stretch *= 1.2;
-    if (p.affection === "high") weights.greet_wave *= 1.3;
-    if (this.last) weights[this.last] *= 0.2;
-    const entries = Object.entries(weights) as Array<[OneShotIdleClip, number]>;
-    const total = entries.reduce((sum, [, w]) => sum + w, 0);
-    let roll = this.rng() * total;
-    for (const [clip, weight] of entries) {
-      roll -= weight;
-      if (roll <= 0) return clip;
+    if (p.curiosity === "high") {
+      weights.idle_look *= 1.35;
+      weights.idle_sniff *= 1.5;
     }
-    return entries[entries.length - 1][0];
+    if (p.curiosity === "low") {
+      weights.idle_look *= 0.75;
+      weights.idle_sniff *= 0.6;
+    }
+    if (p.humor === "high") {
+      weights.idle_stretch *= 1.2;
+      weights.idle_bow *= 1.5;
+    }
+    if (p.humor === "low") weights.idle_bow *= 0.6;
+    if (p.affection === "high") {
+      weights.greet_wave *= 1.3;
+      weights.idle_bow *= 1.15;
+    }
+    const sequenceWeights: Record<IdleSequenceId, number> = {
+      sit_rest:
+        (energy >= 35 ? 1.5 : 1.8) *
+        (p.patience === "high" ? 1.35 : p.patience === "low" ? 0.7 : 1),
+      lie_rest: mood === "sleepy" || energy < 45 ? 2.2 * (p.patience === "high" ? 1.25 : 1) : 0,
+    };
+    type Entry = { key: string; pick: IdlePick; weight: number };
+    const entries: Entry[] = [];
+    for (const [clip, weight] of Object.entries(weights) as Array<[OneShotIdleClip, number]>) {
+      entries.push({ key: clip, pick: { kind: "clip", clip }, weight });
+    }
+    for (const [id, weight] of Object.entries(sequenceWeights) as Array<
+      [IdleSequenceId, number]
+    >) {
+      if (weight > 0) entries.push({ key: id, pick: { kind: "sequence", id }, weight });
+    }
+    for (const e of entries) {
+      if (this.last === e.key) e.weight *= 0.2;
+    }
+    const total = entries.reduce((sum, e) => sum + e.weight, 0);
+    let roll = this.rng() * total;
+    for (const e of entries) {
+      roll -= e.weight;
+      if (roll <= 0) return e.pick;
+    }
+    return entries[entries.length - 1].pick;
   }
 }

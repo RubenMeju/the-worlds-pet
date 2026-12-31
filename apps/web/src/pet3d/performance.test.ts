@@ -57,7 +57,7 @@ describe("contrato de clips (GLB Pip V4 production rig)", () => {
     const firstA = a.next(10_000, { energy: 90, personality: {} });
     const firstB = b.next(10_000, { energy: 90, personality: {} });
     expect(firstA).not.toBeNull();
-    expect(firstA).toBe(firstB);
+    expect(firstA).toEqual(firstB);
     // Tras el one-shot hay cooldown: no encadena otro inmediatamente.
     expect(a.next(10_000 + 100, {})).toBeNull();
     const later = a.next(20_000, { energy: 90 });
@@ -68,7 +68,37 @@ describe("contrato de clips (GLB Pip V4 production rig)", () => {
     const sched = new IdleScheduler(() => 0.02);
     sched.reset(0);
     const sleepy = sched.next(10_000, { energy: 10, moodKey: "sleepy" });
-    expect(sleepy).toBe("idle_yawn");
+    expect(sleepy).toEqual({ kind: "clip", clip: "idle_yawn" });
+  });
+
+  it("incluye one-shots nuevos y secuencias de descanso con pesos coherentes", () => {
+    expect(CLIPS.idle_sniff.durationMs).toBe(2200);
+    expect(CLIPS.idle_bow.durationMs).toBe(2000);
+    expect(CLIPS.sit_idle.loop).toBe(true);
+    // Con un roll alto elige una secuencia; lie_rest solo con sueño/energía baja.
+    const pickHigh = (ctx: Parameters<IdleScheduler["next"]>[1]) => {
+      const s = new IdleScheduler(() => 0.999);
+      s.reset(0);
+      return s.next(10_000, ctx);
+    };
+    const awake = pickHigh({ energy: 100, moodKey: "neutral" });
+    expect(awake).not.toBeNull();
+    expect(awake!.kind).toBe("sequence");
+    const sleepy = pickHigh({ energy: 20, moodKey: "sleepy" });
+    expect(sleepy).toEqual({ kind: "sequence", id: "lie_rest" });
+  });
+
+  it("no repite siempre el mismo clip con el mismo contexto", () => {
+    const s = new IdleScheduler(() => 0.5);
+    s.reset(0);
+    const seen = new Set<string>();
+    let now = 10_000;
+    for (let i = 0; i < 8; i++) {
+      const pick = s.next(now, { energy: 90 });
+      if (pick) seen.add(pick.kind === "clip" ? pick.clip : pick.id);
+      now += 30_000;
+    }
+    expect(seen.size).toBeGreaterThan(1);
   });
 });
 

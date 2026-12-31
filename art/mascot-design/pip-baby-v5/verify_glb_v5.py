@@ -2,13 +2,14 @@
 """Verificador del activo Pip V5 (GLB público + manifiesto de fuentes).
 
 Uso: python3 art/mascot-design/pip-baby-v5/verify_glb_v5.py [ruta.glb]
-Comprueba presupuesto, morphs, 51 animaciones, duraciones/loops contra
+Comprueba presupuesto, morphs, animaciones, duraciones/loops contra
 `performance.ts`, esqueleto de 52 huesos, ausencia de rig de control, pesos
 normalizados y hashes de SOURCE_MANIFEST.json.
 """
 
 import hashlib
 import json
+import math
 import re
 import struct
 import sys
@@ -152,6 +153,207 @@ def sha256(path):
     return h.hexdigest()
 
 
+# --- Pose de dormir (Fase 16): evalúa en el GLB la pose real que ve la app ----
+def _mmul(a, b):
+    return [
+        sum(a[k * 4 + r] * b[c * 4 + k] for k in range(4))
+        for c in range(4)
+        for r in range(4)
+    ]
+
+
+def _mvec(m, v):
+    x, y, z = v[0], v[1], v[2]
+    return (
+        m[0] * x + m[4] * y + m[8] * z + m[12],
+        m[1] * x + m[5] * y + m[9] * z + m[13],
+        m[2] * x + m[6] * y + m[10] * z + m[14],
+    )
+
+
+def _quat_mat34(q):
+    x, y, z, w = q
+    n = (x * x + y * y + z * z + w * w) ** 0.5 or 1.0
+    x, y, z, w = x / n, y / n, z / n, w / n
+    return [
+        1 - 2 * (y * y + z * z),
+        2 * (x * y + z * w),
+        2 * (x * z - y * w),
+        0.0,
+        2 * (x * y - z * w),
+        1 - 2 * (x * x + z * z),
+        2 * (y * z + x * w),
+        0.0,
+        2 * (x * z + y * w),
+        2 * (y * z - x * w),
+        1 - 2 * (x * x + y * y),
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ]
+
+
+def check_sleep_pose(j, data, boff):
+    """Comprueba la pose de sleep_loop en t=0 sobre el GLB exportado.
+
+    Reglas (coordenadas glTF, Y arriba): panza y cuatro patas apoyadas
+    (≤ 0.02), cabeza baja descansando sobre las patas delanteras, cuerpo
+    atravesado en 3/4 con la cabeza a la izquierda de pantalla (yaw entre
+    -115° y -65°), sin penetración de suelo.
+    """
+    errs = []
+    out = {}
+    anims = {a.get("name"): a for a in j.get("animations", [])}
+    anim = anims.get("sleep_loop")
+    if anim is None:
+        return ["sleep_loop ausente"], out
+    nodes = j["nodes"]
+    sk = j["skins"][0]
+    joints = sk["joints"]
+    jn = [nodes[i].get("name", "") for i in joints]
+    ibm = accessor(j, data, boff, sk["inverseBindMatrices"])
+    sample = {}
+    for ch in anim["channels"]:
+        smp = anim["samplers"][ch["sampler"]]
+        outv = accessor(j, data, boff, smp["output"])
+        sample[(ch["target"]["node"], ch["target"]["path"])] = outv[0]
+    parent = {}
+
+    def reg(ni, p):
+        parent[ni] = p
+        for c in nodes[ni].get("children", []):
+            reg(c, ni)
+
+    for r in j.get("scenes", [{}])[0].get("nodes", []):
+        reg(r, None)
+
+    W = {}
+
+    def world(ni):
+        if ni in W:
+            return W[ni]
+        n = nodes[ni]
+        t = list(n.get("translation", (0, 0, 0)))
+        r = list(n.get("rotation", (0, 0, 0, 1)))
+        s = list(n.get("scale", (1, 1, 1)))
+        if (ni, "translation") in sample:
+            t = list(sample[(ni, "translation")])
+        if (ni, "rotation") in sample:
+            r = list(sample[(ni, "rotation")])
+        if (ni, "scale") in sample:
+            s = list(sample[(ni, "scale")])
+        loc = list(_quat_mat34(r))
+        loc[0] *= s[0]
+        loc[4] *= s[1]
+        loc[8] *= s[2]
+        loc[12], loc[13], loc[14] = t
+        p = parent.get(ni)
+        W[ni] = _mmul(world(p), loc) if p is not None else loc
+        return W[ni]
+
+    JM = [_mmul(world(ni), ibm[k]) for k, ni in enumerate(joints)]
+    jpos = {
+        jn[k]: (world(ni)[12], world(ni)[13], world(ni)[14])
+        for k, ni in enumerate(joints)
+    }
+
+    mesh_node = {}
+    for n in nodes:
+        if "mesh" in n and n.get("name"):
+            mesh_node[n["mesh"]] = n["name"]
+    part_joints = {
+        "PipV5_Torso": ({"hips", "spine_01", "spine_02", "chest"}, "torso"),
+        "PipV5_FrontLeg_L": (
+            {"hand_L", "finger_L", "finger_L_in", "finger_L_out"},
+            "front_L",
+        ),
+        "PipV5_FrontLeg_R": (
+            {"hand_R", "finger_R", "finger_R_in", "finger_R_out"},
+            "front_R",
+        ),
+        "PipV5_HindLeg_L": ({"foot_L", "toe_L", "toe_L_in", "toe_L_out"}, "hind_L"),
+        "PipV5_HindLeg_R": ({"foot_R", "toe_R", "toe_R_in", "toe_R_out"}, "hind_R"),
+    }
+    parts = {}
+    head_y = []
+    paws = []
+    gmin = 9.0
+    for mi, m in enumerate(j.get("meshes", [])):
+        nm = mesh_node.get(mi, "")
+        for prim in m.get("primitives", []):
+            attrs = prim.get("attributes", {})
+            if "JOINTS_0" not in attrs:
+                continue
+            pos = accessor(j, data, boff, attrs["POSITION"])
+            J = accessor(j, data, boff, attrs["JOINTS_0"])
+            Wt = accessor(j, data, boff, attrs["WEIGHTS_0"])
+            want = part_joints.get(nm)
+            for i, p in enumerate(pos):
+                js = J[i]
+                ws = Wt[i]
+                tot = (ws[0] + ws[1] + ws[2] + ws[3]) or 1.0
+                x = y = z = 0.0
+                dj = js[0]
+                bw = -1.0
+                for c in range(4):
+                    w = ws[c] / tot
+                    if w <= 0.0:
+                        continue
+                    if w > bw:
+                        bw = w
+                        dj = js[c]
+                    q = _mvec(JM[js[c]], p)
+                    x += q[0] * w
+                    y += q[1] * w
+                    z += q[2] * w
+                if y < gmin:
+                    gmin = y
+                if nm == "PipV4_Head":
+                    head_y.append((y, x, z))
+                    if len(head_y) > 4000:
+                        head_y.sort()
+                        del head_y[400:]
+                elif want and jn[dj] in want[0]:
+                    k = want[1]
+                    if k not in parts or y < parts[k]:
+                        parts[k] = y
+                    if k.startswith("front") and len(paws) < 6000:
+                        paws.append((y, x, z))
+    if head_y:
+        head_min = min(v[0] for v in head_y)
+        lowest = sorted(head_y)[:300]
+        gap = 9.9
+        for hy, hx, hz in lowest:
+            for py, px, pz in paws[::3]:
+                d = ((hx - px) ** 2 + (hy - py) ** 2 + (hz - pz) ** 2) ** 0.5
+                if d < gap:
+                    gap = d
+        out["head_min_y"] = round(head_min, 4)
+        out["head_paw_gap"] = round(gap, 4)
+    for k, v in parts.items():
+        out[f"{k}_min_y"] = round(v, 4)
+    out["min_all_y"] = round(gmin, 4)
+    d = (jpos["chest"][0] - jpos["hips"][0], jpos["chest"][2] - jpos["hips"][2])
+    ang = math.degrees(math.atan2(d[0], d[1]))
+    out["body_yaw_deg"] = round(ang, 1)
+    for k in ("torso", "front_L", "front_R", "hind_L", "hind_R"):
+        if parts.get(k, 9.0) > 0.02:
+            errs.append(f"sleep_loop: {k} no apoya ({parts.get(k, 9.0):.4f})")
+    if out.get("head_min_y", 9.0) > 0.26:
+        errs.append(f"sleep_loop: cabeza alta ({out['head_min_y']})")
+    if out.get("head_paw_gap", 9.0) > 0.05:
+        errs.append(
+            f"sleep_loop: cabeza no descansa en las patas ({out['head_paw_gap']})"
+        )
+    if gmin < -0.02:
+        errs.append(f"sleep_loop: penetración de suelo ({gmin:.4f})")
+    if not (-115.0 <= ang <= -65.0):
+        errs.append(f"sleep_loop: cuerpo sin atravesar/girado (yaw {ang:.1f}°)")
+    return errs, out
+
+
 def main():
     glb = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DEFAULT_GLB
     data, j, boff = read_glb(glb)
@@ -181,8 +383,9 @@ def main():
     anims = j.get("animations", [])
     anames = [a.get("name") for a in anims]
     clips = parse_clips()
-    if len(anims) != 51:
-        errors.append(f"animaciones {len(anims)} != 51")
+    expected_total = len(clips) + 16 + 7
+    if len(anims) != expected_total:
+        errors.append(f"animaciones {len(anims)} != {expected_total}")
     for c in clips:
         if c not in anames:
             errors.append(f"falta clip {c}")
@@ -225,6 +428,50 @@ def main():
                         f"bucle abierto {nm} {j['nodes'][ch['target']['node']].get('name')}.{ch['target']['path']}"
                     )
                     break
+    # Raíz por clip: sin jitter ni flotación/hundimiento extremos (sin Blender)
+    root_idx = next(
+        (i for i, n in enumerate(j.get("nodes", [])) if n.get("name") == "root"), None
+    )
+    airborne = {"happy_bounce", "learn_eureka", "play_jump"}
+    if root_idx is not None:
+        for anim in anims:
+            nm = anim.get("name")
+            if nm not in clips:
+                continue
+            tr = None
+            for ch in anim["channels"]:
+                if (
+                    ch["target"].get("node") == root_idx
+                    and ch["target"].get("path") == "translation"
+                ):
+                    tr = anim["samplers"][ch["sampler"]]
+                    break
+            if tr is None:
+                errors.append(f"raíz sin traslación animada en {nm}")
+                continue
+            ts = accessor(j, data, boff, tr["input"])
+            vs = accessor(j, data, boff, tr["output"])
+            ys = [v[1] for v in vs]
+            zs = [v[2] for v in vs]
+            if max(abs(z) for z in zs) > 0.08:
+                errors.append(f"raíz desplazada en horizontal {nm}")
+            y_min, y_max = min(ys), max(ys)
+            if nm in airborne:
+                if y_min < -0.05 or y_max > 0.40:
+                    errors.append(
+                        f"salto fuera de rango {nm}: {y_min:.3f}..{y_max:.3f}"
+                    )
+            elif y_min < -0.22 or y_max > 0.08:
+                errors.append(
+                    f"raíz vertical fuera de rango {nm}: {y_min:.3f}..{y_max:.3f}"
+                )
+            dev = 0.0
+            for i in range(1, len(ys) - 1):
+                den = ts[i + 1] - ts[i - 1]
+                t = (ts[i] - ts[i - 1]) / den if den > 1e-9 else 0.5
+                dev = max(dev, abs(ys[i] - (ys[i - 1] + (ys[i + 1] - ys[i - 1]) * t)))
+            if dev > 0.02:
+                errors.append(f"jitter de raíz en {nm}: {dev:.4f}")
     # pesos normalizados
     for mesh in j.get("meshes", []):
         for prim in mesh.get("primitives", []):
@@ -239,6 +486,9 @@ def main():
                         f"pesos no normalizados en {mesh.get('name')}: {s:.3f}"
                     )
                     break
+    # pose de dormir real en el GLB (lo que renderiza la app)
+    sleep_errs, sleep_info = check_sleep_pose(j, data, boff)
+    errors.extend(sleep_errs)
     # manifiesto de fuentes
     if MANIFEST.exists():
         manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -259,6 +509,7 @@ def main():
         "joints": len(joints),
         "animations": len(anims),
         "faces": sum(1 for n in anames if n.startswith("face_")),
+        "sleep_pose": sleep_info,
         "valid": not errors,
         "errors": errors,
     }

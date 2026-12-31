@@ -40,7 +40,7 @@ describe("contrato GLB ↔ runtime (Fase 7)", () => {
     for (const v of VISEME_MORPHS) expect(anims.has(v)).toBe(true);
     const faceAnims = [...anims].filter((n) => n?.startsWith("face_"));
     expect(faceAnims.length).toBe(16);
-    expect(anims.size).toBe(51);
+    expect(anims.size).toBe(54);
   });
 
   it("el esqueleto V5 tiene 52 joints cuadrúpedos y el rig de control no se exporta", () => {
@@ -68,6 +68,6 @@ describe("contrato GLB ↔ runtime (Fase 7)", () => {
   });
 
   it("PIP_V4 apunta al GLB V5 versionado", () => {
-    expect(PIP_V4.url).toBe("/pet/pip-baby-v5-rig.glb?v=1");
+    expect(PIP_V4.url).toBe("/pet/pip-baby-v5-rig.glb?v=4");
   });
 });

@@ -27,10 +27,13 @@ import {
 } from "./speech.js";
 import {
   CLIPS,
+  IDLE_REST_HOLD_MS,
   IdleScheduler,
   clipPlanForAction,
   idleBaseClip,
   type ClipName,
+  type IdlePick,
+  type IdleSequenceId,
   type OneShotIdleClip,
 } from "./performance.js";
 import { GazeSystem, type GazeMode } from "./gaze.js";
@@ -40,10 +43,13 @@ import { SpringTriple, SpringValue } from "./springs.js";
 import { ActorMotionTracker, type SecondaryDrive } from "./secondary.js";
 import {
   LocomotionDirector,
+  StrideSync,
   isGaitClip,
+  leanTarget,
   phaseMatchedTime,
   type LocomotionRef,
 } from "./locomotion.js";
+import { VitalityDriver } from "./vitality.js";
 import type { PostFxPipeline } from "./postfx.js";
 import type { PetAction } from "./PetViewport.js";
 import { PHASE_LIGHTS } from "./phaseLights.js";
@@ -104,6 +110,8 @@ const IDLE_ONESHOT_FACE: Partial<Record<OneShotIdleClip, Record<string, number>>
   idle_yawn: { yawn: 0.82, half: 0.3, sleepy: 0.25, brow_up: 0.12 },
   idle_stretch: { half: 0.2, brow_up: 0.1, smile: 0.1 },
   greet_wave: { open_happy: 0.32, joy: 0.42, brow_up: 0.12 },
+  idle_sniff: { o: 0.28, brow_up: 0.14, perk: 0.25 },
+  idle_bow: { open_happy: 0.32, joy: 0.38, perk: 0.3 },
 };
 
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
@@ -120,6 +128,86 @@ function addMorphs(
     out[name] = clamp01((out[name] ?? 0) + value * amount);
   }
   return out;
+}
+
+/**
+ * Isla de polvo estelar bajo Meli: una sola malla y un solo material (sin
+ * texturas nuevas). El centro es plano bajo las patas (y=0) y el relieve y el
+ * fundido alfa solo crecen hacia el borde, para integrarse con el cielo sin
+ * que parezca una plataforma dura. Coste: ~1.7k triángulos, un draw call y
+ * cero trabajo por frame (quitar si no se dibuja).
+ */
+function makeTerrainIslet(): THREE.Mesh {
+  const RADIUS = 1.52;
+  const RINGS = 22;
+  const SEGMENTS = 48;
+  const smooth = (a: number, b: number, x: number): number => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+
+  const inner = new THREE.Color(0xb08a5e);
+  const mid = new THREE.Color(0x403a7a);
+  const outer = new THREE.Color(0x1b1a3a);
+  const tmp = new THREE.Color();
+
+  const pushVertex = (r: number, a: number): void => {
+    const flat = smooth(0.72, RADIUS, r);
+    const wave =
+      0.030 * Math.sin(a * 3 + 0.7 + r * 0.6) +
+      0.020 * Math.sin(a * 5 - 1.1 + r * 1.4);
+    const y = flat * (0.035 + wave * 0.55);
+    positions.push(Math.cos(a) * r, y, Math.sin(a) * r);
+    const glow = Math.exp(-Math.pow(r / 0.85, 2));
+    tmp.copy(outer).lerp(mid, Math.min(1, glow * 1.3)).lerp(inner, glow * glow * 0.9);
+    tmp.multiplyScalar(0.86);
+    const alpha = 1 - smooth(0.82, RADIUS, r);
+    colors.push(tmp.r, tmp.g, tmp.b, alpha);
+  };
+
+  // Centro + anillos concéntricos (más densos cerca del borde).
+  pushVertex(0, 0);
+  for (let i = 1; i <= RINGS; i++) {
+    const t = i / RINGS;
+    const r = RADIUS * Math.pow(t, 1.12);
+    for (let s = 0; s < SEGMENTS; s++) {
+      pushVertex(r, (s / SEGMENTS) * Math.PI * 2);
+    }
+  }
+  const ringIndex = (i: number, s: number): number =>
+    1 + (i - 1) * SEGMENTS + (s % SEGMENTS);
+  for (let s = 0; s < SEGMENTS; s++) {
+    indices.push(0, ringIndex(1, s + 1), ringIndex(1, s));
+  }
+  for (let i = 1; i < RINGS; i++) {
+    for (let s = 0; s < SEGMENTS; s++) {
+      const a = ringIndex(i, s);
+      const b = ringIndex(i, s + 1);
+      const c = ringIndex(i + 1, s);
+      const d = ringIndex(i + 1, s + 1);
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    transparent: true,
+    roughness: 0.96,
+    metalness: 0.0,
+    depthWrite: true,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.receiveShadow = true;
+  mesh.name = "PipTerrainIslet";
+  return mesh;
 }
 
 /**
@@ -223,6 +311,10 @@ export function PetCanvas3D({
     const basePose = new BasePoseLayer();
     const idleScheduler = new IdleScheduler();
     const locomotionDirector = new LocomotionDirector();
+    const vitality = new VitalityDriver();
+    const strideSync = new StrideSync();
+    const leanSpring = new SpringValue(42, 11);
+    let prevHeading = 0;
 
     let actionSince = performance.now();
     let lastAction: PetAction | null = null;
@@ -299,10 +391,10 @@ export function PetCanvas3D({
       key.position.set(1.7, 4.8, 3.5);
       key.castShadow = true;
       key.shadow.mapSize.set(1024, 1024);
-      key.shadow.camera.left = -2.2;
-      key.shadow.camera.right = 2.2;
+      key.shadow.camera.left = -2.6;
+      key.shadow.camera.right = 2.6;
       key.shadow.camera.top = 3.2;
-      key.shadow.camera.bottom = -1;
+      key.shadow.camera.bottom = -2.4;
       key.shadow.radius = 5;
       key.shadow.bias = -0.0005;
       scene.add(key);
@@ -337,13 +429,9 @@ export function PetCanvas3D({
         rimCool.intensity = rig.rimCoolIntensity;
       };
 
-      // Sombra de contacto + charco cálido del orbe en el suelo.
-      const ground = new THREE.Mesh(
-        new THREE.CircleGeometry(3.2, 40),
-        new THREE.ShadowMaterial({ color: 0x06031a, opacity: 0.3 }),
-      );
-      ground.rotation.x = -Math.PI / 2;
-      ground.receiveShadow = true;
+      // Terreno-isla procedural: recibe la sombra real de Meli y se funde con
+      // el cielo en el borde (sin texturas ni actualizaciones por frame).
+      const ground = makeTerrainIslet();
       scene.add(ground);
       disposables.push(ground.geometry, ground.material as THREE.Material);
 
@@ -391,7 +479,17 @@ export function PetCanvas3D({
       const hasClips = clipActions.size > 0;
       let currentClip: ClipName | null = null;
       let currentActionObj: THREE.AnimationAction | null = null;
-      let idleOneShot: { clip: OneShotIdleClip; endsAtMixer: number } | null = null;
+      interface IdleStage {
+        clip: ClipName;
+        durationMs: number;
+      }
+      interface IdleAct {
+        kind: "clip" | IdleSequenceId;
+        stages: IdleStage[];
+        index: number;
+        endsAtMixer: number;
+      }
+      let idleAct: IdleAct | null = null;
       let sleepState: "enter" | "loop" = "loop";
       let sleepEnterAt = 0;
       let wakeActive = false;
@@ -623,6 +721,42 @@ export function PetCanvas3D({
         playClip(plan.clip, now, fade, { hold: plan.hold });
       };
 
+      // Convierte la elección del planificador de reposo en una secuencia de
+      // etapas (un one-shot o una secuencia de descanso sentada/tumbada).
+      const buildIdleAct = (pick: IdlePick, mtNow: number): IdleAct => {
+        if (pick.kind === "clip") {
+          const durationMs = CLIPS[pick.clip].durationMs;
+          return {
+            kind: "clip",
+            stages: [{ clip: pick.clip, durationMs }],
+            index: 0,
+            endsAtMixer: mtNow + durationMs / 1000,
+          };
+        }
+        const pa = personalityRef.current;
+        const holdScale =
+          pa?.patience === "high" ? 1.3 : pa?.patience === "low" ? 0.75 : 1;
+        const holdMs = Math.round(IDLE_REST_HOLD_MS[pick.id] * holdScale);
+        const stages: IdleStage[] =
+          pick.id === "sit_rest"
+            ? [
+                { clip: "stand_to_sit", durationMs: CLIPS.stand_to_sit.durationMs },
+                { clip: "sit_idle", durationMs: holdMs },
+                { clip: "sit_to_stand", durationMs: CLIPS.sit_to_stand.durationMs },
+              ]
+            : [
+                { clip: "sleep_enter", durationMs: CLIPS.sleep_enter.durationMs },
+                { clip: "sleep_loop", durationMs: holdMs },
+                { clip: "wake_stretch", durationMs: CLIPS.wake_stretch.durationMs },
+              ];
+        return {
+          kind: pick.id,
+          stages,
+          index: 0,
+          endsAtMixer: mtNow + stages[0].durationMs / 1000,
+        };
+      };
+
       const startNow = performance.now();
       let lastNow = startNow;
       let lastRenderAt = 0;
@@ -647,8 +781,8 @@ export function PetCanvas3D({
         const mt = mixer?.time ?? 0;
 
         // Locomoción: el wrapper DOM traslada el canvas; el director de
-        // locomoción elige clips (levantarse/paso/trote/giro/sentarse) y el
-        // heading orienta el modelo completo 360°.
+        // locomoción elige clips (paso/trote/giro/pausa) y el heading orienta
+        // el modelo completo 360°; al girar en marcha el cuerpo se inclina.
         const loco = locomotionDirector.update(
           reducedMotion ? null : locomotionRef?.current,
           reducedMotion,
@@ -656,10 +790,31 @@ export function PetCanvas3D({
         );
         const locoClip = loco.overrideBase ? loco.clip : null;
         const locoOverride = locoClip !== null;
+        const speedNow = locomotionRef?.current.speed ?? 0;
+        const yawDelta = Math.atan2(
+          Math.sin(loco.yaw - prevHeading),
+          Math.cos(loco.yaw - prevHeading),
+        );
+        prevHeading = loco.yaw;
+        const yawRate = dt > 1e-4 ? yawDelta / dt : 0;
+        const lean = reducedMotion ? 0 : leanSpring.step(dt, leanTarget(yawRate, speedNow));
         if (gaitRoot) {
           gaitRoot.position.set(0, 0, 0);
-          gaitRoot.rotation.set(0, reducedMotion ? 0 : loco.yaw, 0);
+          gaitRoot.rotation.set(0, reducedMotion ? 0 : loco.yaw, reducedMotion ? 0 : lean);
           gaitRoot.scale.set(1, 1, 1);
+        }
+        // Sincronía de zancada: suaviza el timeScale de la marcha y acota el
+        // desfase entre el desplazamiento real y el avance del clip.
+        let gaitTimeScale = loco.timeScale;
+        if (locoOverride && isGaitClip(locoClip)) {
+          gaitTimeScale = strideSync.update(
+            dt,
+            speedNow,
+            locoClip,
+            locomotionRef?.current.actorWidth ?? 480,
+          ).timeScale;
+        } else {
+          strideSync.reset();
         }
 
         // Transición de estado (clip base + reacción + despertar) -----------
@@ -670,7 +825,7 @@ export function PetCanvas3D({
           const reactionId = REACTION_FOR_ACTION[currentAction];
           reaction = reactionId ? REACTIONS[reactionId] : undefined;
           reactionStart = now;
-          if (from !== null) idleOneShot = null;
+          if (from !== null) idleAct = null;
           if (locoOverride) {
             wakeActive = false;
           } else if (from === "sleep" && currentAction !== "sleep") {
@@ -709,13 +864,13 @@ export function PetCanvas3D({
         if (hasClips) {
           if (locoOverride) {
             locoOverrideActive = true;
-            idleOneShot = null;
+            idleAct = null;
             if (locoClip && currentClip !== locoClip) {
               const previousClip = currentClip;
               const previousAction = currentActionObj;
               playClip(locoClip, now, 0.2, {
                 hold: false,
-                timeScale: loco.timeScale,
+                timeScale: gaitTimeScale,
                 restart: true,
               });
               // Paso ↔ trote: conservar la fase de zancada para que las
@@ -737,13 +892,13 @@ export function PetCanvas3D({
             }
             if (currentActionObj) {
               currentActionObj.setEffectiveTimeScale(
-                reducedMotion ? 0 : loco.timeScale,
+                reducedMotion ? 0 : gaitTimeScale,
               );
             }
           } else {
             if (locoOverrideActive) {
               locoOverrideActive = false;
-              idleOneShot = null;
+              idleAct = null;
               wakeActive = false;
               playBase(currentAction, now, 0.28);
             }
@@ -761,12 +916,22 @@ export function PetCanvas3D({
             }
             if (currentAction === "idle" && !wakeActive && !reducedMotion) {
               const base = idleBaseClip(energyNow, mood);
-              if (idleOneShot) {
-                if (mt >= idleOneShot.endsAtMixer) {
-                  idleOneShot = null;
-                  playClip(base, now, 0.5);
-                } else if (currentClip !== idleOneShot.clip) {
-                  playClip(idleOneShot.clip, now, 0.3, { restart: true });
+              if (idleAct) {
+                const stage = idleAct.stages[idleAct.index];
+                if (currentClip !== stage.clip) {
+                  playClip(stage.clip, now, idleAct.index === 0 ? 0.35 : 0.3, {
+                    restart: true,
+                  });
+                }
+                if (mt >= idleAct.endsAtMixer) {
+                  idleAct.index += 1;
+                  if (idleAct.index >= idleAct.stages.length) {
+                    idleAct = null;
+                    playClip(base, now, 0.5);
+                  } else {
+                    idleAct.endsAtMixer =
+                      mt + idleAct.stages[idleAct.index].durationMs / 1000;
+                  }
                 }
               } else {
                 const picked = idleScheduler.next(now, {
@@ -775,11 +940,8 @@ export function PetCanvas3D({
                   personality: personalityNow,
                 });
                 if (picked) {
-                  playClip(picked, now, 0.35, { restart: true });
-                  idleOneShot = {
-                    clip: picked,
-                    endsAtMixer: mt + CLIPS[picked].durationMs / 1000,
-                  };
+                  idleAct = buildIdleAct(picked, mt);
+                  playClip(idleAct.stages[0].clip, now, 0.35, { restart: true });
                 } else if (
                   (currentClip === "idle_breath" || currentClip === "idle_bored") &&
                   currentClip !== base
@@ -916,14 +1078,15 @@ export function PetCanvas3D({
             target = blendPose(target, reaction.face, reactionAmount);
           }
         }
-        if (idleOneShot) {
-          const info = CLIPS[idleOneShot.clip];
+        if (idleAct && idleAct.kind === "clip") {
+          const clip = idleAct.stages[0].clip;
+          const info = CLIPS[clip];
           const mtime = mixer?.time ?? mt;
-          const remainingMs = Math.max(0, (idleOneShot.endsAtMixer - mtime) * 1000);
+          const remainingMs = Math.max(0, (idleAct.endsAtMixer - mtime) * 1000);
           const elapsed = info.durationMs - remainingMs;
           const progress = clamp01(elapsed / info.durationMs);
           const env = Math.sin(Math.PI * progress);
-          const overlay = IDLE_ONESHOT_FACE[idleOneShot.clip];
+          const overlay = IDLE_ONESHOT_FACE[clip as OneShotIdleClip];
           if (overlay) target = addMorphs(target, overlay, env);
         }
         if (wakeActive) {
@@ -1040,6 +1203,18 @@ export function PetCanvas3D({
           applyBoneAdd("neck", headDeltas.neck.rx, headDeltas.neck.ry, headDeltas.neck.rz);
           applyBoneAdd("head", headDeltas.head.rx, headDeltas.head.ry, headDeltas.head.rz);
 
+          // Vitalidad procedural: respiración y micro-peso muy suaves sobre
+          // cualquier clip (amplitudes mínimas; nula en sleep y reduced-motion).
+          const vit = vitality.update({
+            dt,
+            action: currentAction,
+            energy: energyNow,
+            moodKey: mood,
+          });
+          applyBoneAdd("spine_02", vit.spine02Rx, 0, 0);
+          applyBoneAdd("chest", vit.chestRx, vit.chestRy, 0);
+          applyBoneAdd("scarf_1", 0, 0, vit.scarfSway);
+
           // Física secundaria (Fase 5): impulsos de la raíz del clip (saltos,
           // bobs) + cinemática REAL del actor en pantalla (aceleración,
           // velocidad/viento y giro) vía `motionTracker`.
@@ -1112,6 +1287,12 @@ export function PetCanvas3D({
             applyBoneAdd("antenna_3", lim(sAnt3.x) * 1.6, lim(sAnt3.y) * 2.3 + yawLag * 0.9, lim(sAnt3.z) * 2.0);
             applyBoneAdd("scarf_2", lim(sScarf2.x) * 2.0, lim(sScarf2.y) * 1.5 + yawLag * 0.55, lim(sScarf2.z) * 1.8);
             applyBoneAdd("scarf_3", lim(sScarf3.x) * 2.4, lim(sScarf3.y) * 1.9 + yawLag * 0.7, lim(sScarf3.z) * 2.2);
+            // Segmentos base: los mismos muelles escalados para que la cola,
+            // las orejas y la bufanda acompañen desde la raíz del apéndice.
+            applyBoneAdd("ear_L_1", lim(sEarL.x) * 0.45, lim(sEarL.y) * 0.85 + yawLag * 0.4, lim(sEarL.z) * 0.45);
+            applyBoneAdd("ear_R_1", lim(sEarR.x) * 0.45, -lim(sEarR.y) * 0.85 + yawLag * 0.4, -lim(sEarR.z) * 0.45);
+            applyBoneAdd("tail_1", lim(sTail2.x) * 0.45, lim(sTail2.y) * 0.65 + yawLag * 0.35, lim(sTail2.z) * 0.7);
+            applyBoneAdd("scarf_1", lim(sScarf2.x) * 0.7, lim(sScarf2.y) * 0.5 + yawLag * 0.25, lim(sScarf2.z) * 0.6);
           } else {
             lastSecondaryDrive = null;
           }

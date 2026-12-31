@@ -4,15 +4,23 @@ import { CLIPS, type LocomotionClipName } from "./performance.js";
  * Dirección de animación para la locomoción de Meli (pura, testeable).
  *
  * Recibe la señal de `RoamController` (rumbo, velocidad, si está de pie o
- * girando) y decide qué clip del GLB reproducir: levantarse, caminar, trotar,
- * girar en el sitio, esperar de pie o sentarse. El desplazamiento real lo
- * hace la capa DOM; aquí solo se sincroniza la animación y su velocidad.
+ * girando) y decide qué clip del GLB reproducir: paso, trote o giro en el
+ * sitio. El desplazamiento real lo hace la capa DOM; aquí solo se sincroniza
+ * la animación y su velocidad.
+ *
+ * El reposo en casa es de pie (`resting`): reproduce el clip base de la
+ * acción sin sustituirlo. Al llegar a casa se hace una breve pausa con
+ * `stand_idle` antes de volver a `resting`; nunca se encadena una pose
+ * sentada que no corresponde al clip base.
  */
 
 export interface LocomotionSignal {
-  /** De pie / caminando / girando / de pausa; false = sentada en casa. */
+  /** De pie / caminando / girando / de pausa; false = en casa. */
   active: boolean;
-  /** Durante el arranque desde sentada (`sit_to_stand`). */
+  /**
+   * Legado del antiguo arranque desde sentada; `RoamController` aún lo
+   * escribe, pero el director ya no lo usa (el reposo es de pie).
+   */
   standingUp: boolean;
   /** Rumbo del modelo en radianes (0 = mira a cámara). */
   heading: number;
@@ -46,14 +54,12 @@ export const ZERO_LOCOMOTION: LocomotionSignal = {
 };
 
 export type LocomotionPhase =
-  | "sitting"
-  | "standing_up"
+  | "resting"
   | "standing"
   | "walk"
   | "trot"
   | "turn_left"
-  | "turn_right"
-  | "sitting_down";
+  | "turn_right";
 
 export interface LocomotionPose {
   phase: LocomotionPhase;
@@ -67,8 +73,14 @@ export interface LocomotionPose {
 }
 
 export const LOCOMOTION_WALK_THRESHOLD = 0.42;
+/** Pausa de `stand_idle` al llegar a casa antes de volver al reposo de pie. */
+export const ARRIVAL_SETTLE_SECONDS = 0.5;
 
 export type GaitClipName = "walk_loop" | "trot_loop";
+
+/** Avance de zancada por segundo y por ancho de actor (factor compartido). */
+export const WALK_STRIDE_FACTOR = 0.255;
+export const TROT_STRIDE_FACTOR = 0.52;
 
 export function isGaitClip(name: string | null | undefined): name is GaitClipName {
   return name === "walk_loop" || name === "trot_loop";
@@ -82,7 +94,7 @@ export function phaseMatchedTime(
 ): number {
   const fromDuration = CLIPS[fromClip].durationMs / 1000;
   const toDuration = CLIPS[toClip].durationMs / 1000;
-  if (!(fromDuration > 0) || !(toDuration > 0)) return 0;
+  if (!(fromDuration > 0)) return 0;
   const wrapped = ((fromTime % fromDuration) + fromDuration) % fromDuration;
   const phase = wrapped / fromDuration;
   return phase * toDuration;
@@ -102,26 +114,37 @@ function wrapAngle(angle: number): number {
 export function walkTimeScale(speed: number, actorWidth: number): number {
   const w = Math.max(actorWidth, 80);
   // Zancada del clip walk_loop (2 pasos de 0,22 unidades de modelo) ≈ 0,255 w/s.
-  return clamp(speed / (w * 0.255), 0.7, 1.6);
+  return clamp(speed / (w * WALK_STRIDE_FACTOR), 0.7, 1.6);
 }
 
 export function trotTimeScale(speed: number, actorWidth: number): number {
   const w = Math.max(actorWidth, 80);
   // Zancada del clip trot_loop (0,60 s, 2 pasos de 0,27 unidades) ≈ 0,52 w/s.
-  return clamp(speed / (w * 0.52), 0.8, 1.7);
+  return clamp(speed / (w * TROT_STRIDE_FACTOR), 0.8, 1.7);
 }
 
+/** La raíz DOM hace el recorrido; aquí solo se decide el clip. */
 export class LocomotionDirector {
-  private phase: LocomotionPhase = "sitting";
+  private phase: LocomotionPhase = "resting";
   private timer = 0;
 
   reset(): void {
-    this.phase = "sitting";
+    this.phase = "resting";
     this.timer = 0;
   }
 
   get currentPhase(): LocomotionPhase {
     return this.phase;
+  }
+
+  private restingPose(): LocomotionPose {
+    return {
+      phase: "resting",
+      clip: null,
+      overrideBase: false,
+      yaw: 0,
+      timeScale: 1,
+    };
   }
 
   update(
@@ -133,48 +156,26 @@ export class LocomotionDirector {
 
     if (reducedMotion) {
       this.reset();
-      return {
-        phase: "sitting",
-        clip: null,
-        overrideBase: false,
-        yaw: 0,
-        timeScale: 1,
-      };
+      return this.restingPose();
     }
 
     const active = Boolean(signal?.active);
     if (!active) {
-      if (this.phase === "sitting" || this.phase === "sitting_down") {
-        if (this.phase === "sitting") {
-          return {
-            phase: "sitting",
-            clip: null,
-            overrideBase: false,
-            yaw: 0,
-            timeScale: 1,
-          };
-        }
-      }
-      if (this.phase !== "sitting_down") {
-        this.phase = "sitting_down";
+      if (this.phase === "resting") return this.restingPose();
+      if (this.phase !== "standing") {
+        // Se acaba de llegar a casa: una pausa breve de pie y luego reposo.
+        this.phase = "standing";
         this.timer = 0;
       }
       this.timer += step;
-      const downDuration = CLIPS.stand_to_sit.durationMs / 1000;
-      if (this.timer >= downDuration) {
-        this.phase = "sitting";
+      if (this.timer >= ARRIVAL_SETTLE_SECONDS) {
+        this.phase = "resting";
         this.timer = 0;
-        return {
-          phase: "sitting",
-          clip: null,
-          overrideBase: false,
-          yaw: 0,
-          timeScale: 1,
-        };
+        return this.restingPose();
       }
       return {
-        phase: "sitting_down",
-        clip: "stand_to_sit",
+        phase: "standing",
+        clip: "stand_idle",
         overrideBase: true,
         yaw: 0,
         timeScale: 1,
@@ -182,24 +183,8 @@ export class LocomotionDirector {
     }
 
     const yaw = wrapAngle(signal?.heading ?? 0);
-
-    if (this.phase === "sitting" || this.phase === "sitting_down") {
-      this.phase = "standing_up";
-      this.timer = 0;
-    }
-
-    if (this.phase === "standing_up") {
-      this.timer += step;
-      const upDuration = CLIPS.sit_to_stand.durationMs / 1000;
-      if (this.timer < upDuration || signal?.standingUp) {
-        return {
-          phase: "standing_up",
-          clip: "sit_to_stand",
-          overrideBase: true,
-          yaw,
-          timeScale: 1,
-        };
-      }
+    if (this.phase === "resting") {
+      // Sale de casa de pie: directo a la marcha/stand, sin sentarse.
       this.phase = "standing";
       this.timer = 0;
     }
@@ -251,5 +236,80 @@ export class LocomotionDirector {
       yaw,
       timeScale: 1,
     };
+  }
+}
+
+/** Cota de inclinación lateral al girar caminando (rad). */
+export const GAIT_LEAN_MAX = 0.08;
+
+/**
+ * Inclinación objetivo del cuerpo al girar en marcha: proporcional a la
+ * velocidad angular y solo con velocidad (parado el giro es un clip propio).
+ */
+export function leanTarget(yawRateRad: number, speedPx: number): number {
+  if (speedPx <= 0) return 0;
+  const speedFactor = clamp(speedPx / 120, 0, 1);
+  const out = clamp(-yawRateRad * 0.09 * speedFactor, -GAIT_LEAN_MAX, GAIT_LEAN_MAX);
+  return out === 0 ? 0 : out;
+}
+
+export interface StrideSyncResult {
+  /** Escala temporal suavizada que se aplica al clip de marcha. */
+  timeScale: number;
+  /** Desfase acumulado (px) entre desplazamiento real y avance del clip. */
+  driftPx: number;
+}
+
+/**
+ * Suaviza el `timeScale` de la marcha para que los arranques/paradas no
+ * cambien de velocidad de golpe y acota el desfase acumulado entre el
+ * desplazamiento real y el avance del clip (evita patinado persistente).
+ */
+export class StrideSync {
+  private smooth = 1;
+  private drift = 0;
+  private lastGait: GaitClipName | null = null;
+
+  reset(): void {
+    this.smooth = 1;
+    this.drift = 0;
+    this.lastGait = null;
+  }
+
+  update(
+    dtRaw: number,
+    speedPx: number,
+    gait: GaitClipName,
+    actorWidth: number,
+  ): StrideSyncResult {
+    const dt = clamp(Number.isFinite(dtRaw) ? dtRaw : 0, 0, 0.05);
+    const speed = Math.max(0, Number.isFinite(speedPx) ? speedPx : 0);
+    const actorW = Math.max(actorWidth, 80);
+    const strideSpeed =
+      (gait === "walk_loop" ? WALK_STRIDE_FACTOR : TROT_STRIDE_FACTOR) * actorW;
+    const base =
+      gait === "walk_loop"
+        ? walkTimeScale(speed, actorWidth)
+        : trotTimeScale(speed, actorWidth);
+    if (this.lastGait !== gait) {
+      this.lastGait = gait;
+      this.drift = 0;
+    }
+    // Suavizado exponencial (~120 ms) hacia la escala ideal de la zancada.
+    const k = 1 - Math.exp(-dt / 0.12);
+    this.smooth += (base - this.smooth) * k;
+    // Desfase: distancia real movida menos la que representa el clip. Se
+    // satura para que una velocidad por debajo del mínimo del clip no lo haga
+    // crecer sin fin; el término de corrección lo drena al volver al rango.
+    this.drift += (speed - this.smooth * strideSpeed) * dt;
+    const driftCap = strideSpeed * 0.9;
+    this.drift = clamp(this.drift, -driftCap, driftCap);
+    let out = this.smooth;
+    const maxDrift = strideSpeed * 0.2;
+    if (Math.abs(this.drift) > maxDrift) {
+      out += clamp(-this.drift / (strideSpeed * 0.5), -0.12, 0.12);
+    }
+    out = clamp(out, 0.7, 1.7);
+    return { timeScale: out, driftPx: this.drift };
   }
 }

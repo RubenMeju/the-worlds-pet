@@ -180,8 +180,10 @@ jobs:
         run: python3 art/mascot-design/pip-baby-v4/verify_glb.py apps/web/public/pet/pip-baby-v4-rig.glb
       - name: Validate GLB V5 asset contract
         run: python3 art/mascot-design/pip-baby-v5/verify_glb_v5.py apps/web/public/pet/pip-baby-v5-rig.glb
-      - name: Verify source asset manifest
+      - name: Verify source asset manifest (V4 legado)
         run: python3 art/mascot-design/pip-baby-v4/verify_sources.py
+      - name: Verify source asset manifest (V5)
+        run: python3 art/mascot-design/pip-baby-v5/verify_sources.py
       - name: Validator negative tests
         run: python3 art/mascot-design/pip-baby-v4/test_verify_glb.py
 

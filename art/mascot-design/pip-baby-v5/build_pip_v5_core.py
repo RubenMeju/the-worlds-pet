@@ -68,6 +68,104 @@ def add_ellipsoid_to_bm(bm, center, radii, nu=24, nv=16, rot=None):
         bm.faces.new((north, rings[-1][i], rings[-1][i2]))
 
 
+def add_tube_to_bm(bm, rings, nseg=24, layer=None):
+    """Tubo articulado: anillos perpendiculares a la tangente de la cadena.
+
+    Cada anillo lleva (centro, rx, ry). Los vértices guardan en `layer` el
+    índice de anillo + 1 (0 = pieza auxiliar) para asignar pesos uniformes por
+    anillo y que la malla doble sin cizallar alrededor de la circunferencia.
+    """
+    ring_verts = []
+    right = Vector((1.0, 0.0, 0.0))
+    fwd = Vector((0.0, 1.0, 0.0))
+    for i, (center, rx, ry) in enumerate(rings):
+        c = Vector(center)
+        ring = []
+        for k in range(nseg):
+            a = 2.0 * math.pi * k / nseg
+            v = bm.verts.new(c + right * (rx * math.cos(a)) + fwd * (ry * math.sin(a)))
+            if layer is not None:
+                v[layer] = i + 1
+            ring.append(v)
+        ring_verts.append(ring)
+    for i in range(len(ring_verts) - 1):
+        r0, r1 = ring_verts[i], ring_verts[i + 1]
+        for k in range(nseg):
+            k2 = (k + 1) % nseg
+            bm.faces.new((r0[k], r0[k2], r1[k2], r1[k]))
+    bm.faces.new(tuple(reversed(ring_verts[0])))
+    bm.faces.new(tuple(ring_verts[-1]))
+    return ring_verts
+
+
+def make_limb(name, rings, blobs, nseg, material):
+    """Pata = tubo con anillos en las articulaciones + mano/pie + dedos.
+
+    Sin remallado por voxel: la topología por anillos da bucles reales en
+    hombro/codo/muñeca (y cadera/rodilla/tobillo) para doblar limpio.
+    `blobs` son los elipsoides de mano/pie y dedos (mismo material).
+    """
+    old = bpy.data.objects.get(name)
+    if old is not None:
+        bpy.data.objects.remove(old, do_unlink=True)
+    bm = bmesh.new()
+    layer = bm.verts.layers.int.new("limb_ring")
+    add_tube_to_bm(bm, rings, nseg=nseg, layer=layer)
+    for center, radii in blobs:
+        add_ellipsoid_to_bm(bm, center, radii, nu=20, nv=12)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name + "_Mesh")
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    me.materials.clear()
+    me.materials.append(material)
+    for p in me.polygons:
+        p.use_smooth = True
+    ring_vals = [0] * len(me.vertices)
+    attr = me.attributes.get("limb_ring")
+    if attr is not None:
+        for i in range(len(me.vertices)):
+            ring_vals[i] = int(attr.data[i].value)
+        me.attributes.remove(attr)
+    tens = sum(len(p.vertices) - 2 for p in me.polygons)
+    print(
+        "V5 LIMB",
+        name,
+        "verts",
+        len(me.vertices),
+        "tris",
+        tens,
+        "rings",
+        len(rings),
+    )
+    return ob, ring_vals
+
+
+def limb_maps(ob, ring_vals, rings, chain, segdefs, power=2.5, extra_fn=None):
+    """Pesos por anillo para el tubo (uniformes en la circunferencia) y por
+    posición real para mano/pie/dedos. Sin fuga entre lados."""
+    centers = {i + 1: Vector(r[0]) for i, r in enumerate(rings)}
+    segs = {b: (Vector(segdefs[b][0]), Vector(segdefs[b][1])) for b in chain}
+    maps = []
+    for i, v in enumerate(ob.data.vertices):
+        rid = ring_vals[i]
+        p_eff = centers.get(rid, v.co)
+        raw = {}
+        for b in chain:
+            a, c = segs[b]
+            d = point_segment_distance(p_eff, a, c)
+            raw[b] = 1.0 / ((d + 0.012) ** power)
+        tot = sum(raw.values()) or 1.0
+        wmap = {b: w / tot for b, w in raw.items()}
+        if extra_fn is not None:
+            wmap = extra_fn(v.co, p_eff, wmap)
+        maps.append(wmap)
+    assign_weights(ob, maps)
+    return maps
+
+
 def make_union(name, parts, voxel, smooth_iter, smooth_factor, target_tris, material):
     old = bpy.data.objects.get(name)
     if old is not None:
@@ -195,13 +293,24 @@ for side, sgn in (("L", 1.0), ("R", -1.0)):
             False,
         ),
         # Pata trasera: muslo -> rodilla -> caña -> talón -> pie -> 3 dedos
-        
         (f"leg_{side}_1", (hx, 0.455, 0.32), (hx, 0.44, 0.20), "hips", False),
         (f"leg_{side}_2", (hx, 0.44, 0.20), (hx, 0.42, 0.09), f"leg_{side}_1", True),
         (f"foot_{side}", (hx, 0.42, 0.09), (hx, 0.365, 0.04), f"leg_{side}_2", True),
         (f"toe_{side}", (hx, 0.365, 0.04), (hx, 0.285, 0.03), f"foot_{side}", True),
-        (f"toe_{side}_in", (hx - sgn * 0.048, 0.35, 0.042), (hx - sgn * 0.048, 0.272, 0.032), f"foot_{side}", False),
-        (f"toe_{side}_out", (hx + sgn * 0.048, 0.35, 0.042), (hx + sgn * 0.048, 0.272, 0.032), f"foot_{side}", False),
+        (
+            f"toe_{side}_in",
+            (hx - sgn * 0.048, 0.35, 0.042),
+            (hx - sgn * 0.048, 0.272, 0.032),
+            f"foot_{side}",
+            False,
+        ),
+        (
+            f"toe_{side}_out",
+            (hx + sgn * 0.048, 0.35, 0.042),
+            (hx + sgn * 0.048, 0.272, 0.032),
+            f"foot_{side}",
+            False,
+        ),
         (f"leg_{side}_twist", (hx, 0.455, 0.32), (hx, 0.44, 0.20), "hips", False),
     ]
 
@@ -343,43 +452,56 @@ def main():
     )
     front_legs = {}
     hind_legs = {}
+    front_rings = {}
+    hind_rings = {}
+    front_ring_vals = {}
+    hind_ring_vals = {}
     for tag, sgn in (("L", 1), ("R", -1)):
         x = sgn * 0.145
-        front_legs[tag] = make_union(
-            f"PipV5_FrontLeg_{tag}",
-            [
-                ((x, -0.055, 0.335), (0.085, 0.095, 0.105)),
-                ((x, -0.070, 0.255), (0.073, 0.08, 0.10)),
-                ((x, -0.082, 0.165), (0.066, 0.073, 0.105)),
-                ((x, -0.105, 0.062), (0.085, 0.115, 0.058)),
-                ((x - 0.047, -0.180, 0.045), (0.033, 0.048, 0.042)),
-                ((x, -0.196, 0.045), (0.035, 0.050, 0.043)),
-                ((x + 0.047, -0.180, 0.045), (0.033, 0.048, 0.042)),
-            ],
-            0.0085,
-            6,
-            0.65,
-            2400,
-            mat_body,
-        )
+        f_rings = [
+            ((x, -0.050, 0.362), 0.060, 0.070),
+            ((x, -0.055, 0.338), 0.080, 0.090),
+            ((x, -0.062, 0.300), 0.081, 0.091),
+            ((x, -0.068, 0.262), 0.076, 0.085),
+            ((x, -0.072, 0.228), 0.070, 0.078),
+            ((x, -0.077, 0.196), 0.068, 0.074),
+            ((x, -0.083, 0.160), 0.066, 0.073),
+            ((x, -0.091, 0.125), 0.072, 0.084),
+            ((x, -0.100, 0.090), 0.080, 0.100),
+            ((x, -0.105, 0.068), 0.085, 0.112),
+        ]
+        f_blobs = [
+            ((x, -0.105, 0.062), (0.085, 0.115, 0.058)),
+            ((x - 0.047, -0.180, 0.045), (0.033, 0.048, 0.042)),
+            ((x, -0.196, 0.045), (0.035, 0.050, 0.043)),
+            ((x + 0.047, -0.180, 0.045), (0.033, 0.048, 0.042)),
+        ]
+        ob, rv = make_limb(f"PipV5_FrontLeg_{tag}", f_rings, f_blobs, 24, mat_body)
+        front_legs[tag] = ob
+        front_rings[tag] = f_rings
+        front_ring_vals[tag] = rv
         hx = sgn * 0.185
-        hind_legs[tag] = make_union(
-            f"PipV5_HindLeg_{tag}",
-            [
-                ((hx, 0.455, 0.295), (0.105, 0.12, 0.115)),
-                ((hx, 0.440, 0.205), (0.082, 0.09, 0.105)),
-                ((hx, 0.438, 0.115), (0.070, 0.078, 0.09)),
-                ((hx, 0.395, 0.058), (0.088, 0.118, 0.056)),
-                ((hx - 0.048, 0.315, 0.045), (0.034, 0.050, 0.042)),
-                ((hx, 0.298, 0.045), (0.036, 0.052, 0.043)),
-                ((hx + 0.048, 0.315, 0.045), (0.034, 0.050, 0.042)),
-            ],
-            0.0085,
-            6,
-            0.65,
-            2600,
-            mat_body,
-        )
+        h_rings = [
+            ((hx, 0.455, 0.318), 0.085, 0.098),
+            ((hx, 0.455, 0.290), 0.102, 0.116),
+            ((hx, 0.450, 0.252), 0.093, 0.104),
+            ((hx, 0.442, 0.214), 0.083, 0.091),
+            ((hx, 0.440, 0.180), 0.076, 0.084),
+            ((hx, 0.438, 0.145), 0.072, 0.079),
+            ((hx, 0.436, 0.112), 0.070, 0.078),
+            ((hx, 0.422, 0.082), 0.078, 0.096),
+            ((hx, 0.402, 0.060), 0.086, 0.112),
+        ]
+        h_blobs = [
+            ((hx, 0.395, 0.058), (0.088, 0.118, 0.056)),
+            ((hx - 0.048, 0.315, 0.045), (0.034, 0.050, 0.042)),
+            ((hx, 0.298, 0.045), (0.036, 0.052, 0.043)),
+            ((hx + 0.048, 0.315, 0.045), (0.034, 0.050, 0.042)),
+        ]
+        ob, rv = make_limb(f"PipV5_HindLeg_{tag}", h_rings, h_blobs, 24, mat_body)
+        hind_legs[tag] = ob
+        hind_rings[tag] = h_rings
+        hind_ring_vals[tag] = rv
 
     tail_src = bpy.data.objects.get("PipV4_Tail")
     if tail_src is None:
@@ -459,7 +581,14 @@ def main():
         spine2 = smoothstep(-0.10, 0.10, y) * (1.0 - smoothstep(0.10, 0.24, y))
         spine1 = smoothstep(0.10, 0.24, y) * (1.0 - smoothstep(0.30, 0.45, y))
         hips = smoothstep(0.30, 0.45, y)
-        maps.append({"chest": chest + 1e-4, "spine_02": spine2 + 1e-4, "spine_01": spine1 + 1e-4, "hips": hips + 1e-4})
+        maps.append(
+            {
+                "chest": chest + 1e-4,
+                "spine_02": spine2 + 1e-4,
+                "spine_01": spine1 + 1e-4,
+                "hips": hips + 1e-4,
+            }
+        )
     maps = smooth_maps(torso, maps, 2, 0.4)
     assign_weights(torso, maps)
     attach(torso)
@@ -478,7 +607,7 @@ def main():
             f"finger_{tag}_out",
         ]
 
-        def front_extra(p, wmap, tag=tag, sgn=sgn, x=x):
+        def front_extra(p, p_eff, wmap, tag=tag, sgn=sgn, x=x):
             w = dict(wmap)
             # dedos: zona delantera de la mano
             if p.z < 0.095 and p.y < -0.125:
@@ -500,20 +629,20 @@ def main():
                 for bn, val in digit.items():
                     base_hand[bn] = base_hand.get(bn, 0.0) + tip * val / tot
                 w = base_hand
-            # parte alta: mezcla ligera con el torso (shoulder) para que el casquete no se separe
-            top = smoothstep(0.315, 0.37, p.z)
+            # parte alta: mezcla con el torso (shoulder) para que el casquete no se separe
+            top = smoothstep(0.315, 0.365, p_eff.z)
             if top > 0.001:
-                w = {k: v * (1.0 - top * 0.55) for k, v in w.items()}
-                w[f"shoulder_{tag}"] = w.get(f"shoulder_{tag}", 0.0) + top * 0.55
+                w = {k: v * (1.0 - top * 0.62) for k, v in w.items()}
+                w[f"shoulder_{tag}"] = w.get(f"shoulder_{tag}", 0.0) + top * 0.62
             return w
 
-        chain_weights(
+        limb_maps(
             ob,
+            front_ring_vals[tag],
+            front_rings[tag],
             chain,
             segment_defs,
             power=2.5,
-            smooth=2,
-            smooth_factor=0.42,
             extra_fn=front_extra,
         )
         attach(ob)
@@ -531,10 +660,14 @@ def main():
             f"toe_{tag}_out",
         ]
 
-        def hind_extra(p, wmap, tag=tag, sgn=sgn, hx=hx):
+        def hind_extra(p, p_eff, wmap, tag=tag, sgn=sgn, hx=hx):
             w = dict(wmap)
             if p.z < 0.095 and p.y < 0.39:
-                centers = [(hx - 0.048, f"toe_{tag}_in"), (hx, f"toe_{tag}"), (hx + 0.048, f"toe_{tag}_out")]
+                centers = [
+                    (hx - 0.048, f"toe_{tag}_in"),
+                    (hx, f"toe_{tag}"),
+                    (hx + 0.048, f"toe_{tag}_out"),
+                ]
                 digit = {}
                 tot = 0.0
                 for cx, bn in centers:
@@ -548,19 +681,19 @@ def main():
                 for bn, val in digit.items():
                     base_foot[bn] = base_foot.get(bn, 0.0) + tip * val / tot
                 w = base_foot
-            top = smoothstep(0.33, 0.39, p.z)
+            top = smoothstep(0.325, 0.375, p_eff.z)
             if top > 0.001:
-                w = {k: v * (1.0 - top * 0.5) for k, v in w.items()}
-                w[f"leg_{tag}_1"] = w.get(f"leg_{tag}_1", 0.0) + top * 0.5
+                w = {k: v * (1.0 - top * 0.58) for k, v in w.items()}
+                w[f"leg_{tag}_1"] = w.get(f"leg_{tag}_1", 0.0) + top * 0.58
             return w
 
-        chain_weights(
+        limb_maps(
             ob,
+            hind_ring_vals[tag],
+            hind_rings[tag],
             chain,
             segment_defs,
             power=2.5,
-            smooth=2,
-            smooth_factor=0.42,
             extra_fn=hind_extra,
         )
         attach(ob)

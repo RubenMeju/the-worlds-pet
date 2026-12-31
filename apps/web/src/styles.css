@@ -1036,8 +1036,8 @@ html {
   height: 5.2rem;
   border-radius: 50%;
   background:
-    radial-gradient(ellipse at center, rgb(255 214 154 / 0.42), rgb(255 183 89 / 0.12) 52%, transparent 72%);
-  filter: blur(2px);
+    radial-gradient(ellipse at center, rgb(255 214 154 / 0.28), rgb(255 183 89 / 0.08) 52%, transparent 72%);
+  filter: blur(4px);
   pointer-events: none;
 }
 

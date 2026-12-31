@@ -117,13 +117,14 @@ export const PIP_V4_RIG_MORPHS: readonly string[] = [
 /**
  * Única criatura del producto. Activo **V5**: cuerpo cuadrúpedo orgánico,
  * 4 patas articuladas, esqueleto de 52 huesos y 28 clips reautorados.
- * `?v=1`: cache-busting inicial del GLB V5.
+ * `?v=4`: V5 con la pose de dormir de lado (Fase 16: cuerpo atravesado y
+ * cabeza apoyada sobre las patas delanteras, como ejemplo.png).
  * El póster `/pet/pip-poster.png` es el fallback 2D y la carga previa.
  */
 export const PIP_V4: PetCreature = {
   id: "pip-v5",
   label: "Meli",
-  url: "/pet/pip-baby-v5-rig.glb?v=1",
+  url: "/pet/pip-baby-v5-rig.glb?v=4",
   avatar: "/pet/avatars/pip-v4.png?v=2",
   morphs: PIP_V4_RIG_MORPHS,
 };
