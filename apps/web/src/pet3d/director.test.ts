@@ -77,4 +77,12 @@ describe("PetDirector (S4)", () => {
     expect(director.tick(200)).toBe("thinking");
     expect(director.dispatch({ type: "cancel" }, 300)).toBe("idle");
   });
+
+  it("transcribe_done saca a Meli de pensar en cuanto acaba la transcripción", () => {
+    const director = new PetDirector({ minDwellMs: 100 });
+    expect(director.dispatch({ type: "mic_start" }, 0)).toBe("listening");
+    expect(director.dispatch({ type: "transcribing" }, 50)).toBe("thinking");
+    expect(director.dispatch({ type: "transcribe_done" }, 300)).toBe("idle");
+    expect(director.tick(400)).toBe("idle");
+  });
 });

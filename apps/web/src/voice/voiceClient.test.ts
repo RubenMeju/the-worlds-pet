@@ -58,6 +58,30 @@ describe("cliente de voz", () => {
     ).rejects.toMatchObject({ name: "VoiceApiError", code: "voice_busy" });
   });
 
+  it("transcribeAudio respeta la señal de cancelación del llamante", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/api/auth/csrf")) {
+        return jsonResponse(200, { csrf_token: "tok-abort" });
+      }
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+        controller.abort();
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const error = await transcribeAudio(
+      "http://api.test",
+      new Blob(["a"]),
+      "es",
+      controller.signal,
+    ).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(DOMException);
+    expect((error as DOMException).name).toBe("AbortError");
+  });
+
   it("synthesizeSpeech devuelve el blob WAV y manda JSON con CSRF", async () => {
     const wav = new Blob(["RIFF....WAVE"], { type: "audio/wav" });
     const fetchMock = vi.fn(async (url: string) => {

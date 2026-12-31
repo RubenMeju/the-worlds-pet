@@ -1368,6 +1368,18 @@ Sin cambios de producto observables salvo la superficie staff interna; la voz
   progreso del audio real y el texto se revela con ese progreso, con
   degradación al reloj estimado si la síntesis falla. Barge-in al enviar,
   abrir el micrófono o pulsar detener; reescucha desde memoria de sesión.
+- **Feedback de chat y pose de pensar (31 dic 2026):** mientras `busy`, el
+  chat muestra una burbuja de Meli «escribiendo» con puntos (`role="status"`,
+  texto localizado, estática con movimiento reducido) y auto-scroll; el error
+  de envío se pinta como burbuja de error en el chat con botón «Reintentar»
+  dentro (se elimina el botón suelto del composer y las burbujas temporales
+  viejas al editar). Meli no se interrumpe mientras piensa/habla: enviar,
+  micrófono, cuidados y toggles quedan bloqueados hasta terminar y no hay
+  botón de detener. En 3D `thinking` añade `HeadController` modo `thinking`
+  (cabeza ladeada/elevada con vaivén lento) además de `think_paw`; el fallback
+  CSS gana un balanceo de cuerpo. Se corrige el estado colgado tras
+  transcribir (`transcribe_done` limpia `transcribing`) y la transcripción en
+  vuelo se aborta con `AbortController` al cancelar/cambiar de conversación.
 - **Congelación de idiomas:** no se añade ningún idioma (ni UI, ni voz, ni
   moderación) hasta cerrar todo en `es`/`en`; cuando se reabra, la oleada
   se decide con criterios explícitos (la lista objetivo actual no incluye

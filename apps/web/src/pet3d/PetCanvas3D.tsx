@@ -1020,7 +1020,11 @@ export function PetCanvas3D({
 
         // Controlador anatómico de cuello/cabeza (damping, límites, reparto)
         const headAngles = headController.update({
-          mode: reducedMotion ? "fixed" : gazeMode,
+          mode: reducedMotion
+            ? "fixed"
+            : currentAction === "thinking"
+              ? "thinking"
+              : gazeMode,
           gaze,
           personality: personalityNow,
           dt,

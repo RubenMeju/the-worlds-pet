@@ -14,7 +14,7 @@ import type { PersonalityBands } from "./expressions.js";
  *  - roll + = ladea la coronilla hacia la derecha de pantalla (+X)
  */
 
-export type HeadMode = "idle" | "listening" | "speaking" | "fixed";
+export type HeadMode = "idle" | "listening" | "speaking" | "thinking" | "fixed";
 
 export interface HeadInput {
   mode: HeadMode;
@@ -115,7 +115,13 @@ export class HeadController {
     let targetYaw = 0;
     let targetPitch = 0;
     let targetRoll = 0;
-    if (input.mode !== "fixed") {
+    if (input.mode === "thinking") {
+      // Pose de pensar reconocible: cabeza ladeada y elevada, con un vaivén
+      // lento (no es una estatua ni el reposo habitual).
+      targetYaw = -6 + Math.sin(input.time * 0.9) * 2.2;
+      targetPitch = 7 + Math.sin(input.time * 1.4) * 1.4;
+      targetRoll = -5 + Math.sin(input.time * 1.1 + 0.6) * 1.8;
+    } else if (input.mode !== "fixed") {
       const sociability = p.sociability === "high" ? 1.12 : p.sociability === "low" ? 0.8 : 1;
       const curiosity = p.curiosity === "high" ? 1.2 : p.curiosity === "low" ? 0.8 : 1;
       const follow = input.mode === "listening" ? 1 : input.mode === "idle" ? 0.9 : 0.62;

@@ -21,7 +21,11 @@ const LEVEL_INTERVAL_MS = 100;
 export interface UseVoiceInputOptions {
   language: string;
   /** Transcribir el blob (inyectado: el cliente API vive en App). */
-  transcribe: (audio: Blob, language: string) => Promise<{ text: string }>;
+  transcribe: (
+    audio: Blob,
+    language: string,
+    signal: AbortSignal,
+  ) => Promise<{ text: string }>;
   onTranscript: (text: string) => void;
   onNotice: (code: VoiceNoticeCode) => void;
   dispatch?: (event: DirectorEvent) => void;
@@ -48,6 +52,8 @@ function noticeForError(error: unknown): VoiceNoticeCode {
 /**
  * Push-to-talk: mantener para grabar (máx. 30 s), soltar para transcribir.
  * La transcripción se entrega editable al composer; nada se envía solo.
+ * Cancelar (cambio de conversación, desmontaje) aborta la petición en vuelo
+ * y devuelve al director a reposo/escucha.
  */
 export function useVoiceInput(options: UseVoiceInputOptions) {
   const [state, setState] = useState<VoiceInputState>("idle");
@@ -56,6 +62,8 @@ export function useVoiceInput(options: UseVoiceInputOptions) {
   const stateRef = useRef<VoiceInputState>("idle");
   const levelTimerRef = useRef<number | null>(null);
   const maxTimerRef = useRef<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const runRef = useRef(0);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -80,44 +88,61 @@ export function useVoiceInput(options: UseVoiceInputOptions) {
     if (!recorder || stateRef.current !== "recording") return;
     clearTimers();
     const opts = optionsRef.current;
+    const run = ++runRef.current;
+    const controller = new AbortController();
+    abortRef.current = controller;
     opts.dispatch?.({ type: "mic_stop" });
     opts.dispatch?.({ type: "transcribing" });
     setVoiceState("transcribing");
     try {
       const blob = await recorder.stop();
       recorderRef.current = null;
+      if (run !== runRef.current) return;
       if (blob.size === 0) {
         opts.onNotice("voiceEmpty");
         opts.dispatch?.({ type: "error" });
       } else {
-        const result = await opts.transcribe(blob, opts.language);
+        const result = await opts.transcribe(blob, opts.language, controller.signal);
+        if (run !== runRef.current) return;
         const text = result.text.trim();
         if (!text) {
           opts.onNotice("voiceEmpty");
           opts.dispatch?.({ type: "error" });
         } else {
           opts.onTranscript(text);
+          opts.dispatch?.({ type: "transcribe_done" });
         }
       }
     } catch (error) {
-      recorderRef.current = null;
-      opts.onNotice(noticeForError(error));
-      opts.dispatch?.({ type: "error" });
+      if (run !== runRef.current) return;
+      if (error instanceof DOMException && error.name === "AbortError") {
+        opts.dispatch?.({ type: "transcribe_done" });
+      } else {
+        opts.onNotice(noticeForError(error));
+        opts.dispatch?.({ type: "error" });
+      }
     } finally {
-      setVoiceState("idle");
+      if (abortRef.current === controller) abortRef.current = null;
+      if (run === runRef.current) setVoiceState("idle");
     }
   }
 
   async function start() {
     if (stateRef.current !== "idle" || !browserVoiceSupported()) return;
     const opts = optionsRef.current;
+    const run = ++runRef.current;
     const recorder = new VoiceRecorder();
     recorderRef.current = recorder;
     try {
       await recorder.start();
     } catch (error) {
+      if (run !== runRef.current) return;
       recorderRef.current = null;
       opts.onNotice(noticeForError(error));
+      return;
+    }
+    if (run !== runRef.current) {
+      recorder.cancel();
       return;
     }
     setVoiceState("recording");
@@ -131,17 +156,23 @@ export function useVoiceInput(options: UseVoiceInputOptions) {
   }
 
   function cancel() {
+    runRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
     clearTimers();
     recorderRef.current?.cancel();
     recorderRef.current = null;
     if (stateRef.current !== "idle") {
-      optionsRef.current.dispatch?.({ type: "mic_stop" });
+      optionsRef.current.dispatch?.({ type: "transcribe_done" });
       setVoiceState("idle");
     }
   }
 
   useEffect(() => {
     return () => {
+      runRef.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = null;
       clearTimers();
       recorderRef.current?.cancel();
       recorderRef.current = null;

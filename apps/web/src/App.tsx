@@ -234,13 +234,13 @@ export function App() {
     language: ContentLanguage;
   };
   const [pendingAttempt, setPendingAttempt] = useState<SendAttempt | null>(null);
-  const [sendFailed, setSendFailed] = useState(false);
   const [careBusy, setCareBusy] = useState(false);
   const [voiceNoticeCode, setVoiceNoticeCode] = useState<VoiceNoticeCode | null>(null);
   // Voz S5: push-to-talk → transcripción editable en el borrador (sin autoenvío).
   const voiceInput = useVoiceInput({
     language: contentLanguage,
-    transcribe: (audio, language) => transcribeAudio(API_URL, audio, language),
+    transcribe: (audio, language, signal) =>
+      transcribeAudio(API_URL, audio, language, signal),
     onTranscript: (text) => {
       setVoiceNoticeCode(null);
       setComposerText((current) =>
@@ -268,7 +268,7 @@ export function App() {
   }, [me?.email, me?.voice_output_enabled]);
 
   function startPushToTalk() {
-    stopSpeaking();
+    if (speaking) return;
     void voiceInput.start();
   }
 
@@ -276,10 +276,6 @@ export function App() {
     if (!me) return;
     const next = !voiceEnabled;
     setVoiceEnabled(next);
-    if (!next) {
-      voiceOutput.stop();
-      if (speaking?.voice) setSpeaking({ ...speaking, voice: false });
-    }
     try {
       const updated = await updateMe(API_URL, { voice_output_enabled: next });
       setMe(updated);
@@ -515,7 +511,6 @@ export function App() {
     setMessages([]);
     stopSpeaking();
     setPendingAttempt(null);
-    setSendFailed(false);
     if (typeof window !== "undefined") {
       window.localStorage.removeItem("worldpet.active-conversation");
     }
@@ -738,7 +733,6 @@ export function App() {
     setHasOlderMessages(false);
     stopSpeaking();
     setPendingAttempt(null);
-    setSendFailed(false);
     if (chosen) await loadMessages(chosen, 0);
     return chosen;
   }
@@ -755,7 +749,6 @@ export function App() {
     setActiveConversationId(id);
     stopSpeaking();
     setPendingAttempt(null);
-    setSendFailed(false);
     if (typeof window !== "undefined") {
       window.localStorage.setItem("worldpet.active-conversation", id);
     }
@@ -775,12 +768,10 @@ export function App() {
       setHasOlderMessages(false);
       stopSpeaking();
       setPendingAttempt(null);
-      setSendFailed(false);
       if (typeof window !== "undefined") {
         window.localStorage.setItem("worldpet.active-conversation", created.id);
       }
     } catch {
-      setSendFailed(true);
     }
   }
 
@@ -797,7 +788,6 @@ export function App() {
     setMessages([]);
     stopSpeaking();
     setPendingAttempt(null);
-    setSendFailed(false);
     const next = remaining[0]?.id ?? null;
     setActiveConversationId(next);
     if (typeof window !== "undefined") {
@@ -835,10 +825,17 @@ export function App() {
     }
   }
 
+  const tempMessageId = (key: string) => `temp-${key}`;
+  const errorMessageId = (key: string) => `error-${key}`;
+
   async function performSend(attempt: SendAttempt) {
+    if (speaking || busy) return;
     stopSpeaking();
     setBusy(true);
-    setSendFailed(false);
+    setPendingAttempt(attempt);
+    setMessages((current) =>
+      current.filter((m) => m.id !== errorMessageId(attempt.key)),
+    );
     dispatchDirector({ type: "send" });
     try {
       let conversationId = attempt.conversationId;
@@ -859,13 +856,16 @@ export function App() {
         idempotency_key: attempt.key,
       });
       setMessages((current) => [
-        ...current.filter((m) => m.id !== `temp-${attempt.key}`),
+        ...current.filter(
+          (m) =>
+            m.id !== tempMessageId(attempt.key) &&
+            m.id !== errorMessageId(attempt.key),
+        ),
         ...(result.user_message ? [toChatMessage(result.user_message)] : []),
         toChatMessage(result.assistant_message),
       ]);
       setConversationTitleFromResult(result.conversation);
       setPendingAttempt(null);
-      setSendFailed(false);
       if (result.assistant_message.outcome === "accepted") {
         worldAudio.playCue("learn");
       }
@@ -885,13 +885,30 @@ export function App() {
         );
       }
     } catch (error) {
-      setSendFailed(true);
       dispatchDirector({ type: "error" });
       worldAudio.playCue("error");
+      setMessages((current) =>
+        current.some((m) => m.id === errorMessageId(attempt.key))
+          ? current
+          : [
+              ...current,
+              {
+                id: errorMessageId(attempt.key),
+                role: "pet",
+                text: strings.replyFailed,
+                error: true,
+              },
+            ],
+      );
       void error;
     } finally {
       setBusy(false);
     }
+  }
+
+  function retryPendingSend() {
+    if (!pendingAttempt || busy || speaking) return;
+    void performSend(pendingAttempt);
   }
 
   function setConversationTitleFromResult(updated: ConversationResponse) {
@@ -903,7 +920,7 @@ export function App() {
   }
 
   async function handleCare(action: "feed" | "pet" | "play") {
-    if (!me || careBusy) return;
+    if (!me || careBusy || busy || speaking) return;
     setCareBusy(true);
     try {
       const response = await carePet(API_URL, action, contentLanguage);
@@ -921,28 +938,40 @@ export function App() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const text = composerText.trim();
-    if (!text || busy || !me) return;
-    const attempt: SendAttempt =
-      pendingAttempt &&
+    if (!text || busy || speaking || !me) return;
+    const reusing =
+      pendingAttempt !== null &&
       pendingAttempt.content === text &&
-      pendingAttempt.language === contentLanguage
-        ? pendingAttempt
-        : {
-            key:
-              typeof crypto !== "undefined" && "randomUUID" in crypto
-                ? crypto.randomUUID()
-                : `k-${Date.now()}-${Math.random()}`,
-            conversationId: activeConversationId,
-            content: text,
-            language: contentLanguage,
-          };
+      pendingAttempt.language === contentLanguage;
+    const attempt: SendAttempt = reusing
+      ? (pendingAttempt as SendAttempt)
+      : {
+          key:
+            typeof crypto !== "undefined" && "randomUUID" in crypto
+              ? crypto.randomUUID()
+              : `k-${Date.now()}-${Math.random()}`,
+          conversationId: activeConversationId,
+          content: text,
+          language: contentLanguage,
+        };
     setPendingAttempt(attempt);
     setComposerText("");
-    setMessages((current) =>
-      current.some((m) => m.id === `temp-${attempt.key}`)
-        ? current
-        : [...current, { id: `temp-${attempt.key}`, role: "user", text }],
-    );
+    setMessages((current) => {
+      let next = current;
+      if (!reusing && pendingAttempt) {
+        // Si se editó el texto tras un fallo, la burbuja temporal y el error
+        // anteriores pertenecen al intento viejo: no deben quedar duplicados.
+        next = next.filter(
+          (m) =>
+            m.id !== tempMessageId(pendingAttempt.key) &&
+            m.id !== errorMessageId(pendingAttempt.key),
+        );
+      }
+      next = next.filter((m) => m.id !== errorMessageId(attempt.key));
+      return next.some((m) => m.id === tempMessageId(attempt.key))
+        ? next
+        : [...next, { id: tempMessageId(attempt.key), role: "user", text }];
+    });
     launchStarFlight();
     worldAudio.playCue("send");
     void performSend(attempt);
@@ -1206,21 +1235,21 @@ export function App() {
                 <div className="mode-toggle" role="group" aria-label={strings.careLabel}>
                   <button
                     type="button"
-                    disabled={careBusy}
+                    disabled={careBusy || busy || speaking !== null}
                     onClick={() => void handleCare("feed")}
                   >
                     <AppleIcon /> <span>{strings.careFeed}</span>
                   </button>
                   <button
                     type="button"
-                    disabled={careBusy}
+                    disabled={careBusy || busy || speaking !== null}
                     onClick={() => void handleCare("pet")}
                   >
                     <CaresIcon /> <span>{strings.carePet}</span>
                   </button>
                   <button
                     type="button"
-                    disabled={careBusy}
+                    disabled={careBusy || busy || speaking !== null}
                     onClick={() => void handleCare("play")}
                   >
                     <PlayIcon /> <span>{strings.carePlay}</span>
@@ -1236,6 +1265,10 @@ export function App() {
               messages={displayMessages}
               emptyText={strings.transcriptEmpty}
               label={strings.conversation}
+              pending={busy}
+              pendingLabel={strings.meliThinking}
+              retryLabel={strings.retryInline}
+              onRetry={pendingAttempt ? retryPendingSend : undefined}
               suggestions={
                 me
                   ? [
@@ -1397,7 +1430,12 @@ export function App() {
                           ? strings.voiceRecording
                           : strings.voiceHoldToTalk
                       }
-                      disabled={!me || busy || voiceInput.state === "transcribing"}
+                      disabled={
+                        !me ||
+                        busy ||
+                        speaking !== null ||
+                        voiceInput.state === "transcribing"
+                      }
                       style={{ touchAction: "none" }}
                       onPointerDown={(event) => {
                         event.preventDefault();
@@ -1434,7 +1472,9 @@ export function App() {
                     ref={sendButtonRef}
                     aria-label={busy ? strings.sending : strings.sendButton}
                     title={busy ? strings.sending : strings.sendButton}
-                    disabled={busy || !composerText.trim() || !me}
+                    disabled={
+                      busy || speaking !== null || !composerText.trim() || !me
+                    }
                   >
                     <span aria-hidden="true">➤</span>
                     <span className="sr-only">
@@ -1455,45 +1495,24 @@ export function App() {
                     {strings[voiceNoticeCode]}
                   </p>
                 ) : null}
-                {(speaking || (voiceEnabled && lastSpoken && me)) && (
+                {!speaking && voiceEnabled && lastSpoken && me && (
                   <div className="voice-controls">
-                    {speaking && (
-                      <button
-                        type="button"
-                        className="voice-control"
-                        onClick={() => stopSpeaking()}
-                      >
-                        {strings.voiceStop}
-                      </button>
-                    )}
-                    {!speaking && lastSpoken && (
-                      <button
-                        type="button"
-                        className="voice-control"
-                        onClick={() =>
-                          startSpeaking(
-                            lastSpoken.id,
-                            lastSpoken.text,
-                            lastSpoken.outcome,
-                            true,
-                            lastSpoken.language,
-                          )
-                        }
-                      >
-                        {strings.voiceReplay}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="voice-control"
+                      onClick={() =>
+                        startSpeaking(
+                          lastSpoken.id,
+                          lastSpoken.text,
+                          lastSpoken.outcome,
+                          true,
+                          lastSpoken.language,
+                        )
+                      }
+                    >
+                      {strings.voiceReplay}
+                    </button>
                   </div>
-                )}
-                {sendFailed && pendingAttempt && (
-                  <button
-                    type="button"
-                    className="composer-retry"
-                    disabled={busy}
-                    onClick={() => void performSend(pendingAttempt)}
-                  >
-                    {strings.retrySend}
-                  </button>
                 )}
               </form>
             </section>

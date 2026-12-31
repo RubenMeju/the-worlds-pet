@@ -5,6 +5,8 @@ export interface ChatMessage {
   role: "user" | "pet";
   text: string;
   chip?: string;
+  /** Burbuja de error local (fallo de envío); puede ofrecer reintento. */
+  error?: boolean;
 }
 
 /** Idea de arranque para el chat vacío: la etiqueta se muestra en un botón y
@@ -21,6 +23,12 @@ interface ChatTranscriptProps {
   suggestions?: ChatSuggestion[];
   suggestionsLabel?: string;
   onSuggestion?: (text: string) => void;
+  /** Muestra la burbuja «escribiendo» de Meli con puntos animados. */
+  pending?: boolean;
+  pendingLabel?: string;
+  /** Texto del botón reintentar dentro de una burbuja de error. */
+  retryLabel?: string;
+  onRetry?: () => void;
 }
 
 /**
@@ -34,13 +42,17 @@ export function ChatTranscript({
   suggestions,
   suggestionsLabel,
   onSuggestion,
+  pending = false,
+  pendingLabel,
+  retryLabel,
+  onRetry,
 }: ChatTranscriptProps) {
   const listRef = useRef<HTMLOListElement | null>(null);
 
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [messages]);
+  }, [messages, pending]);
 
   const showSuggestions =
     messages.length === 0 && !!onSuggestion && !!suggestions && suggestions.length > 0;
@@ -71,13 +83,36 @@ export function ChatTranscript({
           </li>
         ) : (
           messages.map((message) => (
-            <li key={message.id} className={`msg msg-${message.role}`}>
+            <li
+              key={message.id}
+              className={`msg msg-${message.role}${message.error ? " msg-error" : ""}`}
+              role={message.error ? "alert" : undefined}
+            >
               {message.chip && (
                 <span className="outcome-chip">{message.chip}</span>
               )}{" "}
               <span dir="auto">{message.text}</span>
+              {message.error && onRetry && (
+                <button
+                  type="button"
+                  className="msg-retry"
+                  onClick={onRetry}
+                >
+                  {retryLabel}
+                </button>
+              )}
             </li>
           ))
+        )}
+        {pending && (
+          <li className="msg msg-pet msg-pending" role="status" aria-live="polite">
+            <span className="typing-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            {pendingLabel && <span>{pendingLabel}</span>}
+          </li>
         )}
       </ol>
     </section>

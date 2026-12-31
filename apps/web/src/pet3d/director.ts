@@ -20,6 +20,7 @@ export type DirectorEvent =
   | { type: "mic_level"; level?: number }
   | { type: "mic_stop" }
   | { type: "transcribing" }
+  | { type: "transcribe_done" }
   | { type: "send" }
   | { type: "response" }
   | { type: "speech_done"; action: PetAction; durationMs?: number }
@@ -144,6 +145,11 @@ export class PetDirector {
         break;
       case "transcribing":
         this.transcribing = true;
+        this.lastInteraction = now;
+        break;
+      case "transcribe_done":
+        this.transcribing = false;
+        this.micActive = false;
         this.lastInteraction = now;
         break;
       case "send":

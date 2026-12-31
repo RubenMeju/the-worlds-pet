@@ -106,6 +106,10 @@ async function requestJson(
   timeoutMs: number = TIMEOUT_MS,
 ): Promise<unknown> {
   const controller = new AbortController();
+  const external = init?.signal;
+  const onExternalAbort = () => controller.abort();
+  if (external?.aborted) controller.abort();
+  else external?.addEventListener("abort", onExternalAbort, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
   try {
@@ -118,11 +122,15 @@ async function requestJson(
     });
   } catch (error) {
     if (controller.signal.aborted) {
+      if (external?.aborted) {
+        throw new DOMException("Aborted", "AbortError");
+      }
       throw new ApiTimeoutError();
     }
     throw error;
   } finally {
     clearTimeout(timer);
+    external?.removeEventListener("abort", onExternalAbort);
   }
   const payload: unknown = await response.json().catch(() => null);
   if (response.status === 503 && isRecord(payload)) {
@@ -338,6 +346,7 @@ export async function transcribeAudio(
   apiUrl: string,
   audio: Blob,
   language: string,
+  signal?: AbortSignal,
 ): Promise<VoiceTranscribeResponse> {
   const token = await ensureCsrfToken(apiUrl);
   const form = new FormData();
@@ -351,6 +360,7 @@ export async function transcribeAudio(
         method: "POST",
         headers: { "X-CSRFToken": token },
         body: form,
+        signal,
       },
       45_000,
     );
@@ -362,6 +372,7 @@ export async function transcribeAudio(
       language: typeof payload["language"] === "string" ? payload["language"] : language,
     };
   } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw voiceErrorFrom(error, 503);
   }
 }

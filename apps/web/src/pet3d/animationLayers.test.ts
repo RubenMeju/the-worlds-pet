@@ -100,6 +100,19 @@ describe("HeadController: cuello/cabeza anatómicos", () => {
     expect(clamped.head.ry).toBeLessThan((HEAD_LIMITS.maxYaw * Math.PI) / 180);
   });
 
+  it("thinking inclina y eleva la cabeza dentro de los límites con vaivén lento", () => {
+    const h = new HeadController();
+    let last = { yaw: 0, pitch: 0, roll: 0 };
+    for (let i = 0; i < 180; i++) {
+      last = h.update({ mode: "thinking", gaze: { x: 0, y: 0 }, dt: 1 / 60, time: i / 60 });
+    }
+    expect(last.pitch).toBeGreaterThan(2);
+    expect(last.roll).toBeLessThan(-2);
+    expect(Math.abs(last.yaw)).toBeLessThanOrEqual(HEAD_LIMITS.maxYaw + 0.001);
+    expect(Math.abs(last.pitch)).toBeLessThanOrEqual(HEAD_LIMITS.maxPitchUp + 0.001);
+    expect(Math.abs(last.roll)).toBeLessThanOrEqual(HEAD_LIMITS.maxRoll + 0.001);
+  });
+
   it("es determinista y suave en cambios bruscos de objetivo", () => {
     const run = () => {
       const h = new HeadController();

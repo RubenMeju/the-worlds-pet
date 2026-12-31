@@ -960,3 +960,40 @@ describe("apoyo / monetización F0 (/support)", () => {
     expect(html).not.toContain("<form");
   });
 });
+
+describe("chat: burbuja de pensando y error con reintento", () => {
+  it("muestra la burbuja de Meli escribiendo con puntos y etiqueta", () => {
+    const html = renderToStaticMarkup(
+      <ChatTranscript
+        messages={[{ id: "u1", role: "user", text: "Hola" }]}
+        emptyText="vacío"
+        label="Conversación"
+        pending
+        pendingLabel={locales.es.meliThinking}
+      />,
+    );
+    expect(html).toContain("msg-pending");
+    expect(html).toContain('role="status"');
+    expect(html).toContain(locales.es.meliThinking);
+    expect(html).toContain("typing-dots");
+  });
+
+  it("pinta la burbuja de error con el botón de reintentar dentro", () => {
+    const html = renderToStaticMarkup(
+      <ChatTranscript
+        messages={[
+          { id: "u1", role: "user", text: "Hola" },
+          { id: "error-1", role: "pet", text: locales.es.replyFailed, error: true },
+        ]}
+        emptyText="vacío"
+        label="Conversación"
+        retryLabel={locales.es.retryInline}
+        onRetry={() => {}}
+      />,
+    );
+    expect(html).toContain("msg-error");
+    expect(html).toContain(locales.es.replyFailed);
+    expect(html).toContain("msg-retry");
+    expect(html).toContain(locales.es.retryInline);
+  });
+});

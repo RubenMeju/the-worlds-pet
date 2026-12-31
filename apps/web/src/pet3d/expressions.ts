@@ -169,7 +169,9 @@ export const GESTURES: Record<PetAction, GestureSpec> = {
       gaze_up: 0.5,
       gaze_left: 0.3,
     },
-    body: {},
+    // Ladeo de raíz para el fallback sin clips; en 3D la cabeza usa HeadMode
+    // "thinking" (misma intención, articulada sobre cuello/cabeza).
+    body: { tilt: -0.035 },
   },
   speaking: { face: { smile: 0.32, joy: 0.1, perk: 0.15 }, body: {} },
   happy: {

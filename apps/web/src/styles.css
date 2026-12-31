@@ -1143,6 +1143,14 @@ html {
 .pet-stage[data-action="learn"] .pet-body { animation-duration: 1.1s; }
 .pet-stage[data-action="curious"] .pet-body { transform: rotate(-3deg) scale(1.03); }
 .pet-stage[data-action="confused"] .pet-body { transform: rotate(2.5deg) scale(0.98); }
+.pet-stage[data-action="thinking"] .pet-body {
+  transform: rotate(-2.2deg);
+  animation: thinking-sway 2.4s ease-in-out infinite;
+}
+@keyframes thinking-sway {
+  0%, 100% { transform: rotate(-2.2deg) translateY(0); }
+  50% { transform: rotate(-1.2deg) translateY(-0.35rem); }
+}
 .pet-stage[data-action="error"] .pet-body { filter: saturate(0.35) brightness(0.85); }
 
 @keyframes poster-float {
@@ -1988,6 +1996,56 @@ html {
 }
 .pet-message { margin-block-end: 0; }
 
+/* Burbuja «escribiendo» de Meli (pendiente de respuesta). */
+.msg-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: #4a4034;
+  font-style: italic;
+}
+.typing-dots {
+  display: inline-flex;
+  gap: 0.24rem;
+  align-items: center;
+}
+.typing-dots i {
+  width: 0.38rem;
+  height: 0.38rem;
+  border-radius: 50%;
+  background: #b07b3a;
+  animation: typing-bounce 1.1s ease-in-out infinite;
+}
+.typing-dots i:nth-child(2) { animation-delay: 0.16s; }
+.typing-dots i:nth-child(3) { animation-delay: 0.32s; }
+@keyframes typing-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-0.28rem); opacity: 1; }
+}
+
+/* Burbuja de error local con reintento dentro. */
+.msg-error {
+  background: linear-gradient(160deg, #ffe4e4, #ffd1d1);
+  color: #5a1a1a;
+  box-shadow: 0 0.5rem 1.2rem rgb(0 0 0 / 0.25), 0 0 1rem rgb(255 120 120 / 0.18);
+}
+.msg-error::after { background: #ffdada; }
+.msg-error::before { color: #ff8a8a; }
+.msg-retry {
+  display: inline-block;
+  margin-inline-start: 0.55rem;
+  border: 1px solid rgb(90 26 26 / 0.3);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.65);
+  color: #5a1a1a;
+  padding: 0.18rem 0.65rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.msg-retry:hover { background: #fff; }
+
 /* ============================================================
    COMPOSER / FORMULARIO
    ============================================================ */
@@ -2518,6 +2576,7 @@ html {
   .star, .firefly, .logo-mark, .pet-body, .pet-loading-glow,
   .scene-fx > span, .scene-fx .fx-burst i, .wish-star, .wish-star-icon,
   .composer-sparkle, .outcome-chip, .transcript-suggestions::before,
+  .typing-dots i,
   .care-panel .mode-toggle > button svg, .brand::after,
   .constellation-star i,
   .pet-stage, .pet-copy, .pet-scene, .pet-frame, .pet-canvas-wrap, .creature-picker, .panel, .app-header {
