@@ -1384,3 +1384,329 @@ Sin cambios de producto observables salvo la superficie staff interna; la voz
   moderación) hasta cerrar todo en `es`/`en`; cuando se reabra, la oleada
   se decide con criterios explícitos (la lista objetivo actual no incluye
   `it` y queda pendiente de revisión en esa conversación).
+
+
+### Fase 0 cognitiva — contrato previo a Fase 1 (31 dic 2026)
+
+Sin cambios de comportamiento, API, UI ni migraciones. Se fija el contrato
+que gobierna el aprendizaje de Meli a partir de usuarios:
+
+- **Contrato:** `docs/architecture/cognitive-contract.md` (estados
+  epistémicos, modalidad/cuantificador, `instance_of`/`subclass_of`, reglas
+  de inferencia, curiosidad acotada, valores nucleares, lenguaje soez como
+  término sensible no reutilizable, matriz `allow|boundary|review|block`,
+  cobertura ES/EN y política conservadora para otros idiomas).
+- **Módulos puros:** `epistemic.py`, `knowledge_semantics.py`,
+  `curiosity_contract.py`, `safety_policy.py`; sin ORM ni efectos.
+- **Corpus red-team:** `evaluation/cognitive_cases.py` con casos de
+  epistemología, grafo, seguridad, curiosidad, comprensión y privacidad.
+- **Línea base:** `docs/architecture/phase0-baseline.md`;
+  `test_phase0_contract.py` verde y `test_cognitive_baseline.py` con 7
+  `xfail` por fase. La moderación actual sigue siendo la capa mínima ES/EN
+  descrita en `moderation.py` hasta Fase 1.
+
+
+### Fase 1 cognitiva — ingesta epistémica y seguridad (31 dic 2026)
+
+- **Esquema (`0007_claim_epistemic_fields`):** `knowledge_claims` añade
+  `modality` (`asserted|reported` persistidos), `quantifier`
+  (`universal|typical|existential|instance|unknown`) y `epistemic_status`
+  (`told|supported|inferred|disputed|retracted`) con constraints; backfill
+  `status=disputed → epistemic_status=disputed`. Se conserva `status` legado
+  (`accepted|disputed|...`) para no romper API/UI. `withdrawClaim` marca
+  también `retracted`.
+- **Extracción/proveedor:** `ClaimProposal`/`KnowledgeProposal`/`TeachingResponse`
+  añaden `modality` y `quantifier` por claim; el prompt pide distinguir
+  afirmado/citado/hipotético/pregunta y cuantificador. Valores por defecto
+  `asserted`/`typical` para compatibilidad de proveedores y fixtures.
+- **Aprendizaje (`learning.py`):**
+  - hipótesis o preguntas no se persisten (`reason=non_asserted_modality`);
+  - `reported` se guarda con confianza ≤0.35, `modality=reported`, no corrobora
+    ni contamina conflictos de creencias propias y queda fuera de la
+    recuperación normal (`retrieval` excluye `reported`);
+  - afirmación nueva → `told`; segunda fuente independiente → `supported`;
+    conflicto → `disputed` en ambos; retirada staff → `retracted`;
+  - `boundary`/`reject` de moderación no llaman a IA ni persisten texto/claims;
+    `review` crea `Contribution(pending_review)` sin IA para revisión humana.
+- **Moderación (`moderation.py` + `safety_policy.py`):**
+  decisiones `accept|boundary|review|reject`; categorías ES/EN de discurso de
+  odio, acoso, sexual con menores, autolesión, amenaza, instrucciones
+  peligrosas, médico/legal (review), PII, manipulación y spam; taco ocasional
+  permitido sin repetir/guardar, insulto dirigido con límite sereno, enseñanza
+  de palabrota no aprendida; idiomas fuera de ES/EN en `review` conservador
+  (`language` opcional en `pre_moderate`). `moderate_output` bloquea salidas
+  con tacos/insultos/contenido dañino y se aplica a respuestas generadas,
+  `reply` de extracción y smalltalk.
+- **Evaluación y línea base:** los 5 `xfail` de Fase 1 pasan a verdes; casos de
+  moderación médico/menores/terceros pasan a `PASS` y `mod_offensive` a
+  `accept`; quedan 2 `xfail` de Fases 2/4. Sin cambio de contrato HTTP,
+  `schema.d.ts` ni frontend.
+
+
+### Hotfix 1.1 y Fase 2 cognitiva — razonador seguro (31 dic 2026)
+
+- **Hotfix 1.1:** `moderation.py` corrige el plegado de patrones con `ñ`
+  (`niños/niñas`), elimina falsos positivos de palabras ambiguas («basura»)
+  fuera de insulto dirigido, mantiene el patrón dirigido para insultos;
+  `learning.py` busca duplicados incluyendo `reported` y promueve
+  `reported→asserted` en un único claim, filtra hechos privados hipotéticos;
+  las respuestas a preguntas pendientes pasan por moderación antes de resolver
+  el hueco en `conversations.py`.
+- **Taxonomía:** `relations.py` reconoce `instance_of`/`subclass_of` como
+  predicados canónicos separados; `is_a` queda como legado directo no
+  inferible. El prompt de extracción pide la distinción instancia/clase.
+- **Razonador (`reasoning.py`):** reglas `R1_class_transitivity` (máx. 3
+  saltos), `R2_instance_inheritance` (propiedades `INHERITABLE_RELATIONS` y
+  pertenencia transitiva) y `R3_exception_override` (excepción más específica
+  con mismo objeto y polaridad opuesta; no es disputa). Conflictos entre
+  padres: `multiple_inheritance_conflict`, sin elegir versión. Se respeta
+  `qualifiers` (misma clave contextual) y `quantifier` (`unknown` no infiere;
+  solo `universal`/`typical` se heredan). Derivados efímeros con premisas,
+  regla y confianza mínima; nunca se escriben en `knowledge_claims`.
+- **Aprendizaje:** antes de persistir valida que un `subclass_of` no cree ciclo
+  (`taxonomy_cycle`, `REJECTED`, sin escritura).
+- **Recuperación:** `retrieve_knowledge` añade derivados al contexto marcados
+  `epistemic_status=inferred`; `answer_question` los pasa al proveedor con
+  nota de cautela; fallback determinista verbaliza herencia (`Normalmente, …`)
+  y el proveedor no confunde derivado con afirmación directa. Conflictos sin
+  derivados → `DISPUTED`.
+- **Tests:** nuevo `tests/test_phase2_reasoning.py` (herencia, excepción
+  pingüino, transitividad/límite, ciclos, multiherencia, retracción,
+  cuantificador/contexto, integración extracción/retrieval); hotfix tests en
+  `test_phase1_epistemic_security.py`. Queda 1 `xfail` de Fase 4.
+
+
+### Fase 3 cognitiva — memoria de trabajo, referentes e intenciones mixtas (31 dic 2026)
+
+- **Modelo (`0008_conversation_working_memory`):** `Conversation.working_memory`
+  JSON privado (`active_concepts` máx. 8, `last_topic`, `last_intent`), nunca
+  serializado en API ni usado como conocimiento global.
+- **`working_memory.py`:** normalización/actualización determinista con
+  conceptos recientes al frente y sin duplicados.
+- **Referentes (`retrieval.py`):** si no hay concepto explícito y la pregunta
+  es de seguimiento («y…», anáforas, «el otro/los dos»), se resuelve desde la
+  memoria de trabajo; `used_referents` interno. Un tema desconocido nuevo no
+  se secuestra con el referente anterior. El historial reciente acotado se
+  mantiene solo para redacción.
+- **Mensajes mixtos (`conversation_flow.split_mixed_message`):** separa
+  enseñanza + pregunta; se procesa con la única llamada de extracción y la
+  pregunta incrustada se responde con recuperación determinista (0 llamadas
+  extra), preservando el texto completo del usuario, idempotencia y
+  actualización de memoria de trabajo. No se añaden preguntas de curiosidad
+  encadenadas en un turno mixto.
+- **Revisión Fase 2 + hotfix:** patrón de insulto dirigido sin falsos
+  positivos con `es/son` sobre objetos; tests de `razonador` revisados sin
+  regresiones.
+- **Tests:** `tests/test_phase3_working_memory.py` (estado, split, referente
+  ES, «el otro», mensaje mixto con 1 sola llamada) y ampliación de hotfix en
+  `test_phase1_epistemic_security.py`. Queda 1 `xfail` de Fase 4.
+
+
+### Fase 4 cognitiva — curiosidad con duda y sin cadenas (31 dic 2026)
+
+- **Modelo (`0009_pending_question_cognitive_gaps`):** `PENDING_GAP_TYPES`
+  añade `contradiction`, `missing_relation`, `low_confidence`,
+  `unanswered_user_question`.
+- **Contradicción:** `plan_after_dispute` crea una pregunta neutra con las
+  versiones en `context.options` (no visibles en el texto); `answer_contradiction`
+  acepta ordinal/valor (con comparación sin tildes), elige un claim
+  (`accepted/supported`, fuente nueva) y retira los demás (`rejected/retracted`);
+  si no coincide, caduca y sigue el flujo normal.
+- **Relación faltante:** `plan_after_teaching` detecta `has_part` sin `uses` y
+  pregunta para qué se usa; la respuesta se convierte en frase de enseñanza y
+  pasa por `learning.teach_pet` (extracción/validación, 1 llamada).
+- **Baja confianza:** claims aceptados con confianza inferior a
+  `CURIOSITY_LOW_CONFIDENCE_MAX` (0,45) piden confirmación; un «sí» añade
+  fuente y sube confianza (tope 0,95).
+- **Pregunta no respondida:** `plan_after_question` crea
+  `unanswered_user_question` con concepto/término/hash, sin guardar el texto
+  literal; al llegar la enseñanza se resuelve como respondida.
+- **Sin cadenas:** `plan_after_pending_private` devuelve `None`; responder una
+  pregunta de Meli no encadena otra inmediata. Se mantienen cooldown, tope
+  diario, descartes y preferencia de iniciativa.
+- **Tests:** nuevo `tests/test_phase4_curiosity_doubt.py` (contradicción,
+  relación faltante, confianza y pregunta no respondida) y ajuste del test de
+  cadena de curiosidad; `test_cognitive_baseline.py` queda sin `xfail`.
+  Total: 311 tests backend verdes.
+
+
+
+### Voz propia de Meli — Kokoro-ONNX + perfil `meli-v1` (31 dic 2026)
+
+- **Decisión (P-16 ampliado):** el TTS por defecto del sidecar pasa de Piper
+  (dos voces fijas y de género distinto por idioma) a **Kokoro-ONNX** con un
+  perfil versionado `apps/voice/voices/meli-v1.json` que mezcla voicepacks por
+  idioma (ES y EN) para dar a Meli una identidad consistente, neutra-femenina.
+  Piper se conserva como respaldo con `VOICE_TTS_ENGINE=piper`.
+- **Sidecar (`apps/voice/app.py`):** `KokoroTts` (sesión ONNX con hilos
+  acotados, carga al arrancar, mezcla de estilos con pesos normalizados,
+  WAV PCM16 en memoria), `PiperTts`, selector `build_tts_engine()`,
+  `load_voice_profile()`/`blend_voices()` con validación y `RealEngine`
+  delegando TTS. La API `/v1/synthesize`, Django y el frontend no cambian;
+  audio efímero y mutex intactos.
+- **Dependencias/imagen:** `kokoro-onnx==0.7.0` en `apps/voice/pyproject.toml`
+  (lock actualizado); `Dockerfile` hornea `kokoro-v1.0.fp16.onnx` y
+  `voices-v1.0.bin` con SHA-256 fijados, copia `voices/` y fija por defecto
+  `VOICE_TTS_ENGINE=kokoro` y `VOICE_PROFILE_PATH=/app/voices/meli-v1.json`.
+  `docker-compose{,.prod}.yml` pasan `VOICE_TTS_ENGINE`; `.env.example` lo
+  documenta.
+- **Mediciones:** `docs/voice-spike.md` (sección 31 dic 2026); muestra
+  end-to-end ES/EN con RTF ~0,25–0,32 a 4 hilos y ~945 MB RSS con STT+TTS.
+  Licencias: kokoro-onnx MIT, Kokoro Apache-2.0, espeak-ng GPL-3.0 (runtime).
+- **Tests:** nuevo `apps/voice/tests/test_meli_profile.py` (perfil, mezcla,
+  rechazos, selector de motor, WAV PCM16); sidecar 23 tests verdes.
+- **Pendiente:** escucha humana a ciegas del promotor para congelar la receta
+  y medición de latencia en el VPS objetivo (4 vCPU).
+
+
+### Fase 5 cognitiva — consolidación, calibración y semántica (31 dic 2026)
+
+- **Modelo (`0010_claim_source_modality`):** `ClaimSource.modality`
+  (`asserted|reported`); una cita no corrobora una creencia propia.
+- **Consolidación (`consolidation.py`):** identidades independientes por
+  cuenta/sesión/anon, bonus 0.05 por fuente independiente con tope 0.40,
+  ráfaga sospechosa ≥3 fuentes en 30 min ⇒ no `supported` y bonus ×0.25;
+  `reported` con tope 0.35; respeta `disputed`/`retracted`; recálculo en
+  duplicados de `learning.py` y comando `consolidate_memory [--dry-run]`.
+- **Calibración:** `MemoryClaim.confidence_band` en el prompt
+  (`firm/tentative/doubtful`) con instrucciones de cautela proporcional.
+- **Semántica:** expansión de búsqueda por sinónimos ES/EN controlados
+  (`textnorm.synonym_group`), ambigua si dos conceptos comparten grupo.
+- **Tests:** `test_phase5_consolidation_calibration.py`; suite backend 317
+  verdes. Evaluación real pendiente de autorización de llamadas de pago.
+
+
+### Hotfix de enrutamiento social/preguntas (31 dic 2026)
+
+Corrige la conversación real reportada tras Fase 5:
+
+- `conversation_flow`: normaliza la abreviatura `q` → `que`; amplía
+  `_SOCIAL_PRESENCE_RE` («me escuchas», «me oyes bien», etc.); busca temas de
+  autoconocimiento por segmentos («estoy bien. q edad tienes?» → `age`);
+  añade prefijo interrogativo sin `?` (`de que color es…`) y prefijo de estado
+  al responder temas sociales.
+- `conversations`: si `learning.teach_pet` devuelve
+  `reason=non_asserted_modality` en modo auto, la frase se reenruta como
+  pregunta con recuperación determinista (0 llamada IA extra), conserva el
+  mensaje del usuario, actualiza memoria de trabajo y no muestra el texto
+  técnico de rechazo. `unanswered_user_question` solo pasa a respondida si la
+  enseñanza se acepta, nunca por otra pregunta/rechazo.
+- Frontend: `chipForOutcome` deja de pintar chips técnicos («No incorporado»,
+  «En disputa», etc.) en el transcript; los estados siguen en la API/memoria.
+- Tests nuevos: `tests/test_question_routing_fixes.py` (presencia 0 IA, estado
+  + edad, `q` + origen sin `?`, pregunta sin `?`, reenrutado con mensaje
+  preservado y pending no marcada respondida). Suite backend 325 verdes;
+  frontend 217 verdes.
+
+
+
+### Laboratorio de voz provisional y base castellana (31 dic 2026)
+
+- **Selector provisional (solo DEV):** campo opcional `preset` en
+  `/api/voice/synthesize` y `/v1/synthesize`; `VOICE_LAB_ENABLED=true` carga
+  `apps/voice/voices/lab/*.json`. La UI (`import.meta.env.DEV`) muestra
+  `Voz (lab)` + `Probar voz`; persistencia en `localStorage`; `voiceOutput.clear()`
+  invalida la caché al cambiar de preset. En producción el flag está apagado
+  y el bloque no se renderiza.
+- **Etapa de personaje:** `apps/voice/character.py` con `pyworld==0.3.5`
+  (compilado en etapa `deps` del Dockerfile) y `setuptools<81`; aplica pitch,
+  formantes, rango, aire y EQ; validada por perfil (`character`) y testeada.
+- **Base castellana:** los presets de laboratorio pasan a Piper
+  `es_ES-sharvard-medium` (speaker 1 femenina, CC-BY 3.0) + EN
+  `en_US-ljspeech-medium` (dominio público); `TtsRouter` enruta presets
+  Kokoro/Piper. Kokoro `meli-v1` sigue siendo el preset por defecto hasta
+  elegir `meli-v2`.
+- **Tests:** sidecar 35 verdes; backend 319; frontend 217; typecheck, build,
+  esquema sin deriva.
+
+
+### Naturalidad conversacional: saludo único, fallback y taxonomía (31 dic 2026)
+
+- **Saludo único:** `style_guard.py` elimina saludos/vocativos iniciales repetidos
+  («Hola, Rubén…», «Rubén, …») cuando ya existe un mensaje previo de Meli; el
+  prompt recibe `greeting_allowed` y las reglas de voz prohíben volver a saludar
+  o repetir el nombre. `working_memory` registra `assistant_turns` y `greeted`.
+  Se permite saludar de nuevo solo si el usuario vuelve a saludar explícitamente.
+- **Fallback natural (`retrieval.py`):** mapa ES/EN completo de relaciones
+  (incluye `instance_of/subclass_of`), artículo/concordancia básica, sin
+  identificadores crudos, `Normalmente/Usually` solo en derivados `typical`, y
+  priorización por relación relevante a la pregunta (p. ej. `can` en «¿puede
+  volar?»), limitando a 3 frases y evitando ruido de definiciones.
+- **Taxonomía real:** prompt de extracción con ejemplos explícitos
+  singular→`instance_of` / plural→`subclass_of`. Verificado con 2 llamadas
+  reales: «El axolote es un anfibio» → `instance_of`; «Las aves son animales»
+  → `subclass_of`.
+- **Tests:** `tests/test_conversation_style.py` (fallback, mixed axolote,
+  saludo único, working memory); suite backend 331 verdes y frontend 217
+  verdes.
+
+
+
+### Laboratorio ZONOS3-Mini (v5, 31 dic 2026)
+
+- **Motivo:** los presets DSP sobre Piper (`D1–D4`) seguían sonando a humano
+  modificado; se prueba **ZONOS3-Mini** (Apache 2.0 pesos, MIT runtime ggml)
+  en servidor local de laboratorio (`scripts/zonos-lab.sh`, puerto 1919).
+- **Sidecar:** `ZonosTts` (HTTP interno, `VOICE_ZONOS_URL`, timeout 60 s) y
+  perfiles `tts:"zonos"` con `speaker_id`, `seed`, `controls` y
+  `language_controls`; `TtsRouter` ahora enruta Kokoro/Piper/Zonos. Backend y
+  frontend solo cambian la lista de presets del selector de laboratorio.
+- **Compose dev:** `VOICE_ZONOS_URL` y `extra_hosts: host-gateway` solo en el
+  servicio `voice` de desarrollo; producción no cambia (lab apagado).
+- **Tests:** sidecar 39 verdes (incluye ZonosTts y perfiles Z); frontend 217;
+  typecheck OK. Medición y licencias en `docs/voice-spike.md`.
+
+
+### Mastering y variantes Z1a–Z1d (v6, 31 dic 2026)
+
+- **`apps/voice/mastering.py`:** cadena numpy determinista de mastering
+  (EQ suave, compresor 2:1, normalización −1 dBFS, fades y dither TPDF);
+  activada por perfil Zonos con `"mastering": true`. Tests propios.
+- **Perfiles Zonos:** `speaker_embedding_base64` opcional (`.npy` base64
+  validado) para voces derivadas; `Z1_peluche` (ref), `Z1b_suave` (seed 123),
+  `Z1c_mezcla` (emb blend 50/50 castellano, seed 42), `Z1d_castellano`
+  (emb castellano 100 %). Referencia castellana sintética de Piper sharvard
+  (CC-BY 3.0); sin voces reales clonadas.
+- **Decoder full_mr:** evaluado offline con `zac.full.gguf`; demasiado lento
+  (10–24 s/frase) y 6,4 GB RSS en CPU → fuera de la app; solo muestras Z1a.
+  El servidor de laboratorio usa `zac-keep2` (~1,9 GB RSS).
+- **Tests:** sidecar 43, frontend 217, typecheck OK.
+
+### Reordenado v0.7 núcleo, transparencia de IA, anti-trolls y beta (31 dic 2026)
+
+- **Spec reordenado:** `PROJECT_SPEC.md` pasa a v0.7 (núcleo). El acompañamiento
+  de salud/hábitos/tratamientos sale a `docs/architecture/companion-health.md`
+  (visión futura, fuera del lanzamiento y de la beta). Las notas de versión se
+  separan a `docs/spec-changelog.md`; se corrige la numeración duplicada de §18
+  y las referencias «implementado en Fase 3» de §6.1/§12. Se corrige la
+  contradicción de presupuesto: excepción acotada y cacheada de máximo 2
+  llamadas solo para resolución de concepto sin alias (§7/§10.1).
+- **Transparencia de IA:** aviso visible y persistente en el composer ES/EN
+  («Meli es una inteligencia artificial, no una persona ni un profesional…»),
+  tema de autoconocimiento determinista `ai` («¿eres humana/IA/robot?» → 0 IA)
+  y nota `docs/legal/AI_TRANSPARENCY.md` (obligación UE aplicable desde el
+  2-8-2026). Identidad también menciona que es una IA.
+- **Retirada por cuenta (anti-trolls):** `worldpet/retraction.py`,
+  `POST /api/staff/users/{id}/withdraw-contributions` (solo staff): marca
+  aportaciones `withdrawn`, recalcula claims con fuentes activas restantes
+  (`supported`→`told` con menor confianza) y deja `rejected`/`retracted` si no
+  queda ninguna; `consolidation.compute_claim_standing` ignora aportaciones
+  inactivas/rechazadas. Idempotente y sin borrar historia. La baja de cuenta
+  mantiene la anonimización.
+- **Crisis en el núcleo:** `moderation.response_text` devuelve plantilla
+  determinista de apoyo y derivación para `SELF_HARM` en ES/EN (112/024, 911/988)
+  en vez de rechazo genérico; 0 IA; el texto de crisis no se guarda como
+  conocimiento. Limitación reconocida: detección por palabras clave ES/EN, no
+  cobertura universal (queda documentado).
+- **Prueba limitada sin cuenta (beta cerrada):** flag
+  `TRIAL_ASK_ENABLED=false` por defecto; `TRIAL_ASK_MAX_PER_SESSION=2`;
+  `POST /api/trial/ask` público con throttle `trial_ask` (10/día/IP) y límite
+  por cookie opaca; solo memoria global, sin guardar pregunta/conversación ni
+  enseñar ni voz; UI permite escribir en el composer anónimo cuando el flag está
+  activo y pide login al agotar. Runbook en `docs/beta/closed-beta.md`.
+- **Sin tocar OpenCode Go:** proveedor/configuración actuales intactos; la
+  evaluación comparativa y adaptadores OpenRouter/local (Fase 3) quedan
+  pospuestos por decisión del promotor.
+- **Verificación:** suite backend/frontend, typecheck, build, check, migrations
+  y ruff verdes; esquema OpenAPI regenerado (`TrialAskResponse`,
+  `trial_ask_enabled`, endpoint staff y trial).

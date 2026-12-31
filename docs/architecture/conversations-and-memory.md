@@ -1,5 +1,7 @@
 # Conversaciones privadas y memoria colectiva — separación e idempotencia
 
+> **Fase 0 (31 dic 2026):** ver `docs/architecture/cognitive-contract.md` (estados epistémicos, semántica, valores/seguridad y reglas de curiosidad) y `phase0-baseline.md`. Este documento describe el comportamiento implementado hasta ahora.
+
 Complementa `PROJECT_SPEC.md` §7–§8 y el registro en
 `docs/implementation-decisions.md` (Fase 3, Sprints 1–5).
 
@@ -18,8 +20,11 @@ Complementa `PROJECT_SPEC.md` §7–§8 y el registro en
 
 Cuentas independientes, **una sola mascota** (`pet.id = 1`), una única
 memoria colectiva. El historial conversacional es privado por usuario y
-nunca alimenta la memoria ni se envía como contexto al proveedor de IA:
-solo viajan el mensaje actual y los claims recuperados de la memoria global.
+nunca alimenta la memoria. Para seguir el hilo, la generación de una pregunta
+recibe como mucho los últimos 4 mensajes de ESA misma conversación
+(`recent_context`, truncados), además del mensaje actual y los claims
+recuperados de la memoria global; el historial nunca se envía completo, no
+cruza usuarios y no se guarda como conocimiento.
 
 | Sistema | Entidades | Alcance |
 |---|---|---|
@@ -38,8 +43,11 @@ Toda consulta de conversación parte de
 
 ## Flujos
 
-- **Preguntar**: se recupera de la memoria global (`retrieval`), se persiste
-  el par usuario+assistant en una transacción y jamás crea conocimiento.
+- **Preguntar**: se recupera de la memoria global (`retrieval`) y se pasa un
+  contexto reciente acotado (últimos 4 turnos privados) solo a la redacción;
+  se persiste el par usuario+assistant en una transacción y jamás crea
+  conocimiento. Las preguntas compuestas marcan sus partes sin memoria y la
+  respuesta natural admite lo que no sabe sin inventar.
 - **Enseñar**: `learning.teach_pet(..., submitted_by=user)` escribe en su
   propia transacción atómica (contribución con `actor_type="user"`, claims y
   revisión según el resultado); después se persiste el par privado enlazado

@@ -1,44 +1,21 @@
 # THE WORLD'S PET — PROJECT_SPEC
 
-**Documento fundacional y de referencia técnica. Versión 0.6 — 30 de diciembre de 2026.**
-Sustituye y consolida el documento «THE WORLD'S PET» v0.2 y las versiones 0.3/0.4/0.5 de este spec.
+**Documento fundacional y de referencia técnica. Versión 0.7 (núcleo) — 31 de diciembre de 2026.**
+Sustituye y consolida el documento «THE WORLD'S PET» v0.2 y las versiones 0.3/0.4/0.5/0.6 de este spec.
 Si este documento y una instrucción posterior se contradicen, prevalece lo acordado más
 recientemente con el promotor; las decisiones marcadas como *pendientes* (§17) no deben
 darse por tomadas.
 
-> **Nota de cambios v0.6 (visión de producto vivo, sin cambiar principios ni arquitectura):**
-> la criatura conversa con la comunidad por **chat o voz** con un único campo de
-> conversación —sin separar «enseñar» y «preguntar»: el backend interpreta la intención
-> (§6.1/§8)—; la **voz es autogestionada** (STT/TTS locales en infraestructura propia,
-> audio efímero nunca almacenado, sin APIs de voz en la nube, §4/§10/§14); existe una
-> **memoria privada por usuario** además de la memoria colectiva mundial, con ámbito
-> decidido por el backend y borrado/transparencia para el dueño (§3/§7/§12/§14); la
-> mascota puede **preguntar por iniciativa propia** cuando detecta un hueco claro de
-> conocimiento (iniciativa intermedia, con topes y preferencia por usuario, §8/§9);
-> la representación definitiva es **Pip V4** como única criatura y su **boca se mueve al
-> hablar**, con un director de animación por capas (§11); el desarrollo y las pruebas se
-> hacen en local y la puerta hacia el VPS se aplaza a que el producto esté terminado
-> (§15/§17 P-12). No cambian los principios de §3 (se añaden dos) ni la arquitectura
-> Django/DRF/PostgreSQL/React del §4. Las decisiones del §17 se actualizan en su sitio.
-
-> **Nota de cambios v0.5 (revisión arquitectónica, sin cambios funcionales):** los alias
-> dejan de ser únicos por término para admitir ambigüedad (§7/§12); la identidad de la
-> mascota única queda fijada por restricción de BD con inicialización transaccional
-> (§12); las aportaciones de enseñanza conservan su texto original vinculado al
-> conocimiento (§7/§8/§12/§14); la identidad de los conceptos la asigna solo el backend
-> (§7/§8/§10/§12); y la configuración del backend se expresa en variables propias de
-> Django, sin `NODE_ENV` (§14). La arquitectura Django de la v0.4 no cambia.
-
-> **Nota de cambios v0.4:** el backend pasa de Node.js + Fastify + Drizzle a
-> **Python + Django + Django REST Framework + Django ORM** (§4–§6, §12, §13, §15),
-> porque el proyecto necesita madurez en gestión de conocimiento, usuarios, moderación,
-> relaciones entre datos y herramientas administrativas. Se mantienen intactos la
-> visión, los principios (§3), la memoria mundial (§7), el aprendizaje (§8), la
-> personalidad (§9), el `AIProvider` con OpenCode Go como primer proveedor previsto
-> (§10), la mascota 3D (§11) y el multilingüismo (§7/§14). La implementación que ya
-> existe en el repositorio es anterior a esta decisión (Fase 1 con Fastify/Drizzle) y
-> deberá migrarse en una tarea separada y aprobada; hasta entonces, este documento
-> describe la arquitectura objetivo acordada, no el estado actual del código.
+> **Nota de cambios v0.7 (núcleo comunitario):** el acompañamiento de salud, hábitos y
+> tratamientos se separa a `docs/architecture/companion-health.md` como línea futura,
+> fuera del lanzamiento y de la beta cerrada. Se añade el principio de **transparencia de
+> IA** (§3.15/§14): Meli es una inteligencia artificial, no una persona ni un
+> profesional, y debe indicarlo claramente desde el primer uso. Se corrige la
+> contradicción entre presupuesto de llamadas (§10.1) y resolución de concepto sin alias
+> (§7) con una excepción acotada y cacheada. Se arreglan referencias de fase y numeración
+> duplicada de §18. El historial de versiones vive en `docs/spec-changelog.md`; el estado
+> de implementación en `docs/implementation-decisions.md` y `README.md`. Sin cambios en
+> identidad única, arquitectura Django/DRF/PostgreSQL/React ni OpenCode Go.
 
 > Este documento no autoriza por sí solo a empezar la implementación: el arranque es la Fase 1 (§15).
 
@@ -69,6 +46,10 @@ terrestre y de Valo, capacidades y estado) se responde de forma determinista sin
 desde `self_model.py` (§17 P-06). La fecha de «nacimiento» de la fila de la mascota
 sigue siendo dato de arranque del operador (§17 P-06).
 
+El acompañamiento de salud, hábitos y tratamientos es una **visión futura separada**
+(`docs/architecture/companion-health.md`): no forma parte del lanzamiento ni de la beta
+cerrada de este núcleo.
+
 ## 2. Concepto y funcionamiento de la mascota
 
 Al entrar, el visitante encuentra a la criatura como centro absoluto de la página y puede:
@@ -95,7 +76,7 @@ Al entrar, el visitante encuentra a la criatura como centro absoluto de la pági
   interruptor entre estados (§11).
 
 La mascota **debe poder desconocer cosas**: si no tiene un conocimiento válido, lo dice
-(«No sé qué es eso todavía. ¿Me lo enseñas?») en lugar de inventar una respuesta. Esta
+(«No sé todavía. ¿Me lo cuentas?») en lugar de inventar una respuesta. Esta
 ignorancia honesta es parte esencial del producto y de la motivación para enseñarle.
 
 Todo lo aprendido puede rastrearse hasta su origen: la mascota puede recordar, en
@@ -146,6 +127,11 @@ necesidad de exponer datos personales de quien enseñó.
     almacena y nunca se envía a servicios de voz de terceros (§10/§14). El coste
     recurrente debe ser mínimo: sin proveedor nuevo de pago mientras se desarrolla en
     local y sin infraestructura innecesaria (§4/§15).
+15. **Transparencia de IA (v0.7).** Meli es una inteligencia artificial, no una persona
+    ni un profesional sanitario o legal. La interfaz lo indica de forma clara y visible
+    desde el primer uso, sin esconderlo tras la personalidad de mascota, y los términos
+    lo recogen; se cumple la obligación de transparencia aplicable en la UE desde el 2
+    de agosto de 2026 (§6.2/§14).
 
 ## 4. Arquitectura tecnológica acordada
 
@@ -203,8 +189,14 @@ autogestionada (§10.2) y la API REST. Endpoints de referencia (prefijo `/api`):
 - `GET /api/pet/history` — hitos y descubrimientos recientes (diario público).
 - `POST /api/interactions/teach` — enseñar un conocimiento (proceso de §8; ruta legada).
 - `POST /api/interactions/ask` — preguntar; responde usando la memoria o admite desconocer (ruta legada).
+- `POST /api/trial/ask` — **prueba limitada sin cuenta** (v0.7, apagada por defecto
+  con `TRIAL_ASK_ENABLED`): solo lee memoria global, no guarda pregunta ni memoria,
+  no enseña, límite por sesión/IP; ver §17 P-08.
+- `POST /api/staff/users/{id}/withdraw-contributions` — **staff**: retira todas las
+  aportaciones de una cuenta y recalcula los claims afectados (anti-trolls, v0.7;
+  aportaciones `withdrawn`, claims sin fuentes `retracted`).
 - `POST /api/conversations` · `GET/PATCH/DELETE /api/conversations/{id}` —
-  conversaciones privadas por cuenta (implementado en Fase 3).
+  conversaciones privadas por cuenta (implementado en v0.6).
 - `POST /api/conversations/{id}/messages` — **envío único de la conversación** (texto
   transcrito o escrito): el backend clasifica intención y ámbito, puede responder una
   pregunta pendiente y devuelve la respuesta con un `follow_up_question` opcional
@@ -264,6 +256,10 @@ Una sola experiencia centrada en la mascota, no un panel de administración:
 - **Paneles informativos:** estado y personalidad, últimos descubrimientos,
   diario/historia, idiomas conocidos, «Lo que Meli recuerda de ti» (memoria privada:
   listar y borrar) y acciones de cuenta.
+- **Transparencia de IA (v0.7):** la interfaz muestra de forma clara y persistente que
+  Meli es una inteligencia artificial, no una persona ni un profesional (p. ej. cerca
+  del composer/aviso de primer uso). No se oculta tras la personalidad de mascota; los
+  términos lo recogen (§3.15/§14).
 - **Interfaz internacionalizada (i18n):** ningún texto visible hardcodeado en un idioma;
   claves con recursos por locale (`es`, `en`, …) y traducción progresiva (§7, §17 P-11),
   formatos regionales con `Intl` (fechas, números) y soporte de dirección RTL
@@ -379,7 +375,9 @@ procedencia. Al preguntar en un idioma sin alias registrado para ese concepto, e
 backend debe poder resolverlo igualmente: primero por `canonical_key`/alias existentes
 con búsqueda tolerante a variantes, y si no hay coincidencia, pidiendo a la IA que
 proponga el concepto (y el alias) — la propuesta se valida y, si se acepta, queda
-guardada como alias con su fuente para la próxima vez. Nunca se crean conceptos
+guardada como alias con su fuente para la próxima vez. Esa resolución puede requerir
+una llamada adicional a la de generación; se permite solo como excepción acotada y
+medida en §10.1, cacheando el alias para no repetirla. Nunca se crean conceptos
 duplicados solo porque cambie el idioma, ni se asume que otro script se separa por
 espacios (chino/japonés) o que todo se escribe de izquierda a derecha (árabe/urdu).
 Si el término resuelve a **varios conceptos** (índice de búsqueda con más de un
@@ -659,6 +657,12 @@ de invocaciones al proveedor:
   devuelve texto + `used_claim_refs` + `follow_up_question` propuesto, validado por el
   backend contra la plantilla del hueco); resolución de un hueco de relleno cuando la
   plantilla no basta.
+- **Excepción acotada (máximo 2 llamadas):** pregunta en un idioma sin alias registrado
+  para el concepto y sin candidato por alias/`canonical_key`: se permite **1 llamada de
+  resolución** (proponer concepto/alias, validada por backend y cacheada) más **1 llamada
+  de generación** de la respuesta; si solo se resolvió el concepto sin claims
+  respondibles, se responde con plantilla y **no** hay segunda llamada. La excepción se
+  mide y solo aplica a esa ruta; no se generaliza.
 - **Nunca encadenar** clasificación → extracción → generación en el mismo turno. Si un
   caso dudoso lo exigiría, la regla es degradar a plantilla o pedir aclaración antes
   que añadir una llamada. Los esquemas Pydantic de frontera se amplían con los campos
@@ -751,11 +755,11 @@ detalles de campos los fijan los modelos/migraciones de Django al implementar la
 - `concepts` — `id` (asignado por el backend), `canonical_key` (clave estable interna, única e inmutable, asignada y controlada por el backend —la IA solo puede sugerirla; una variación de redacción del modelo nunca crea una clave nueva por sí sola, §8/§10—), `category`, `description`, `description_language` (BCP 47 del texto de descripción, p. ej. el idioma en que se enseñó primero), `validation_status`, `confidence`, `created_at`, `updated_at`.
 - `concept_aliases` — `id`, `concept_id` (FK), `language` (etiqueta BCP 47 como texto, **sin enum cerrado**: `es`, `en`, `zh-Hans`, `zh-Hant`, `ar`, `ur`…; añadir idiomas es insertar filas, no migrar), `term` (original, con su escritura/variantes), `normalized_term`, `origin` (`taught` | `ai_proposed`), `confidence`, `source_contribution_id` (nullable); **único `(concept_id, language, normalized_term)`** e **índice de búsqueda (no único) `(language, normalized_term)`**: el mismo término en un idioma puede existir para varios conceptos (ambigüedad legítima), y un concepto puede tener varios alias por idioma (§7).
 - `knowledge_claims` — `id`, `subject_concept_id`, `relation`, `object_concept_id` (nullable), `object_value` (texto/JSONB nullable; exactamente uno de los dos), `value_language` (BCP 47 nullable; idioma del literal cuando `object_value` es texto, para poder responder conservando el significado en otro idioma), `claim_type`, `status`, `confidence`, `source_count`, `qualifiers` (JSONB de contexto/marco: instrumento, actividad, lugar…), `polarity` (`affirm` | `deny`), `created_at`, `updated_at`. Índices `(subject_concept_id, relation)` y `(relation, object_concept_id)` (consulta inversa). S2d: los predicados canónicos (`is_a`, `can`, `has_part`, `uses`, `lives_in`, `located_in`, `made_of`, `causes`, `has_quantity_*`, `has_property`, `related_to`) y los conceptos de acción/propiedad comparten el mismo esquema; `qualifiers` y `polarity` separan contextos y negaciones sin mezclar.
-- `contributions` — `id`, `actor_type` (`visitor` | `user`, ampliable), `session_ref` (referencia opaca, sin PII), `language` (BCP 47 con script cuando aplique, p. ej. `zh-Hant`), `contribution_type` (`teaching` | `question` | `care` | …), `status` (estado de moderación), `original_text` (texto íntegro de la aportación **cuando se utiliza para enseñar** —obligatorio en ese caso y vinculado vía `claim_sources`/`source_contribution_id` a lo que originó—; vacío en preguntas/cuidado, que no se conservan indiscriminadamente), `created_at`. Retención y plazos: pendientes de definir antes de producción pública (§14/§17 P-10); no almacenar información personal innecesaria.
+- `contributions` — `id`, `actor_type` (`visitor` | `user`, ampliable), `session_ref` (referencia opaca, sin PII), `language` (BCP 47 con script cuando aplique, p. ej. `zh-Hant`), `contribution_type` (`teaching` | `question` | `care` | …), `status` (estado de moderación; incluye `withdrawn` cuando staff retira las aportaciones de una cuenta, v0.7), `original_text` (texto íntegro de la aportación **cuando se utiliza para enseñar** —obligatorio en ese caso y vinculado vía `claim_sources`/`source_contribution_id` a lo que originó—; vacío en preguntas/cuidado, que no se conservan indiscriminadamente), `created_at`. Retención y plazos: pendientes de definir antes de producción pública (§14/§17 P-10); no almacenar información personal innecesaria.
 - `claim_sources` — `id`, `claim_id`, `contribution_id`, `created_at` (procedencia, §7).
 - `memories` — `id`, `kind` (`learning` | `milestone` | `discovery` | `daily`…), `description`, `language`, `importance`, `event_date`, `created_at`; relación N:M `memory_concepts` separada.
 - `ai_invocations` — `id`, `provider`, `model`, `operation`, `language` (BCP 47 de la interacción, para medir coste/cuota por idioma, §10), `input_tokens`, `output_tokens`, `estimated_cost_usd`, `cost_kind`, `latency_ms`, `status`, `error_code`, `created_at` (§10).
-- **Cuentas y conversaciones (implementado en Fase 3):** `users` (`accounts.User`: email único normalizado como `USERNAME_FIELD`, `email_verified_at`, `ui_language`, `preferred_content_language`, `initiative_level`), `email_tokens` (solo hash SHA-256 del secreto, propósito, caducidad, `used_at`), `conversations` (`owner`, título, `content_language`, `archived_at`), `conversation_messages` (`role`, `kind`, `content`, `language`, `outcome`, concepto/origen, `origin_contribution` FK interna `SET_NULL`), `message_operations` (idempotencia `(user, conversation, idempotency_key)`, hash de payload, estado `processing|memory_recorded|completed|failed`). `submitted_by` en `contributions` es FK `SET_NULL`: la baja de cuenta no borra conocimiento colectivo.
+- **Cuentas y conversaciones (implementado en v0.6):** `users` (`accounts.User`: email único normalizado como `USERNAME_FIELD`, `email_verified_at`, `ui_language`, `preferred_content_language`, `initiative_level`), `email_tokens` (solo hash SHA-256 del secreto, propósito, caducidad, `used_at`), `conversations` (`owner`, título, `content_language`, `archived_at`), `conversation_messages` (`role`, `kind`, `content`, `language`, `outcome`, concepto/origen, `origin_contribution` FK interna `SET_NULL`), `message_operations` (idempotencia `(user, conversation, idempotency_key)`, hash de payload, estado `processing|memory_recorded|completed|failed`). `submitted_by` en `contributions` es FK `SET_NULL`: la baja de cuenta no borra conocimiento colectivo.
 - `user_memories` — **memoria privada por usuario (§7.6, v0.6):** `id`, `owner` (FK a `accounts.User`, CASCADE), `entity_key` (entidad normalizada, p. ej. `user`, `pet:toby`), `fact_type` (catálogo cerrado del backend, p. ej. `user.name`, `user.pet.name`, `user.pet.breed`, `user.like`), `value_text`, `value_language` (BCP 47 nullable), `confidence`, `source_message` (FK nullable a mensaje de origen), `valid_from`/`valid_to` (supersesión; un hecho vigente por `(owner, entity_key, fact_type)`), `created_at`, `updated_at`. Nunca se lee para otra cuenta; borrar conversación de origen borra el recuerdo derivado; borrar cuenta borra todo.
 - `pending_questions` — **curiosidad (§8.1, v0.6/S3):** `id`, `conversation` (FK, CASCADE), `owner` (FK), `gap_type` (`missing_quantity_or_object` | `unknown_term` | `ambiguous_term` | `missing_alias_language` | `missing_private_fact`), `status` (`pending` | `answered` | `dismissed` | `expired`), `subject_concept` (FK nullable), `relation`/`attribute` (nullable), `language`, `question_text`, `context` (JSONB del hueco: claim, término, candidatos, hecho privado…), `asked_at`, `expires_at`, `attempts`, `answered_by_message` (FK nullable), `resolved_at`, `created_at`. Como máximo una `pending` viva por conversación (constraint parcial); también sirve de historial anti-repetición y métrica (respondidas/caducadas). `conversation_messages` añade `follow_up_question` (máx. 1 por respuesta).
 - **Voz:** el audio **no tiene tabla** — es efímero y nunca se persiste (§10.2/§14). Los metadatos de uso del sidecar (latencia, duración de audio, resultado) se registran sin contenido y sin audio.
@@ -821,7 +825,14 @@ concretan al implementar la Fase 1 con Django.
   Conversar por texto o voz, tener conversaciones, recuerdos privados y memoria privada
   exige cuenta (registrada; enseñar a la memoria colectiva sigue exigiendo email
   verificado). El dueño de todo recurso privado se deriva siempre de `request.user`
-  (UUID ajeno ⇒ 404); nunca del payload.
+  (UUID ajeno ⇒ 404); nunca del payload. Una prueba limitada y desactivable de preguntas
+  sin cuenta (sin memoria ni enseñanza, con throttle y sin persistir texto) puede
+  habilitarse como experimento aprobado, documentado en §17 P-08.
+- **Transparencia de IA (v0.7):** Meli es una inteligencia artificial, no una persona ni
+  un profesional. La interfaz lo indica de forma clara y persistente desde el primer
+  uso (aviso visible en la conversación, no solo en letra pequeña), el autoconocimiento
+  responde de forma determinista si se le pregunta, y los términos lo recogen. Aplica
+  la obligación de transparencia de la UE vigente desde el 2 de agosto de 2026 (§3.15).
 - **Anti-abuso:** rate-limit por IP/sesión en endpoints de enseñanza y conversación,
   registro de invocaciones de IA (§10), y el AI Provider nunca es llamado para acciones
   de cuidado ni animaciones. La voz tiene throttle propio por cuenta y límites de
@@ -836,7 +847,15 @@ concretan al implementar la Fase 1 con Django.
   concretos y cobertura por idioma: pendientes (§17 P-09); un idioma sin moderación
   adecuada no se declara soportado. La conducción de la conversación y las preguntas
   de curiosidad pasan siempre por el mismo pipeline moderado (una pregunta de Meli no
-  es una puerta trasera).
+  es una puerta trasera). **Crisis (v0.7):** ante autolesión detectada, la respuesta es
+  una plantilla determinista de apoyo y derivación con recursos de emergencia (0 IA),
+  no un rechazo genérico; el texto de crisis no se guarda como conocimiento. La
+  detección por palabras clave ES/EN no es completa (queda documentada como limitación;
+  la cobertura multilingüe por capas es trabajo futuro del anexo de salud).
+- **Retirada de aportaciones por cuenta (v0.7):** staff puede retirar todo lo aportado
+  por una cuenta; las fuentes retiradas dejan de contar y los claims se recalculan (o
+  pasan a `rejected`/`retracted` si no quedan fuentes activas). No borra historia
+  interna ni expone autoría; es una acción staff auditada (§6.1/P-09).
 - **Voz autogestionada y audio efímero:** STT/TTS solo en el sidecar local (§10.2).
   El audio del micrófono y el sintetizado nunca se escriben a disco, nunca se almacenan
   en PostgreSQL, nunca se incluyen en logs ni en `ai_invocations`, y nunca se envían a
@@ -1039,10 +1058,13 @@ No inventar respuestas a estas cuestiones; resolverlas en su fase o preguntar al
    sigue siendo dato del operador y los valores semilla de personalidad/mood/energía
    siguen provisionales (P-06 parcial).
 7. **P-07 Umbrales de memoria:** confianza inicial, aceptación, disputa y refuerzo por fuentes (§8); deltas y límites de personalidad (§9); valores iniciales de los topes de curiosidad (§8.1). Ajuste empírico tras Fase 2/4.
-8. **P-08 Identidad y comunidad (resuelto en v0.6):** cuenta con email verificado
+8. **P-08 Identidad y comunidad (v0.6, ampliado en v0.7):** cuenta con email verificado
    (`accounts.User`), sesión propia, conversaciones privadas; **sin cuenta no se
    habla** (solo presentación); enseñar a la memoria colectiva exige email verificado.
-   Visitor anónimo con sesión opaca queda descartado para el producto actual.
+   Visitor anónimo con sesión opaca queda descartado para el producto actual. **Excepción
+   experimental v0.7:** `TRIAL_ASK_ENABLED=true` permite 1–2 preguntas de prueba sin
+   cuenta (sin memoria, sin enseñar, sin voz, con throttle por IP/sesión y sin persistir
+   texto) para medir fricción en la beta; apagada por defecto y reversible.
 9. **P-09 Moderación:** herramienta/listas, umbrales y cola de revisión (admin interno
    protegido o endpoint autenticado mínimo, nunca público) para `pending_review` y para
    retirar conocimiento aceptado erróneo/ilegal; cobertura por idiomas objetivo de §7 de

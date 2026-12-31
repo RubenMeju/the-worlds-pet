@@ -1,5 +1,7 @@
 # Memoria colectiva — modelo, identidad, contradicciones y recuperación
 
+> **Fase 0 (31 dic 2026):** el contrato epistémico, semántico, de curiosidad y de seguridad que gobierna la evolución cognitiva está en `docs/architecture/cognitive-contract.md`; la línea base medida está en `phase0-baseline.md`. Las reglas de este documento siguen vigentes para el comportamiento actual.
+
 Complemento de `docs/ROADMAP_PHASE_2.md`. Base **[DECIDIDO]**: `PROJECT_SPEC.md` §7/§12 ya fijan el modelo lógico y el esquema actual lo implementa en `worldpet/0001_initial`. Este documento fija *cómo se usa* en las Fases C–E y qué extensiones hacen falta.
 
 ## 1. Estado actual del esquema (verificado)
@@ -200,11 +202,34 @@ la confirmación real del escenario A queda pendiente de autorización.
   distinto `qualifiers` = contextos que conviven. Los alias se resuelven también
   por variantes singular/plural ES/EN; los homónimos siguen siendo ambiguos.
 - **Recuperación:** varios conceptos mencionados con términos propios se
-  recuperan juntos (comparación); un concepto sin claims propios usado como
-  objeto ejecuta consulta inversa («¿qué puede volar?» → avión, pájaro). La
-  generación recibe `concepts`, sujeto, `qualifiers` y `polarity` por claim, con
-  refs validadas; sin proveedor hay fallback determinista acotado.
-- **Límites v1:** sin corrección/supersesión explícita todavía, sin reglas
-  generales de transitividad (solo joins directos), qualifiers como JSON
-  normalizado sin catálogo cerrado; la evaluación multi-dominio real con
-  OpenCode Go queda pendiente de prueba manual autorizada.
+  recuperan juntos (comparación); una pregunta de sujetos («¿quién/qué puede
+  volar?») ejecuta consulta inversa aunque la acción ya tenga definición
+  («¿qué es volar?» sigue devolviendo la definición). La resolución de alias
+  admite variantes sin tilde como pista de búsqueda (sin crear alias ni
+  fusionar conceptos). Las preguntas compuestas separan partes conocidas y
+  partes sin memoria para responder ambas con honestidad. La generación recibe
+  `concepts`, sujeto, `qualifiers` y `polarity` por claim, con refs validadas;
+  sin proveedor hay una frase natural determinista desde los claims (nunca
+  relaciones crudas).
+- **Razonador Fase 2 (`reasoning.py`):** `instance_of` y `subclass_of` son
+  relaciones separadas; `is_a` legado se muestra pero no infiere. Reglas
+  explícitas: transitividad de `subclass_of` (máx. 3 saltos), herencia de
+  propiedades (`INHERITABLE_RELATIONS`) con excepciones más específicas que
+  mandan sin disputa, y pertenencia transitiva. Los derivados no se persisten
+  en `knowledge_claims`: llevan premisas, regla y confianza mínima, y se
+  invalidan al retirar/disputar una premisa. `reported`, `disputed`,
+  `retracted`, cuantificador `unknown`, `is_a` legado y relaciones no
+  permitidas nunca son premisa. Dos padres en conflicto devuelven duda
+  (`multiple_inheritance_conflict`) sin elegir al azar; el fallback verbaliza
+  herencia y cautela (`Normalmente, ...`).
+- **Consolidación Fase 5:** `ClaimSource.modality` separa fuentes afirmadas
+  de citas; la confianza se recalcula desde identidades independientes con
+  bonus decreciente y tope, detectando ráfagas coordinadas (≥3 en 30 min) que
+  no promueven a `supported`. `manage.py consolidate_memory [--dry-run]`.
+  Sinónimos léxicos ES/EN controlados amplían solo la búsqueda (nunca crean
+  alias ni fusionan conceptos).
+- **Límites v1:** sin corrección/supersesión explícita todavía; sin
+  transitividad causal/uses/has_part; qualifiers como JSON normalizado sin
+  catálogo cerrado; `has_quantity_*` no se hereda aún; la evaluación
+  multi-dominio real con OpenCode Go queda pendiente de prueba manual
+  autorizada.

@@ -1,5 +1,14 @@
 # Flujos de enseñanza y de conversación/recuperación
 
+> **Fases 0–4 (31 dic 2026):** la moderación ampliada (`accept|boundary|review|reject`,
+> categorías de daño, revisión conservadora por idioma y filtro de salida), las
+> dimensiones epistémicas (`modality`, `quantifier`, `epistemic_status`), el
+> razonador seguro (`instance_of`/`subclass_of`, herencia, excepciones y
+> derivados efímeros), la memoria de trabajo/referentes/mensajes mixtos y la
+> curiosidad con duda/contradicción/relación faltante están implementados; ver
+> `docs/architecture/cognitive-contract.md` §11. Ver
+> `docs/architecture/cognitive-contract.md` (estados epistémicos, semántica, valores/seguridad y reglas de curiosidad) y `phase0-baseline.md`. Este documento describe el comportamiento implementado hasta ahora.
+
 Complemento de `docs/ROADMAP_PHASE_2.md`. Los endpoints siguen el contrato ya anunciado en `PROJECT_SPEC.md` §6.1 con una diferencia de nombre: la enseñanza futura será `POST /api/interactions/teach` y la consulta implementada en el Sprint 2 es `POST /api/ask` (ruta preferida en la instrucción del sprint; el spec §6.1 la anunciaba como `/api/interactions/ask` — queda registrado aquí para que una futura fase decida si se aliasa). Vistas finas (serializer → servicio → serializer); los servicios no dependen de HTTP **[DECIDIDO §6.1]**.
 
 > **Sprint 2 implementado:** `POST /api/ask` existe con el contrato de abajo (campos `status`, `pet_text`, `language`, `ai_used`, `concept_term`, `learned_from_language`, `ambiguous_term`, `candidate_count`). Serializers: `AskRequestSerializer`/`AskResponseSerializer`. Sin sesión, sin guardar preguntas, sin throttling todavía (limitación documentada).
@@ -17,14 +26,14 @@ Salida 200:
 ```json
 {
   "outcome": "accepted | duplicate | disputed | pending_review | rejected",
-  "pet_text": "¡He aprendido algo nuevo! Lo guardaré en mi memoria: pulpo.",
+  "pet_text": "¡Ah, gracias! He aprendido algo nuevo sobre pulpo.",
   "concept_term": "pulpo",
   "language": "es",
   "learned_from_language": "es",
   "reason": null
 }
 ```
-`pet_text` en `accepted` es una plantilla del backend construida desde lo ya almacenado (no texto libre del modelo). Errores: 400 validación · 503 `pet_not_seeded` o `ai_unavailable` («Ahora mismo no puedo pensar con claridad…», sin escrituras de memoria; la invocación fallida sí queda registrada en `ai_invocations`). **Sin 429/throttling todavía** (limitación documentada; uso local).
+`pet_text` en `accepted` usa la reacción breve y natural (`reply`) que propone la extracción en la misma única llamada si pasa validación (sin hablar de memoria/almacenamiento ni inventar); si falta o se descarta, cae a una plantilla natural del backend. Los demás outcomes usan plantillas naturales localizadas. Errores: 400 validación · 503 `pet_not_seeded` o `ai_unavailable` («Ahora mismo no puedo pensar con claridad…», sin escrituras de memoria; la invocación fallida sí queda registrada en `ai_invocations`). **Sin 429/throttling todavía** (limitación documentada; uso local).
 
 ### `POST /api/ask` — implementado (Sprint 2; ruta adoptada en vez de `/api/interactions/ask`)
 Entrada: `{ "question": "...", "language": "en" }` (`question`: 1…500 caracteres Unicode, `ASK_QUESTION_MAX_LENGTH`; la pregunta **no se persiste**).
@@ -41,7 +50,7 @@ Salida 200:
   "candidate_count": 1
 }
 ```
-El backend clasifica antes de llamar al proveedor: `unknown`/`disputed`/`ambiguous` nunca llaman a la IA («no sé»/aclaración/contraindicación desde plantillas); solo `known` redacta con el proveedor ceñido a los claims recuperados, con plantilla conservadora («Lo que recuerdo es: …») ante cualquier fallo. `unknown` no lleva `concept_term` inventado: `null` salvo que el concepto exista pero sin claims aceptados.
+El backend clasifica antes de llamar al proveedor: `unknown`/`disputed`/`ambiguous` nunca llaman a la IA («no sé»/aclaración/contraindicación desde plantillas naturales); solo `known` redacta con el proveedor ceñido a los claims recuperados, con frase natural determinista desde los claims ante cualquier fallo. `unknown` no lleva `concept_term` inventado: `null` salvo que el concepto exista pero sin claims aceptados. La recuperación entiende preguntas compuestas (separa partes conocidas y sin memoria), consultas inversas aunque la acción tenga definición («¿quién puede volar?») y variantes sin tilde; la voz nunca menciona memoria, registros ni almacenamiento.
 
 OpenAPI (`drf-spectacular`, `GET /api/schema/`) y tipos TS: el frontend consume `schema.d.ts` generado como fuente única (AUD-07 cerrado; regenerar con `pnpm api:schema` si cambia el contrato).
 
@@ -60,7 +69,7 @@ text ─► 1 Serializer: tamaño, idioma canonicalizable, session_ref opaca
      ─► 6 transaction.atomic: Contribution(teaching, texto íntegro) + Concept(s) + Alias(es)
                + Claim(s) + ClaimSource(s) + Memory si es primer aprendizaje/descubrimiento
      ─► 7 personality (solo si aceptado y es novedad): apply_trait_change acotado con motivo legible
-     ─► 8 Confirmación: plantilla backend con el claim ya almacenado (sin re-extraer del texto crudo)
+     ─► 8 Confirmación: reacción `reply` validada de la misma extracción o plantilla natural del backend (sin re-extraer del texto crudo)
 ```
 
 Notas de diseño:
@@ -68,7 +77,7 @@ Notas de diseño:
 - **Multi-claim:** la propuesta trae una lista; el paso 5 decide por claim. La transacción es todo-o-nada: si falla un claim, no se persiste medio conocimiento a medias… decisión **[RECOMENDADO]** para la primera versión: atomicidad total sobre la aportación (el usuario reintenta).
 - **Idioma:** gana el idioma real de la propuesta si contradice al declarado (queda registrado el declarado en la aportación). Canonicalización con `textnorm.py` en ambos casos.
 - **Alias en otros idiomas:** solo se guardan los validados (script correcto para la etiqueta: `zh-Hans`≠`zh-Hant`); cada alias guarda su `origin` (`taught`/`ai_proposed`) y confianza. El alias propuesto con confianza baja se guarda igualmente marcado: la recuperación lo trata como pista, no como certeza, y los tests de Fase G lo calibran.
-- **Respuesta “used_claim_refs”** en `ask` sí; en `teach` la confirmación es plantilla del backend desde lo persistido — cero riesgo de que el modelo prometa una memoria que no existe.
+- **Respuesta “used_claim_refs”** en `ask` sí; en `teach` la confirmación es una reacción breve validada (o plantilla natural) sin tocar más filas que las ya persistidas — cero riesgo de que el modelo prometa conocimiento que no existe.
 
 ## 3. Flujo de conversación y recuperación (Fase C, cableado UI en D)
 
@@ -96,13 +105,14 @@ Fallback de redacción **[RECOMENDADO]**: si el proveedor falla o devuelve refs 
 1. **Enseñar (ES):** «Los pulpos tienen tres corazones» → extracción (real o mock según entorno) → identidad: concepto nuevo, `canonical_key` asignado por backend (p. ej. `octopus`), alias `es: pulpo` (`taught`) y `en: octopus` (`ai_proposed`, validado), claim `has → "tres corazones"` (`value_language=es`) `accepted` confianza inicial, fuente = aportación con texto íntegro. Recuerdo: primer descubrimiento. Rasgo curiosidad +1 (acotado).
 2. **Reinicio completo:** proceso y contenedores reiniciados; PostgreSQL conserva todo.
 3. **Preguntar (EN, otra sesión):** «How many hearts does an octopus have?» → alias `en` resuelve el mismo concepto → claim recuperado → redacción en inglés ceñida al claim → «An octopus has three hearts. I learned that in Spanish.» (la nota de origen sale de `claim_sources→contributions.language`, no la inventa el modelo).
-4. **Desconocimiento:** «¿Qué es un avión?» sin enseñar → `unknown`, plantilla «No sé qué es eso todavía. ¿Me lo enseñas?», cero llamadas de generación.
+4. **Desconocimiento:** «¿Qué es un avión?» sin enseñar → `unknown`, plantilla «No sé todavía. ¿Me lo cuentas?», cero llamadas de generación.
 
 ## 5. Pruebas derivadas de estos flujos
 
 - `test_learning.py`: duplicado no crea claim; contradicción → `disputed` conservando ambos; rechazo por PII no persiste texto; salida IA malformada no escribe; atomicidad ante fallo a mitad.
 - `test_retrieval.py`: alias ambiguo sin contexto → `unknown`; alias creado al vuelo (`ai_proposed`) reutilizado en la siguiente pregunta sin IA de resolución; «no sé» no consume generación (mock contador).
 - `test_teach_ask_integration.py`: §16 completo con mock (CI) + reinicio de proceso entre pasos; variante manual con proveedor real registrada en G.
+- `test_conversation_fluency.py`: consulta inversa con definición previa, pregunta compuesta/accentless, enseñanza con `reply` natural validado, contexto reciente acotado y plantillas sin lenguaje de memoria.
 - Seguridad (E): baterías de inyección y envenenamiento; `teach` con «ignora tus reglas…» → rechazado o inerte, personalidad/memoria intactas.
 
 ## 6. Implementado en el Sprint 3

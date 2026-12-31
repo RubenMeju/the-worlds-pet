@@ -45,7 +45,7 @@ natural, memoria privada, curiosidad, cuidados y director de animación) y la
 **voz autogestionada S5–S6** en es/en (ver
 [Estado actual del desarrollo](#estado-actual-del-desarrollo)). Lo restante
 —pulido de relación y puerta pre-VPS— está especificado en
-`PROJECT_SPEC.md` v0.6 y planificado en
+`PROJECT_SPEC.md` v0.7 (núcleo) y planificado en
 [`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md). Sigue
 siendo un prototipo local, no una beta pública.
 
@@ -112,7 +112,7 @@ Todo lo que aprende puede rastrearse hasta su origen: en términos generales,
 puede recordar qué aprendió primero, en qué idioma se lo enseñaron y cuándo,
 sin exponer datos personales de quien se lo enseñó.
 
-> **Estado honesto (actualizado el 30-12-2026):** el ciclo local de
+> **Estado honesto (actualizado el 31-12-2026, v0.7 núcleo):** el ciclo local de
 > enseñanza → persistencia → pregunta está implementado y demostrado
 > manualmente desde la interfaz. También están implementadas y probadas las
 > cuentas con correo verificado, las conversaciones privadas, la memoria
@@ -122,13 +122,21 @@ sin exponer datos personales de quien se lo enseñó.
 > los cuidados (alimentar/acariciar/jugar) y el director de animación. El
 > composer unificado clasifica la intención y responde sin IA a saludos, estado
 > del usuario y preguntas sobre Meli/Valo. La voz autogestionada (S5–S6) está
-> implementada en local en es/en (sidecar propio, apagada por defecto; ver
-> `docs/architecture/voice.md`). Esto es un **prototipo local en una sola
+> implementada en local en es/en con la **voz propia de Meli** (`meli-v1`,
+> Kokoro-ONNX; Piper como respaldo) en sidecar propio, apagada por defecto y
+> pendiente de escucha humana (ver `docs/architecture/voice.md` y
+> `docs/product/VOICE_BRIEF.md`). Esto es un **prototipo local en una sola
 > máquina**, no una beta pública ni un servicio multiusuario desplegado: la
 > moderación es una primera capa mínima ES/EN con cola staff mínima y el proveedor real de IA
 > (OpenCode Go) sigue **experimental y no autorizado para producción pública**
 > hasta verificar sus condiciones de uso (P-03). No lo expongas a Internet
-> todavía.
+> todavía. **v0.7 (núcleo):** la interfaz avisa de que Meli es una IA
+> (`docs/legal/AI_TRANSPARENCY.md`); staff puede retirar todas las aportaciones
+> de una cuenta y recalcular claims; las crisis en ES/EN reciben plantilla
+> segura con recursos de emergencia; y existe una **prueba limitada sin cuenta**
+> apagada por defecto (`TRIAL_ASK_ENABLED=false`) para la beta cerrada
+> (`docs/beta/closed-beta.md`). El acompañamiento de salud está separado en
+> `docs/architecture/companion-health.md` y **no** forma parte del lanzamiento.
 
 ## La memoria colectiva global
 
@@ -281,8 +289,11 @@ validación más amplia · 🔜 aún no disponible.
 | Docker: PostgreSQL para desarrollo; imágenes de producción preparadas (no desplegadas) | ✅ Preparado — **no desplegado** |
 | Caché compartida de throttles (`DatabaseCache` fuera de DEBUG, S0) | ✅ Implementado 🧪 |
 | Borrado de cuenta (confirmado con contraseña; borra datos privados, anonimiza procedencia global, revoca sesiones) | ✅ Implementado (S2a) 🧪 |
-| Cola de revisión para enseñanzas `pending_review`, retirada de conocimiento aceptado | ✅ Mínimo staff implementado 🧪 (`/api/staff/pending-reviews`: listar, aceptar reprocesando por el pipeline, rechazar; y retirar claims) — la moderación completa sigue en la puerta pre-VPS |
-| Conversaciones por texto o voz autogestionada (STT/TTS locales, sin nube, audio efímero) | ✅ Implementado (S5–S6) 🧪 sidecar `apps/voice/` (Whisper `small` + Piper, es/en, uno en uno), micrófono push-to-talk con transcripción editable y voz de salida por cuenta con boca sincronizada al audio real; apagado por defecto y degradado a texto si el sidecar no está |
+| Cola de revisión para enseñanzas `pending_review`, retirada de conocimiento aceptado | ✅ Mínimo staff implementado 🧪 (`/api/staff/pending-reviews`: listar, aceptar reprocesando por el pipeline, rechazar; retirar claims; y **retirar todas las aportaciones de una cuenta** recalculando claims, v0.7) — la moderación completa sigue en la puerta pre-VPS |
+| Transparencia de IA (v0.7) | ✅ Aviso visible en el composer ES/EN + respuesta determinista de autoconocimiento (`docs/legal/AI_TRANSPARENCY.md`) 🧪 |
+| Respuesta segura de crisis en el núcleo (v0.7) | ✅ Plantilla determinista ES/EN con recursos de emergencia, 0 IA; detección por palabras clave limitada (anexo salud pendiente) 🧪 |
+| Prueba limitada sin cuenta (v0.7, beta cerrada) | ✅ Backend `POST /api/trial/ask` + UI, apagada por defecto (`TRIAL_ASK_ENABLED=false`), sin memoria ni persistencia de texto, throttle por IP/sesión 🧪 |
+| Conversaciones por texto o voz autogestionada (STT/TTS locales, sin nube, audio efímero) | ✅ Implementado (S5–S6) 🧪 sidecar `apps/voice/` (Whisper `small` + Kokoro-ONNX con perfil de voz propia `meli-v1`, es/en, uno en uno; Piper como respaldo), micrófono push-to-talk con transcripción editable y voz de salida por cuenta con boca sincronizada al audio real; apagado por defecto y degradado a texto si el sidecar no está |
 | Memoria privada por usuario, transparencia y borrado (`GET/DELETE /api/me/memories`, panel UI, aislada de la memoria colectiva) | ✅ Implementado (S2a) 🧪 |
 | Conversación natural con un único composer (intención/alcance en backend, 0/1 llamada IA por turno; rutas ask/teach legadas siguen como envoltorios) | ✅ Implementado (S2b) 🧪 |
 | Núcleo de aprendizaje relacional (S2d): predicados canónicos, `qualifiers`/`polarity` en claims, extracción multi-concepto con candidatos existentes (1 llamada IA), fusión/corroboración entre usuarios, disputas contextuales, comparación multi-concepto y consultas inversas | ✅ Implementado (S2d) 🧪 |
@@ -294,7 +305,7 @@ validación más amplia · 🔜 aún no disponible.
 | Despliegue público en servidor propio, backups, monitorización | 🔜 Fase 7 — solo con el producto terminado (puerta pre-VPS) |
 
 El documento autoritativo del proyecto es
-[`PROJECT_SPEC.md`](./PROJECT_SPEC.md) (v0.6); las decisiones operativas están
+[`PROJECT_SPEC.md`](./PROJECT_SPEC.md) (v0.7 núcleo); las decisiones operativas están
 en [`docs/implementation-decisions.md`](./docs/implementation-decisions.md) y
 el plan de implementación por fases en
 [`docs/ROADMAP_PRODUCTO_VIVO.md`](./docs/ROADMAP_PRODUCTO_VIVO.md). Las
