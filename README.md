@@ -279,7 +279,7 @@ validación más amplia · 🔜 aún no disponible.
 | Docker: PostgreSQL para desarrollo; imágenes de producción preparadas (no desplegadas) | ✅ Preparado — **no desplegado** |
 | Caché compartida de throttles (`DatabaseCache` fuera de DEBUG, S0) | ✅ Implementado 🧪 |
 | Borrado de cuenta (confirmado con contraseña; borra datos privados, anonimiza procedencia global, revoca sesiones) | ✅ Implementado (S2a) 🧪 |
-| Cola de revisión para enseñanzas `pending_review`, retirada de conocimiento aceptado | 🔜 Pendiente (puerta pre-VPS) — **solo local por ahora** |
+| Cola de revisión para enseñanzas `pending_review`, retirada de conocimiento aceptado | ✅ Mínimo staff implementado 🧪 (`/api/staff/pending-reviews`: listar, aceptar reprocesando por el pipeline, rechazar; y retirar claims) — la moderación completa sigue en la puerta pre-VPS |
 | Conversaciones por texto o voz autogestionada (STT/TTS locales, sin nube, audio efímero) | 🔜 Planificado (S5–S6); el texto ya está completo |
 | Memoria privada por usuario, transparencia y borrado (`GET/DELETE /api/me/memories`, panel UI, aislada de la memoria colectiva) | ✅ Implementado (S2a) 🧪 |
 | Conversación natural con un único composer (intención/alcance en backend, 0/1 llamada IA por turno; rutas ask/teach legadas siguen como envoltorios) | ✅ Implementado (S2b) 🧪 |

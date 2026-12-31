@@ -15,6 +15,7 @@ from accounts.views import (
     verify_resend_view,
 )
 from worldpet.views import (
+    accept_pending_review_view,
     archive_conversation_view,
     ask_view,
     care_view,
@@ -26,9 +27,12 @@ from worldpet.views import (
     list_conversations_view,
     list_messages_view,
     my_memories_view,
+    pending_reviews_view,
     pet_history_view,
     pet_view,
+    reject_pending_review_view,
     teach_view,
+    withdraw_claim_view,
 )
 
 urlpatterns = [
@@ -65,6 +69,19 @@ urlpatterns = [
     path("api/care/<str:action>", care_view, name="care"),
     path("api/ask", ask_view, name="ask"),
     path("api/interactions/teach", teach_view, name="teach"),
+    # Revisión staff interna (saneamiento): solo cuentas is_staff.
+    path("api/staff/pending-reviews", pending_reviews_view, name="staff-pending-reviews"),
+    path(
+        "api/staff/pending-reviews/<uuid:pk>/reject",
+        reject_pending_review_view,
+        name="staff-pending-review-reject",
+    ),
+    path(
+        "api/staff/pending-reviews/<uuid:pk>/accept",
+        accept_pending_review_view,
+        name="staff-pending-review-accept",
+    ),
+    path("api/staff/claims/<uuid:pk>/withdraw", withdraw_claim_view, name="staff-claim-withdraw"),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/conversations", list_conversations_view, name="conversations-collection"),
     path(

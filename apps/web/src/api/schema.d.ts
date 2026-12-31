@@ -13,13 +13,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * @description Preguntar a la mascota (ruta legada, sin persistir conversación).
-         *
-         *     Requiere cuenta (verificada o no). Solo lee la memoria global: no crea
-         *     conocimiento. UNKNOWN/DISPUTED/AMBIGUOUS nunca llaman al proveedor;
-         *     KNOWN redacta con plantilla conservadora ante cualquier fallo.
-         */
+        /** @description Ruta legada soportada (sin persistir conversación). Preferir POST /api/conversations/{id}/messages. */
         post: operations["askPet"];
         delete?: never;
         options?: never;
@@ -350,13 +344,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * @description Enseñar algo a la mascota (ruta legada, sin persistir conversación).
-         *
-         *     Solo cuentas verificadas. Escribe memoria colectiva solo a través del
-         *     servicio `learning` con `submitted_by=request.user`. Si el proveedor
-         *     falla, 503 honesto y ninguna escritura.
-         */
+        /** @description Ruta legada soportada (sin persistir conversación). Preferir POST /api/conversations/{id}/messages. */
         post: operations["teachPet"];
         delete?: never;
         options?: never;
@@ -431,6 +419,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/claims/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Retira un claim aceptado/disputado: estado `rejected`, sin borrar historia. */
+        post: operations["withdrawClaim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/pending-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Cola de revisión: aportaciones `pending_review` (más antiguas primero). */
+        get: operations["listPendingReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/pending-reviews/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Acepta reprocesando el texto original por el pipeline normal.
+         *
+         *     Nunca escribe memoria a mano: `learning.teach_pet(force_reprocess=True)`
+         *     vuelve a moderar/extraer/deduplicar. Si el reproceso sigue en revisión,
+         *     la aportación original permanece en cola (y la fila duplicada que crea
+         *     el reproceso se borra para no duplicar la cola); si el proveedor falla,
+         *     503 sin cambios.
+         */
+        post: operations["acceptPendingReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/pending-reviews/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Rechaza una aportación en cola: no crea ni toca conocimiento. */
+        post: operations["rejectPendingReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -482,6 +546,13 @@ export interface components {
         ChangePassword: {
             current_password: string;
             new_password: string;
+        };
+        ClaimWithdrawResponse: {
+            /** Format: uuid */
+            id: string;
+            status: string;
+            relation: string;
+            claim_type: string;
         };
         ConceptList: {
             count: number;
@@ -612,6 +683,9 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        NotFoundDetail: {
+            detail: string;
+        };
         /** @enum {unknown} */
         NullEnum: null;
         /**
@@ -630,6 +704,28 @@ export interface components {
             ui_language?: (components["schemas"]["UiLanguageEnum"] | components["schemas"]["NullEnum"]) | null;
             preferred_content_language?: string | null;
             initiative_level?: components["schemas"]["InitiativeLevelEnum"];
+        };
+        /**
+         * @description Aportación en cola de revisión. Solo visible para staff: incluye el
+         *     texto original conservado y la procedencia interna (nunca pública).
+         */
+        PendingReview: {
+            /** Format: uuid */
+            id: string;
+            language: string;
+            contribution_type: string;
+            status: string;
+            original_text?: string | null;
+            /** Format: uuid */
+            submitted_by?: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        PendingReviewList: {
+            count: number;
+            limit: number;
+            offset: number;
+            results: components["schemas"]["PendingReview"][];
         };
         Personality: {
             curiosity: number;
@@ -675,6 +771,13 @@ export interface components {
             token: string;
             new_password: string;
         };
+        ReviewActionResponse: {
+            /** Format: uuid */
+            id: string;
+            status: string;
+            outcome?: string | null;
+            concept_term?: string | null;
+        };
         SendMessageRequest: {
             kind?: components["schemas"]["KindEnum"];
             content: string;
@@ -687,6 +790,9 @@ export interface components {
             assistant_message: components["schemas"]["MessageOut"];
             replayed?: boolean;
             intent?: string;
+        };
+        StaffError: {
+            error: string;
         };
         /**
          * @description * `known` - known
@@ -1481,6 +1587,128 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PetHistoryEntry"][];
+                };
+            };
+        };
+    };
+    withdrawClaim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimWithdrawResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotFoundDetail"];
+                };
+            };
+        };
+    };
+    listPendingReviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingReviewList"];
+                };
+            };
+        };
+    };
+    acceptPendingReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewActionResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotFoundDetail"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeachUnavailable"];
+                };
+            };
+        };
+    };
+    rejectPendingReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewActionResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotFoundDetail"];
                 };
             };
         };

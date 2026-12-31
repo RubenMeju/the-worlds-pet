@@ -427,6 +427,7 @@ def send_message(
         except Exception:
             _mark_failed(operation)
             raise
+        retrieval.record_successful_answer(answer)
         return SendOutcome(
             conversation,
             user_message,

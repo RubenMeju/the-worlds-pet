@@ -132,3 +132,26 @@ manualmente** (esta sesión con proveedor real). Sigue **pendiente**: beta
 pública/multiusuario, throttling y autenticación, moderación completa
 (P-09), matriz sistemática de idiomas con proveedor real y autorización de
 OpenCode Go para público (P-03).
+
+## 8. Revisión staff de `pending_review` y retirada (saneamiento, 31-12-2026)
+
+Las aportaciones que el pipeline deja en `pending_review` (confianza baja,
+concepto ambiguo, hecho personal sin validar…) tienen resolución staff
+mínima en `/api/staff/...` (solo `is_staff`, sesión con CSRF y throttle
+`staff_review`; nunca pública):
+
+- `GET /api/staff/pending-reviews` — cola paginada (más antiguas primero),
+  con texto original conservado y procedencia interna.
+- `POST .../{id}/reject` — marca `rejected`; no crea ni toca conocimiento.
+- `POST .../{id}/accept` — **reprocesa** el texto original por el pipeline
+  normal (`learning.teach_pet(..., force_reprocess=True)`, que salta solo la
+  idempotencia de reintento): nunca escribe memoria a mano. Si el reproceso
+  sigue en `pending_review`, la aportación original permanece en cola y la
+  fila duplicada del reproceso se borra; si el proveedor falla ⇒ 503 sin cambios.
+- `POST /api/staff/claims/{id}/withdraw` — retira un claim: estado
+  `rejected` sin borrar historia.
+
+Las rutas legadas `POST /api/ask` y `POST /api/interactions/teach` quedan
+como API soportada y marcada como legada en el contrato OpenAPI (§6.1 del
+spec permite esta opción explícita); el camino preferente sigue siendo el
+composer unificado por conversación.

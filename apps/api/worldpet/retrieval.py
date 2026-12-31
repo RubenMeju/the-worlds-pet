@@ -581,3 +581,26 @@ def answer_question(
     base.pet_text = response.text
     base.ai_used = True
     return base
+
+
+def record_successful_answer(answer: AnswerResult) -> None:
+    """Sociabilidad +1 al responder bien desde la memoria (spec §9).
+
+    Lo invocan los servicios de conversación (camino unificado y ruta legada
+    `ask`) tras persistir la respuesta; la evaluación no lo llama. Con los
+    topes diarios de `personality`, alcanzar el tope nunca bloquea la respuesta.
+    """
+    if answer.status is not KnowledgeStatus.KNOWN:
+        return
+    pet = services.get_pet()
+    if pet is None:
+        return
+    try:
+        personality_service.apply_trait_change(
+            pet.personality,
+            "sociability",
+            1,
+            "respondió correctamente una pregunta desde la memoria",
+        )
+    except ValueError:
+        pass

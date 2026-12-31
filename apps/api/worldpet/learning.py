@@ -438,17 +438,28 @@ def teach_pet(
     provider=None,
     session_ref: str | None = None,
     submitted_by=None,
+    force_reprocess: bool = False,
 ) -> TeachResult:
     """Procesa una enseñanza completa. Lanza AIProviderError si la IA falla
-    (sin persistir nada); el endpoint lo traduce a 503 honesto."""
+    (sin persistir nada); el endpoint lo traduce a 503 honesto.
+
+    `force_reprocess` (solo revisión staff de `pending_review`): salta la
+    idempotencia de reintento —la aportación pendiente ya existe como fila—
+    y reprocesa desde el texto original; la deduplicación de claims del
+    pipeline sigue aplicando con normalidad.
+    """
     declared_language = canonicalize_language_tag(language) or "es"
     actor_type = "user" if submitted_by is not None else "visitor"
     if services.get_pet() is None:
         raise RuntimeError("pet_not_seeded")
 
     # Reintento idempotente de la misma identidad: cero coste, cero filas.
-    existing = _already_taught(
-        text, declared_language, submitted_by=submitted_by, session_ref=session_ref
+    existing = (
+        None
+        if force_reprocess
+        else _already_taught(
+            text, declared_language, submitted_by=submitted_by, session_ref=session_ref
+        )
     )
     if existing is not None:
         return TeachResult(

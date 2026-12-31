@@ -237,6 +237,9 @@ REST_FRAMEWORK = {
         # Sprint 5 (constelación): cielo público por IP; el cuerpo además
         # va cacheado 5 min, así que este límite solo corta abuso.
         "constellation_read": "60/min",
+        # Revisión staff (saneamiento): la cola solo la toca personal
+        # autorizado; el límite por cuenta acota el reproceso con IA.
+        "staff_review": "30/min",
     },
 }
 

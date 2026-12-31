@@ -77,9 +77,7 @@ def test_rechazos_sin_escribir_nada(pet):
         ("curiosity", True, "motivo"),
     ]:
         with pytest.raises(ValueError):
-            personality_service.apply_trait_change(
-                pet.personality, trait, delta, reason
-            )
+            personality_service.apply_trait_change(pet.personality, trait, delta, reason)
     assert PersonalityEvent.objects.count() == 0
     assert services.get_pet().personality.curiosity == 50
 
@@ -119,4 +117,43 @@ def test_una_sola_personalidad_global(pet):
     services.initialize_pet()
     again = services.get_pet()
     assert again.personality.pet_id == PET_ID
+    assert PersonalityEvent.objects.count() == 0
+
+
+def test_acertar_una_pregunta_sube_sociabilidad(pet):
+    """§9: ser preguntada y acertar → sociabilidad, con evento auditable."""
+    from conftest import make_auth_api_client
+
+    from worldpet import learning
+
+    learning.teach_pet("Los pulpos tienen tres corazones", language="es", provider=MockAIProvider())
+    assert services.get_pet().personality.sociability == 50
+
+    client = make_auth_api_client("asker-sociable@example.com")
+    response = client.post(
+        "/api/ask",
+        {"question": "¿Cuántos corazones tiene un pulpo?", "language": "es"},
+        format="json",
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "known"
+    reloaded = services.get_pet()
+    assert reloaded.personality.sociability == 51
+    event = PersonalityEvent.objects.get(trait="sociability")
+    assert event.previous_value == 50
+    assert event.new_value == 51
+
+
+def test_no_acertar_no_toca_sociabilidad(pet):
+    from conftest import make_auth_api_client
+
+    client = make_auth_api_client("asker-unknown@example.com")
+    response = client.post(
+        "/api/ask",
+        {"question": "¿Cuántos corazones tiene un pulpo?", "language": "es"},
+        format="json",
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "unknown"
+    assert services.get_pet().personality.sociability == 50
     assert PersonalityEvent.objects.count() == 0

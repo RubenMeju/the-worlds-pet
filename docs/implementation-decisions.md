@@ -1307,3 +1307,36 @@ activo Pip V4. Sin cambios de contrato de producto.
 - **UX móvil:** `.pet-frame` pasa de `min(100%, 15rem, 23dvh)` a
   `min(100%, 17rem, 30dvh)` en ≤44rem (Meli pasa de 194×168 a 253×219 px en
   390×844, sin overflow y con el chat operativo).
+
+### Saneamiento previo a la voz — OpenAPI, higiene y revisión staff (31 dic 2026)
+
+Sin cambios de producto observables salvo la superficie staff interna; la voz
+(S5–S6) queda expresamente para el siguiente plan.
+
+- **Contrato OpenAPI reparado (la CI `contracts` estaba en rojo):**
+  `constellation_view` pasaba `False` como `location` en `OpenApiParameter`
+  (schema con `in: false`, endpoint ausente del `schema.d.ts` commiteado).
+  Corregido con `location=QUERY, required=False`; `schema.d.ts` regenerado
+  por fichero (método de CI) y tipos manuales de la constelación sustituidos
+  por alias a `components`. `GET /api/auth/csrf` entra en el contrato como
+  vista DRF (`getCsrfToken`) conservando cookie CSRF y cuerpo.
+- **Carril OpenAI-compatible comprobado sin gasto:** tests con transporte
+  falso verdes; sin `AI_API_KEY` el arranque falla con error claro y con
+  clave dummy la factoría construye el adaptador. Sin llamada real: la
+  decisión de proveedor público sigue siendo P-03 (puerta pre-VPS).
+- **Timeout de IA unificado a 30 s** (defecto en settings, `.env.example`,
+  compose prod y configs del adaptador), el valor de la demo local verificada
+  (`provider-verification.md` §5). El cliente web mantiene 35 s.
+- **Higiene:** `noUnusedLocals`/`noUnusedParameters` activos en el frontend
+  (8 símbolos muertos eliminados); helper único `pet_not_seeded` y texto
+  único de IA-no-disponible (`conversation_flow.unavailable_text`). La
+  unificación mayor de plantillas por módulo queda diferida de forma explícita.
+- **Personalidad:** sociabilidad +1 al responder bien una pregunta conocida
+  (conversación unificada y ruta legada `ask`, tras persistir; la evaluación
+  no lo invoca). Curiosidad/afectividad ya existían; topes P-07 sin calibrar.
+- **Revisión staff mínima (P-09):** `/api/staff/pending-reviews` (listar,
+  rechazar, aceptar reprocesando con `force_reprocess`) y retirada de claims
+  (`/api/staff/claims/{id}/withdraw`), solo `is_staff` con CSRF y throttle
+  `staff_review`. Detalle en `docs/architecture/teaching-and-conversation-flows.md` §8.
+- **Legado declarado:** `ask`/`teach` quedan como API soportada y marcada
+  como legada en OpenAPI (el spec §6.1 permite la opción explícita).

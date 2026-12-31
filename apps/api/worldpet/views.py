@@ -19,7 +19,7 @@ from rest_framework.decorators import (
     throttle_classes,
 )
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.authentication import CsrfEnforcingSessionAuthentication
@@ -31,18 +31,28 @@ from accounts.throttling import (
     ConstellationReadThrottle,
     HistoryReadThrottle,
     MessagesThrottle,
+    StaffReviewThrottle,
     TeachThrottle,
 )
 
 from . import conversation_flow, learning, retrieval, services
 from . import conversations as conversation_service
 from .ai import AIProviderError, create_ai_provider
-from .models import Concept, Contribution, Conversation, Memory, Personality, UserMemory
+from .models import (
+    Concept,
+    Contribution,
+    Conversation,
+    KnowledgeClaim,
+    Memory,
+    Personality,
+    UserMemory,
+)
 from .serializers import (
     AskRequestSerializer,
     AskResponseSerializer,
     CareRequestSerializer,
     CareResponseSerializer,
+    ClaimWithdrawResponseSerializer,
     ConceptListSerializer,
     ConstellationSerializer,
     ConversationCreateSerializer,
@@ -50,11 +60,15 @@ from .serializers import (
     ConversationTitleSerializer,
     HealthSerializer,
     MessageOutSerializer,
+    NotFoundDetailSerializer,
+    PendingReviewListSerializer,
     PetHistoryEntrySerializer,
     PetNotSeededSerializer,
     PetStateSerializer,
+    ReviewActionResponseSerializer,
     SendMessageRequestSerializer,
     SendMessageResponseSerializer,
+    StaffErrorSerializer,
     TeachRequestSerializer,
     TeachResponseSerializer,
     TeachUnavailableSerializer,
@@ -79,6 +93,10 @@ def _database_ok() -> bool:
 @extend_schema(
     operation_id="teachPet",
     tags=["pet"],
+    description=(
+        "Ruta legada soportada (sin persistir conversación). "
+        "Preferir POST /api/conversations/{id}/messages."
+    ),
     request=TeachRequestSerializer,
     responses={
         200: TeachResponseSerializer,
@@ -137,6 +155,10 @@ def teach_view(request):
 @extend_schema(
     operation_id="askPet",
     tags=["pet"],
+    description=(
+        "Ruta legada soportada (sin persistir conversación). "
+        "Preferir POST /api/conversations/{id}/messages."
+    ),
     request=AskRequestSerializer,
     responses={
         200: AskResponseSerializer,
@@ -173,6 +195,7 @@ def ask_view(request):
         provider=provider,
         user=request.user,
     )
+    retrieval.record_successful_answer(answer)
     body = AskResponseSerializer(
         {
             "status": answer.status.value,
@@ -635,4 +658,159 @@ def constellation_view(request):
             }
         ).data
         cache.set(cache_key, body, CONSTELLATION_CACHE_SECONDS)
+    return Response(body)
+
+
+# --- Revisión staff (saneamiento): cola pending_review y retirada ----------
+# Superficie interna y protegida (§14/P-09): solo `is_staff`, sesión propia
+# con CSRF (CsrfEnforcingSessionAuthentication) y throttle por cuenta.
+# Nunca pública ni alcanzable para cuentas normales.
+
+
+def _pending_review_or_404(pk):
+    return get_object_or_404(Contribution, id=pk, status="pending_review")
+
+
+@extend_schema(
+    operation_id="listPendingReviews",
+    tags=["staff"],
+    responses={200: PendingReviewListSerializer},
+)
+@api_view(["GET"])
+@authentication_classes([CsrfEnforcingSessionAuthentication])
+@permission_classes([IsAdminUser])
+@throttle_classes([StaffReviewThrottle])
+def pending_reviews_view(request):
+    """Cola de revisión: aportaciones `pending_review` (más antiguas primero)."""
+    limit, offset = _pagination(request)
+    queryset = (
+        Contribution.objects.filter(status="pending_review", contribution_type="teaching")
+        .select_related("submitted_by")
+        .order_by("created_at", "id")
+    )
+    count = queryset.count()
+    page = queryset[offset : offset + limit]
+    body = PendingReviewListSerializer(
+        {"count": count, "limit": limit, "offset": offset, "results": page}
+    ).data
+    return Response(body)
+
+
+@extend_schema(
+    operation_id="rejectPendingReview",
+    tags=["staff"],
+    request=OpenApiTypes.NONE,
+    responses={200: ReviewActionResponseSerializer, 404: NotFoundDetailSerializer},
+)
+@api_view(["POST"])
+@authentication_classes([CsrfEnforcingSessionAuthentication])
+@permission_classes([IsAdminUser])
+@throttle_classes([StaffReviewThrottle])
+def reject_pending_review_view(request, pk):
+    """Rechaza una aportación en cola: no crea ni toca conocimiento."""
+    contribution = _pending_review_or_404(pk)
+    contribution.status = "rejected"
+    contribution.save(update_fields=["status"])
+    body = ReviewActionResponseSerializer(
+        {"id": contribution.id, "status": contribution.status, "outcome": "rejected"}
+    ).data
+    return Response(body)
+
+
+@extend_schema(
+    operation_id="acceptPendingReview",
+    tags=["staff"],
+    request=OpenApiTypes.NONE,
+    responses={
+        200: ReviewActionResponseSerializer,
+        404: NotFoundDetailSerializer,
+        409: StaffErrorSerializer,
+        503: TeachUnavailableSerializer,
+    },
+)
+@api_view(["POST"])
+@authentication_classes([CsrfEnforcingSessionAuthentication])
+@permission_classes([IsAdminUser])
+@throttle_classes([StaffReviewThrottle])
+def accept_pending_review_view(request, pk):
+    """Acepta reprocesando el texto original por el pipeline normal.
+
+    Nunca escribe memoria a mano: `learning.teach_pet(force_reprocess=True)`
+    vuelve a moderar/extraer/deduplicar. Si el reproceso sigue en revisión,
+    la aportación original permanece en cola (y la fila duplicada que crea
+    el reproceso se borra para no duplicar la cola); si el proveedor falla,
+    503 sin cambios.
+    """
+    contribution = _pending_review_or_404(pk)
+    if not contribution.original_text:
+        return Response({"error": "missing_original_text"}, status=status.HTTP_409_CONFLICT)
+    try:
+        provider = create_ai_provider()
+    except AIProviderError:
+        provider = None
+    language = contribution.language or "es"
+    try:
+        result = learning.teach_pet(
+            contribution.original_text,
+            language=language,
+            provider=provider,
+            submitted_by=contribution.submitted_by,
+            force_reprocess=True,
+        )
+    except AIProviderError:
+        return Response(
+            {
+                "error": "ai_unavailable",
+                "pet_text": conversation_flow.unavailable_text(language),
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    if result.outcome is learning.TeachOutcome.PENDING_REVIEW:
+        if result.contribution_id is not None and str(result.contribution_id) != str(
+            contribution.id
+        ):
+            Contribution.objects.filter(id=result.contribution_id).delete()
+        new_status = "pending_review"
+    elif result.outcome is learning.TeachOutcome.REJECTED:
+        new_status = "rejected"
+    elif result.outcome is learning.TeachOutcome.DISPUTED:
+        new_status = "disputed"
+    else:  # accepted | duplicate: el pipeline ya corroboró/creó el claim
+        new_status = "accepted"
+    contribution.status = new_status
+    contribution.save(update_fields=["status"])
+    body = ReviewActionResponseSerializer(
+        {
+            "id": contribution.id,
+            "status": new_status,
+            "outcome": result.outcome.value,
+            "concept_term": result.concept_term,
+        }
+    ).data
+    return Response(body)
+
+
+@extend_schema(
+    operation_id="withdrawClaim",
+    tags=["staff"],
+    request=OpenApiTypes.NONE,
+    responses={200: ClaimWithdrawResponseSerializer, 404: NotFoundDetailSerializer},
+)
+@api_view(["POST"])
+@authentication_classes([CsrfEnforcingSessionAuthentication])
+@permission_classes([IsAdminUser])
+@throttle_classes([StaffReviewThrottle])
+def withdraw_claim_view(request, pk):
+    """Retira un claim aceptado/disputado: estado `rejected`, sin borrar historia."""
+    claim = get_object_or_404(KnowledgeClaim, id=pk)
+    claim.status = KnowledgeClaim.Status.REJECTED
+    claim.save(update_fields=["status", "updated_at"])
+    body = ClaimWithdrawResponseSerializer(
+        {
+            "id": claim.id,
+            "status": claim.status,
+            "relation": claim.relation,
+            "claim_type": claim.claim_type,
+        }
+    ).data
     return Response(body)

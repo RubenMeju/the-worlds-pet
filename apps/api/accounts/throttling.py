@@ -95,6 +95,15 @@ class CareThrottle(PetUserThrottle):
     scope = "pet_care"
 
 
+class StaffReviewThrottle(PetUserThrottle):
+    """Revisión staff (cola pending_review/retirada): por cuenta staff.
+
+    El «aceptar» reprocesa con el proveedor, así que el scope acota también
+    ese coste aunque la lista sea solo de lectura."""
+
+    scope = "staff_review"
+
+
 class HistoryReadThrottle(PetUserThrottle):
     scope = "history_read"
 

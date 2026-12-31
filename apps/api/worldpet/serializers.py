@@ -278,3 +278,48 @@ class ConstellationSerializer(serializers.Serializer):
     limit = serializers.IntegerField()
     lang = serializers.CharField(allow_null=True, required=False)
     stars = ConstellationStarSerializer(many=True)
+
+
+# --- Revisión staff (saneamiento): cola pending_review y retirada ----------
+
+
+class PendingReviewSerializer(serializers.Serializer):
+    """Aportación en cola de revisión. Solo visible para staff: incluye el
+    texto original conservado y la procedencia interna (nunca pública)."""
+
+    id = serializers.UUIDField()
+    language = serializers.CharField()
+    contribution_type = serializers.CharField()
+    status = serializers.CharField()
+    original_text = serializers.CharField(allow_null=True, required=False)
+    submitted_by = serializers.UUIDField(source="submitted_by_id", allow_null=True, required=False)
+    created_at = serializers.DateTimeField()
+
+
+class PendingReviewListSerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    limit = serializers.IntegerField()
+    offset = serializers.IntegerField()
+    results = PendingReviewSerializer(many=True)
+
+
+class ReviewActionResponseSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    status = serializers.CharField()
+    outcome = serializers.CharField(allow_null=True, required=False)
+    concept_term = serializers.CharField(allow_null=True, required=False)
+
+
+class NotFoundDetailSerializer(serializers.Serializer):
+    detail = serializers.CharField()
+
+
+class StaffErrorSerializer(serializers.Serializer):
+    error = serializers.CharField()
+
+
+class ClaimWithdrawResponseSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    status = serializers.CharField()
+    relation = serializers.CharField()
+    claim_type = serializers.CharField()
