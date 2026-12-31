@@ -1,0 +1,61 @@
+{
+  "candidate": "art/mascot-design/pip-baby-v5/pip_baby_v5_rig_master_candidate.glb",
+  "sha256": "607eb5815bdb05f6f48df6e525d141698729f650a4ea6a2a8b4a538f7d52dc86",
+  "bytes": 5280968,
+  "verify_glb_v5": {
+    "valid": true,
+    "errors": []
+  },
+  "nodes": 90,
+  "meshes": 37,
+  "joints": 52,
+  "animations_total": 54,
+  "body_clips": 31,
+  "portable_face_clips": 16,
+  "portable_viseme_clips": 7,
+  "morph_targets": 153,
+  "expressive_body_clips": {
+    "greet_wave": ["shoulder_L", "finger_L", "finger_L_in", "finger_L_out"],
+    "think_paw": ["shoulder_R", "finger_R", "finger_R_in", "finger_R_out"],
+    "affection_nuzzle": [
+      "shoulder_L", "shoulder_R",
+      "finger_L", "finger_L_in", "finger_L_out",
+      "finger_R", "finger_R_in", "finger_R_out"
+    ]
+  },
+  "unmodified_body_clips_identical_to_v6": true,
+  "modified_clips_changed_only_target_rotation_channels": true,
+  "ears": {
+    "PipV4_EarSrc_L_Mesh": {
+      "triangles": 4370,
+      "exported_positions": 2299
+    },
+    "PipV4_EarSrc_R_Mesh": {
+      "triangles": 4370,
+      "exported_positions": 2296
+    }
+  },
+  "right_paw_dominant_weights": {
+    "finger_R_in_mean_x": -0.0801924279,
+    "finger_R_out_mean_x": -0.2100707945,
+    "toe_R_in_mean_x": -0.1195934197,
+    "toe_R_out_mean_x": -0.2512849964
+  },
+  "portable_sleep": {
+    "smile": 0.08,
+    "tiny": 0.45
+  },
+  "runtime_tests": {
+    "pet3d_files_passed": 10,
+    "pet3d_tests_passed": 145,
+    "typescript_no_emit": "passed"
+  },
+  "previous_public_glb_sha256": "6deb9740f384bb021f290782c4dc81e13ceeca4cc2f07d413c9405b16c0e20e0",
+  "public_glb": "apps/web/public/pet/pip-baby-v5-rig.glb",
+  "public_glb_sha256": "607eb5815bdb05f6f48df6e525d141698729f650a4ea6a2a8b4a538f7d52dc86",
+  "cache_busting_version": 7,
+  "sparse_accessors_supported": 21,
+  "gltf_loader_parse": "passed: 54 animations, 52 bones",
+  "verify_sources": "passed",
+  "published": true
+}

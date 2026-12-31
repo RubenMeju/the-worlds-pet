@@ -152,8 +152,9 @@ export function PetRoamLayer({
     function applyFrame(frame: RoamFrame): void {
       actor.style.transform = `translate3d(${frame.x.toFixed(2)}px, ${frame.y.toFixed(2)}px, 0)`;
 
-      const shadowOpacity =
-        frame.away > 0.01 ? Math.min(0.55, 0.16 + frame.away * 0.32) : 0;
+      // Sombra de contacto única: siempre bajo Meli, se refuerza cuando se
+      // aleja de casa. No hay malla de suelo 3D ni plataforma de casa.
+      const shadowOpacity = Math.min(0.55, 0.3 + frame.away * 0.22);
       shadow.style.opacity = shadowOpacity.toFixed(3);
 
       if (locomotionRef) {
@@ -168,10 +169,6 @@ export function PetRoamLayer({
         sig.turnDir = frame.turnDir;
         sig.actorWidth = actorWidth;
         sig.actorHeight = actorHeight;
-      }
-
-      if (sceneEl) {
-        sceneEl.classList.toggle("pet-is-away", frame.away > 0.08);
       }
     }
 
@@ -292,7 +289,6 @@ export function PetRoamLayer({
       motionQuery.removeEventListener("change", onMotionPreference);
       window.visualViewport?.removeEventListener("resize", onResize);
       resizeObserver.disconnect();
-      sceneEl?.classList.remove("pet-is-away");
       if (locomotionRef) {
         Object.assign(locomotionRef.current, ZERO_LOCOMOTION);
       }

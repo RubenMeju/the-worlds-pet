@@ -170,6 +170,51 @@ describe("ActorMotionTracker (Fase 5)", () => {
     expect(Math.abs(settled)).toBeLessThan(0.01);
   });
 
+  it("la cadena distal tail_4/tail_5 hereda el impulso con menos amplitud y se asienta", () => {
+    const tracker = new ActorMotionTracker();
+    const tail2 = new SpringTriple(130, 9);
+    const tail3 = new SpringTriple(155, 10);
+    const tail4 = new SpringTriple(110, 8.6);
+    const tail5 = new SpringTriple(95, 8.0);
+    const peak = { tail2: 0, tail3: 0, tail4: 0, tail5: 0 };
+    for (let i = 0; i < 90; i++) {
+      const vx = 180 * Math.min(1, i / 15);
+      const d = tracker.update(motion({ heading: 0, speed: vx, vx, vy: 0 }), 1 / 60);
+      for (const [name, spring, impulse, target] of [
+        ["tail2", tail2, 1, 1],
+        ["tail3", tail3, 1, 1],
+        ["tail4", tail4, 0.55, 0.6],
+        ["tail5", tail5, 0.35, 0.42],
+      ] as const) {
+        spring.impulse(
+          d.tail.impulse.x * impulse,
+          d.tail.impulse.y * impulse,
+          d.tail.impulse.z * impulse,
+        );
+        const s = spring.step(1 / 60, {
+          x: d.tail.target.x * target,
+          y: d.tail.target.y * target,
+          z: d.tail.target.z * target,
+        });
+        peak[name] = Math.max(peak[name], Math.abs(s.z));
+      }
+    }
+    expect(peak.tail4).toBeGreaterThan(0.001);
+    expect(peak.tail5).toBeGreaterThan(0.001);
+    expect(peak.tail5).toBeLessThanOrEqual(peak.tail4);
+    let settled = 0;
+    for (let i = 0; i < 300; i++) {
+      const d = tracker.update(motion(), 1 / 60);
+      settled = tail5.step(1 / 60, {
+        x: d.tail.target.x * 0.42,
+        y: d.tail.target.y * 0.42,
+        z: d.tail.target.z * 0.42,
+      }).z;
+    }
+    expect(Math.abs(settled)).toBeLessThan(0.01);
+    expect(Number.isFinite(settled)).toBe(true);
+  });
+
   it("SpringTriple admite target por eje y SpringValue converge sin NaN", () => {
     const spring = new SpringTriple(100, 10);
     let v = 0;

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
+  GESTURE_ASYMMETRY,
   REACTIONS,
   REACTION_FOR_ACTION,
   vitalFace,
@@ -11,7 +12,9 @@ import {
 } from "./expressions.js";
 import {
   BlinkTimer,
+  applyFacialAsymmetry,
   blendPose,
+  facialSideForObjectName,
   reactionEnvelope,
   resolveFacialPose,
   resolveGesture,
@@ -131,86 +134,6 @@ function addMorphs(
 }
 
 /**
- * Isla de polvo estelar bajo Meli: una sola malla y un solo material (sin
- * texturas nuevas). El centro es plano bajo las patas (y=0) y el relieve y el
- * fundido alfa solo crecen hacia el borde, para integrarse con el cielo sin
- * que parezca una plataforma dura. Coste: ~1.7k triángulos, un draw call y
- * cero trabajo por frame (quitar si no se dibuja).
- */
-function makeTerrainIslet(): THREE.Mesh {
-  const RADIUS = 1.52;
-  const RINGS = 22;
-  const SEGMENTS = 48;
-  const smooth = (a: number, b: number, x: number): number => {
-    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-  };
-  const positions: number[] = [];
-  const colors: number[] = [];
-  const indices: number[] = [];
-
-  const inner = new THREE.Color(0xb08a5e);
-  const mid = new THREE.Color(0x403a7a);
-  const outer = new THREE.Color(0x1b1a3a);
-  const tmp = new THREE.Color();
-
-  const pushVertex = (r: number, a: number): void => {
-    const flat = smooth(0.72, RADIUS, r);
-    const wave =
-      0.030 * Math.sin(a * 3 + 0.7 + r * 0.6) +
-      0.020 * Math.sin(a * 5 - 1.1 + r * 1.4);
-    const y = flat * (0.035 + wave * 0.55);
-    positions.push(Math.cos(a) * r, y, Math.sin(a) * r);
-    const glow = Math.exp(-Math.pow(r / 0.85, 2));
-    tmp.copy(outer).lerp(mid, Math.min(1, glow * 1.3)).lerp(inner, glow * glow * 0.9);
-    tmp.multiplyScalar(0.86);
-    const alpha = 1 - smooth(0.82, RADIUS, r);
-    colors.push(tmp.r, tmp.g, tmp.b, alpha);
-  };
-
-  // Centro + anillos concéntricos (más densos cerca del borde).
-  pushVertex(0, 0);
-  for (let i = 1; i <= RINGS; i++) {
-    const t = i / RINGS;
-    const r = RADIUS * Math.pow(t, 1.12);
-    for (let s = 0; s < SEGMENTS; s++) {
-      pushVertex(r, (s / SEGMENTS) * Math.PI * 2);
-    }
-  }
-  const ringIndex = (i: number, s: number): number =>
-    1 + (i - 1) * SEGMENTS + (s % SEGMENTS);
-  for (let s = 0; s < SEGMENTS; s++) {
-    indices.push(0, ringIndex(1, s + 1), ringIndex(1, s));
-  }
-  for (let i = 1; i < RINGS; i++) {
-    for (let s = 0; s < SEGMENTS; s++) {
-      const a = ringIndex(i, s);
-      const b = ringIndex(i, s + 1);
-      const c = ringIndex(i + 1, s);
-      const d = ringIndex(i + 1, s + 1);
-      indices.push(a, b, c, b, d, c);
-    }
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  const material = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    transparent: true,
-    roughness: 0.96,
-    metalness: 0.0,
-    depthWrite: true,
-  });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.receiveShadow = true;
-  mesh.name = "PipTerrainIslet";
-  return mesh;
-}
-
-/**
  * Canvas WebGL (Three.js vanilla) para Pip V4.
  *
  * Animación por capas:
@@ -301,6 +224,7 @@ export function PetCanvas3D({
     // Capa de visemas (Fase 3): se suaviza más rápido que la cara base.
     const visemeWeights: Record<string, number> = {};
     const morphMeshes: Array<{
+      name: string;
       influences: number[];
       dictionary: Record<string, number>;
     }> = [];
@@ -370,8 +294,8 @@ export function PetCanvas3D({
     const start = async () => {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFShadowMap;
+      // El suelo del mundo es el único suelo: la sombra de contacto es CSS
+      // (.pet-roam-shadow) y sigue al actor, sin malla 3D propia.
       // Neutral conserva la saturación pastel de Meli (ACES la lavaba a gris
       // en las zonas iluminadas: cabeza, bufanda y orejas).
       renderer.toneMapping = THREE.NeutralToneMapping;
@@ -389,14 +313,6 @@ export function PetCanvas3D({
       scene.add(hemi);
       const key = new THREE.DirectionalLight(0xffe0bd, 2.15);
       key.position.set(1.7, 4.8, 3.5);
-      key.castShadow = true;
-      key.shadow.mapSize.set(1024, 1024);
-      key.shadow.camera.left = -2.6;
-      key.shadow.camera.right = 2.6;
-      key.shadow.camera.top = 3.2;
-      key.shadow.camera.bottom = -2.4;
-      key.shadow.radius = 5;
-      key.shadow.bias = -0.0005;
       scene.add(key);
       const fill = new THREE.DirectionalLight(0x7fa8ff, 0.52);
       fill.position.set(-3.2, 2.4, 2.4);
@@ -428,12 +344,6 @@ export function PetCanvas3D({
         rimCool.color.setHex(rig.rimCoolColor);
         rimCool.intensity = rig.rimCoolIntensity;
       };
-
-      // Terreno-isla procedural: recibe la sombra real de Meli y se funde con
-      // el cielo en el borde (sin texturas ni actualizaciones por frame).
-      const ground = makeTerrainIslet();
-      scene.add(ground);
-      disposables.push(ground.geometry, ground.material as THREE.Material);
 
       const gltf = await new GLTFLoader().loadAsync(creature.url);
       if (cancelled) return;
@@ -502,6 +412,8 @@ export function PetCanvas3D({
       const springEarR = new SpringTriple(170, 12);
       const springTail2 = new SpringTriple(130, 9);
       const springTail3 = new SpringTriple(155, 10);
+      const springTail4 = new SpringTriple(110, 8.6);
+      const springTail5 = new SpringTriple(95, 8.0);
       const springAnt2 = new SpringTriple(140, 8);
       const springAnt3 = new SpringTriple(165, 9);
       const springScarf2 = new SpringTriple(100, 9);
@@ -627,12 +539,11 @@ export function PetCanvas3D({
       const declaredMorphs = new Set(creature.morphs);
       model.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
-          obj.castShadow = true;
           if (obj instanceof THREE.SkinnedMesh) obj.frustumCulled = false;
           const dict = obj.morphTargetDictionary;
           const influences = obj.morphTargetInfluences;
           if (dict && influences) {
-            morphMeshes.push({ influences, dictionary: dict });
+            morphMeshes.push({ name: obj.name, influences, dictionary: dict });
             for (const name of Object.keys(dict)) {
               if (declaredMorphs.has(name)) availableMorphs.add(name);
             }
@@ -1174,10 +1085,14 @@ export function PetCanvas3D({
           resolveFacialPose(weights, { visemes: visemeWeights, blink }),
           availableMorphs,
         );
-        for (const { influences, dictionary } of morphMeshes) {
+        const asymmetry = GESTURE_ASYMMETRY[currentAction];
+        for (const { name: meshName, influences, dictionary } of morphMeshes) {
+          const meshPose = asymmetry
+            ? applyFacialAsymmetry(pose, facialSideForObjectName(meshName), asymmetry)
+            : pose;
           for (const name of Object.keys(dictionary)) {
             const idx = dictionary[name];
-            influences[idx] = pose[name] ?? 0;
+            influences[idx] = meshPose[name] ?? 0;
           }
         }
 
@@ -1243,6 +1158,8 @@ export function PetCanvas3D({
               springEarR.impulse(az * gain * 0.35, ay * gain * 0.95, -ax * gain * 0.5);
               springTail2.impulse(ax * gain * 0.3, -ay * gain * 0.7, -ax * gain * 0.9);
               springTail3.impulse(ax * gain * 0.3, -ay * gain * 0.85, -ax * gain * 1.0);
+              springTail4.impulse(ax * gain * 0.18, -ay * gain * 0.55, -ax * gain * 0.65);
+              springTail5.impulse(ax * gain * 0.12, -ay * gain * 0.4, -ax * gain * 0.45);
               springAnt2.impulse(az * gain * 0.4, ay * gain * 0.85, ax * gain * 0.5);
               springAnt3.impulse(az * gain * 0.5, ay * gain * 1.0, ax * gain * 0.6);
               springScarf2.impulse(
@@ -1261,6 +1178,8 @@ export function PetCanvas3D({
               springEarR.impulse(drive.earR.impulse.x, drive.earR.impulse.y, drive.earR.impulse.z);
               springTail2.impulse(drive.tail.impulse.x, drive.tail.impulse.y, drive.tail.impulse.z);
               springTail3.impulse(drive.tail.impulse.x, drive.tail.impulse.y, drive.tail.impulse.z);
+              springTail4.impulse(drive.tail.impulse.x * 0.55, drive.tail.impulse.y * 0.55, drive.tail.impulse.z * 0.55);
+              springTail5.impulse(drive.tail.impulse.x * 0.35, drive.tail.impulse.y * 0.35, drive.tail.impulse.z * 0.35);
               springAnt2.impulse(drive.antenna.impulse.x, drive.antenna.impulse.y, drive.antenna.impulse.z);
               springAnt3.impulse(drive.antenna.impulse.x, drive.antenna.impulse.y, drive.antenna.impulse.z);
               springScarf2.impulse(drive.scarf.impulse.x, drive.scarf.impulse.y, drive.scarf.impulse.z);
@@ -1271,6 +1190,16 @@ export function PetCanvas3D({
             const sEarR = springEarR.step(dt, drive.earR.target);
             const sTail2 = springTail2.step(dt, drive.tail.target);
             const sTail3 = springTail3.step(dt, drive.tail.target);
+            const sTail4 = springTail4.step(dt, {
+              x: drive.tail.target.x * 0.6,
+              y: drive.tail.target.y * 0.6,
+              z: drive.tail.target.z * 0.6,
+            });
+            const sTail5 = springTail5.step(dt, {
+              x: drive.tail.target.x * 0.42,
+              y: drive.tail.target.y * 0.42,
+              z: drive.tail.target.z * 0.42,
+            });
             const sAnt2 = springAnt2.step(dt, drive.antenna.target);
             const sAnt3 = springAnt3.step(dt, drive.antenna.target);
             const sScarf2 = springScarf2.step(dt, drive.scarf.target);
@@ -1283,6 +1212,8 @@ export function PetCanvas3D({
             applyBoneAdd("ear_R_2", lim(sEarR.x) * 1.2, -lim(sEarR.y) * 2.2 + yawLag, -lim(sEarR.z) * 1.2);
             applyBoneAdd("tail_2", lim(sTail2.x) * 1.2, lim(sTail2.y) * 1.8 + yawLag * 0.7, lim(sTail2.z) * 1.8);
             applyBoneAdd("tail_3", lim(sTail3.x) * 1.2, lim(sTail3.y) * 2.2 + yawLag * 0.85, lim(sTail3.z) * 2.2);
+            applyBoneAdd("tail_4", lim(sTail4.x) * 1.1, lim(sTail4.y) * 2.2 + yawLag * 0.9, lim(sTail4.z) * 2.2);
+            applyBoneAdd("tail_5", lim(sTail5.x) * 1.0, lim(sTail5.y) * 2.4 + yawLag * 0.95, lim(sTail5.z) * 2.4);
             applyBoneAdd("antenna_2", lim(sAnt2.x) * 1.4, lim(sAnt2.y) * 1.9 + yawLag * 0.75, lim(sAnt2.z) * 1.6);
             applyBoneAdd("antenna_3", lim(sAnt3.x) * 1.6, lim(sAnt3.y) * 2.3 + yawLag * 0.9, lim(sAnt3.z) * 2.0);
             applyBoneAdd("scarf_2", lim(sScarf2.x) * 2.0, lim(sScarf2.y) * 1.5 + yawLag * 0.55, lim(sScarf2.z) * 1.8);

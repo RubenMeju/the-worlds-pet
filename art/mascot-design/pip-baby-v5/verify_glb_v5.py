@@ -354,10 +354,88 @@ def check_sleep_pose(j, data, boff):
     return errs, out
 
 
+def validate_accessor_refs(j):
+    """Comprueba bufferViews y rangos, incluidos los accessors sparse.
+
+    Un GLB puede pasar una inspección superficial y fallar en GLTFLoader si un
+    accessor sparse apunta a un bufferView inexistente o a un rango demasiado
+    corto. Esta comprobación cubre bufferView principal, sparse.indices y
+    sparse.values.
+    """
+    errs = []
+    bvs = j.get("bufferViews", [])
+    accs = j.get("accessors", [])
+    bufs = j.get("buffers", [])
+    comp_size = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
+    ncomp = {
+        "SCALAR": 1,
+        "VEC2": 2,
+        "VEC3": 3,
+        "VEC4": 4,
+        "MAT2": 4,
+        "MAT3": 9,
+        "MAT4": 16,
+    }
+
+    def check_bv(idx, ctx):
+        if not isinstance(idx, int) or idx < 0 or idx >= len(bvs):
+            errs.append(f"{ctx}: bufferView fuera de rango ({idx})")
+            return None
+        bv = bvs[idx]
+        bidx = bv.get("buffer", 0)
+        if not isinstance(bidx, int) or bidx < 0 or bidx >= len(bufs):
+            errs.append(f"{ctx}: buffer fuera de rango ({bidx})")
+            return None
+        start = bv.get("byteOffset", 0)
+        size = bv.get("byteLength", 0)
+        if start < 0 or size <= 0 or start + size > bufs[bidx].get("byteLength", 0):
+            errs.append(f"{ctx}: rango de bufferView inválido")
+        return bv
+
+    for i, a in enumerate(accs):
+        ctx = f"accessor {i}"
+        csize = comp_size.get(a.get("componentType"))
+        n = ncomp.get(a.get("type"))
+        if csize is None or n is None:
+            continue
+        elem = csize * n
+        count = a.get("count", 0)
+        if "bufferView" in a:
+            bv = check_bv(a["bufferView"], ctx)
+            if bv is not None and count > 0:
+                stride = bv.get("byteStride", elem)
+                needed = a.get("byteOffset", 0) + stride * (count - 1) + elem
+                if needed > bv.get("byteLength", 0):
+                    errs.append(
+                        f"{ctx}: excede su bufferView ({needed} > {bv.get('byteLength')})"
+                    )
+        sparse = a.get("sparse")
+        if sparse is not None:
+            sc = sparse.get("count", 0)
+            ind = sparse.get("indices", {})
+            val = sparse.get("values", {})
+            ibv = check_bv(ind.get("bufferView"), ctx + " sparse.indices")
+            vbv = check_bv(val.get("bufferView"), ctx + " sparse.values")
+            isize = comp_size.get(ind.get("componentType"))
+            if ibv is not None and isize is not None:
+                needed = ind.get("byteOffset", 0) + sc * isize
+                if needed > ibv.get("byteLength", 0):
+                    errs.append(f"{ctx}: sparse.indices excede su bufferView")
+            if vbv is not None:
+                needed = val.get("byteOffset", 0) + sc * elem
+                if needed > vbv.get("byteLength", 0):
+                    errs.append(f"{ctx}: sparse.values excede su bufferView")
+    for i, im in enumerate(j.get("images", [])):
+        if "bufferView" in im:
+            check_bv(im["bufferView"], f"image {i}")
+    return errs
+
+
 def main():
     glb = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DEFAULT_GLB
     data, j, boff = read_glb(glb)
     errors = []
+    errors.extend(validate_accessor_refs(j))
     if len(data) > 5_500_000:
         errors.append(f"presupuesto bytes {len(data)} > 5.5MB")
     morphs = set()

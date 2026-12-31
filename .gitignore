@@ -28,6 +28,7 @@ art/**/*.png
 art/**/*.glb
 # Copias previas y capturas/informes de QA: artefactos locales, no fuente.
 art/**/_backups/
+art/**/backups/
 art/**/renders/
 /ejemplo.png
 

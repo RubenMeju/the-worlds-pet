@@ -15,6 +15,7 @@ import {
   GESTURES,
   VISEME_MORPHS,
   type BodyGesture,
+  type FacialAsymmetry,
   type PersonalityBands,
   type TraitBand,
 } from "./expressions.js";
@@ -417,6 +418,34 @@ export function restrictToCapabilities(pose: MorphWeights, available: ReadonlySe
   const out: Record<string, number> = {};
   for (const [name, value] of Object.entries(pose)) {
     if (available.has(name)) out[name] = value;
+  }
+  return out;
+}
+
+export type FacialSide = "L" | "R";
+
+/** Identifica el lado anatómico de mallas como `PipV4_Brow_L` o `PipV4_EarSrc_R_Mesh`. */
+export function facialSideForObjectName(name: string): FacialSide | null {
+  if (/_L(?:[._]|$)/.test(name)) return "L";
+  if (/_R(?:[._]|$)/.test(name)) return "R";
+  return null;
+}
+
+/**
+ * Aplica multiplicadores por lado a una pose ya resuelta. No cambia nombres de
+ * morphs, no escribe en las mallas y devuelve siempre una copia independiente.
+ */
+export function applyFacialAsymmetry(
+  base: MorphWeights,
+  side: FacialSide | null,
+  asymmetry?: FacialAsymmetry,
+): Record<string, number> {
+  const out: Record<string, number> = { ...base };
+  if (!side || !asymmetry) return out;
+  for (const [name, factors] of Object.entries(asymmetry)) {
+    const factor = factors[side];
+    if (factor === undefined || out[name] === undefined) continue;
+    out[name] = clamp01(out[name] * factor);
   }
   return out;
 }

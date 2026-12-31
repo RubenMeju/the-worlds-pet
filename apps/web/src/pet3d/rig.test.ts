@@ -4,6 +4,7 @@ import {
   ACTION_FOR_OUTCOME,
   EXPRESSION_FOR_ACTION,
   GESTURES,
+  GESTURE_ASYMMETRY,
   PIP_V4,
   PIP_V4_RIG_MORPHS,
   REACTIONS,
@@ -16,8 +17,10 @@ import {
 import {
   BlinkTimer,
   ambientGaze,
+  applyFacialAsymmetry,
   blendPose,
   composeMorphWeights,
+  facialSideForObjectName,
   reactionEnvelope,
   resolveFacialPose,
   resolveGesture,
@@ -167,6 +170,53 @@ describe("restrictToCapabilities", () => {
     const pose = { blink: 1, brow_up: 0.8, smile: 0.4 };
     const out = restrictToCapabilities(pose, new Set(["blink", "smile"]));
     expect(out).toEqual({ blink: 1, smile: 0.4 });
+  });
+});
+
+describe("asimetría facial por lado", () => {
+  it("identifica mallas izquierdas, derechas y centrales", () => {
+    expect(facialSideForObjectName("PipV4_Brow_L")).toBe("L");
+    expect(facialSideForObjectName("PipV4_EarSrc_R_Mesh")).toBe("R");
+    expect(facialSideForObjectName("PipV4_Brow_L.001")).toBe("L");
+    expect(facialSideForObjectName("PipV4_Head")).toBeNull();
+  });
+
+  it("sin lado o sin configuración devuelve una copia sin cambios", () => {
+    const base = { brow_up: 0.3, perk: 0.6 };
+    const out = applyFacialAsymmetry(base, null, GESTURE_ASYMMETRY.curious);
+    expect(out).toEqual(base);
+    expect(out).not.toBe(base);
+    expect(applyFacialAsymmetry(base, "L")).toEqual(base);
+  });
+
+  it("aplica solo los multiplicadores del lado y de la morph indicados", () => {
+    const base = { brow_inner_up: 0.7, brow_down: 0.15, perk: 0.6 };
+    const left = applyFacialAsymmetry(base, "L", GESTURE_ASYMMETRY.confused);
+    const right = applyFacialAsymmetry(base, "R", GESTURE_ASYMMETRY.confused);
+    expect(left.brow_inner_up).toBeCloseTo(0.7, 5);
+    expect(left.brow_down).toBeCloseTo(0.0375, 5);
+    expect(right.brow_inner_up).toBeCloseTo(0.245, 5);
+    expect(right.brow_down).toBeCloseTo(0.15, 5);
+    expect(left.perk).toBe(0.6);
+    expect(right.perk).toBe(0.6);
+    expect(base.brow_inner_up).toBe(0.7);
+  });
+
+  it("thinking, curious, confused, error, listening y speaking producen expresiones laterales distintas", () => {
+    for (const action of ["thinking", "curious", "confused", "error", "listening", "speaking"] as const) {
+      const base = GESTURES[action].face;
+      const left = applyFacialAsymmetry(base, "L", GESTURE_ASYMMETRY[action]);
+      const right = applyFacialAsymmetry(base, "R", GESTURE_ASYMMETRY[action]);
+      expect(left).not.toEqual(right);
+    }
+  });
+
+  it("las asimetrías usan acciones y morphs canónicos", () => {
+    const canonical = new Set<string>(RIG_MORPHS);
+    for (const [action, rules] of Object.entries(GESTURE_ASYMMETRY)) {
+      expect(Object.keys(GESTURES)).toContain(action);
+      for (const name of Object.keys(rules)) expect(canonical.has(name)).toBe(true);
+    }
   });
 });
 

@@ -1025,22 +1025,6 @@ html {
   pointer-events: none;
 }
 
-/* Plataforma luminosa / polvo dorado bajo Pip. */
-.pet-scene::after {
-  content: "";
-  position: absolute;
-  bottom: 3%;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(30rem, 86%);
-  height: 5.2rem;
-  border-radius: 50%;
-  background:
-    radial-gradient(ellipse at center, rgb(255 214 154 / 0.28), rgb(255 183 89 / 0.08) 52%, transparent 72%);
-  filter: blur(4px);
-  pointer-events: none;
-}
-
 /* Caja única de escena: póster, canvas 3D y brillo de carga se apilan en la
    misma celda con el mismo tamaño, de modo que el relevo es un fundido. */
 .pet-frame {

@@ -117,14 +117,14 @@ export const PIP_V4_RIG_MORPHS: readonly string[] = [
 /**
  * Única criatura del producto. Activo **V5**: cuerpo cuadrúpedo orgánico,
  * 4 patas articuladas, esqueleto de 52 huesos y 28 clips reautorados.
- * `?v=4`: V5 con la pose de dormir de lado (Fase 16: cuerpo atravesado y
- * cabeza apoyada sobre las patas delanteras, como ejemplo.png).
+ * `?v=7`: segunda ronda — gestos de hombros/dedos en tres clips, punta de cola
+ * con física secundaria y asimetría facial ampliada; resto de clips intacto.
  * El póster `/pet/pip-poster.png` es el fallback 2D y la carga previa.
  */
 export const PIP_V4: PetCreature = {
   id: "pip-v5",
   label: "Meli",
-  url: "/pet/pip-baby-v5-rig.glb?v=4",
+  url: "/pet/pip-baby-v5-rig.glb?v=7",
   avatar: "/pet/avatars/pip-v4.png?v=2",
   morphs: PIP_V4_RIG_MORPHS,
 };
@@ -147,6 +147,44 @@ export interface GestureSpec {
   face: Readonly<Record<string, number>>;
   body: BodyGesture;
 }
+
+/** Multiplicadores independientes por lado para una morph ya resuelta. */
+export type FacialAsymmetry = Readonly<
+  Record<string, Readonly<{ L?: number; R?: number }>>
+>;
+
+/**
+ * Asimetrías sutiles de actuación. Se aplican después de `resolveFacialPose`,
+ * por lo que no alteran los presets ni las reglas de colisión existentes.
+ * Los valores son multiplicadores, no pesos nuevos ni una segunda autoridad.
+ */
+export const GESTURE_ASYMMETRY: Partial<Record<PetAction, FacialAsymmetry>> = {
+  thinking: {
+    brow_inner_up: { L: 0.45, R: 1.15 },
+    half: { L: 0.9, R: 1.0 },
+  },
+  curious: {
+    brow_up: { L: 0.65, R: 1.15 },
+    perk: { L: 0.85, R: 1.05 },
+  },
+  confused: {
+    brow_inner_up: { L: 1.0, R: 0.35 },
+    brow_down: { L: 0.25, R: 1.0 },
+    half: { L: 0.85, R: 1.0 },
+  },
+  error: {
+    brow_inner_up: { L: 0.75, R: 1.15 },
+    droop: { L: 0.95, R: 1.05 },
+  },
+  listening: {
+    brow_up: { L: 0.8, R: 1.15 },
+    perk: { L: 0.9, R: 1.08 },
+  },
+  speaking: {
+    joy: { L: 0.95, R: 1.05 },
+    perk: { L: 0.9, R: 1.1 },
+  },
+};
 
 /**
  * Biblioteca de gestos por estado. Los pesos faciales de boca usan

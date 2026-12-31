@@ -50,11 +50,3 @@
   pointer-events: none;
   will-change: transform, opacity;
 }
-
-/* La plataforma de luz de casa se atenúa cuando Meli sale de paseo. */
-.pet-scene::after {
-  transition: opacity 0.45s ease;
-}
-.pet-scene.pet-is-away::after {
-  opacity: 0.22;
-}
