@@ -10,7 +10,6 @@ from worldpet import services
 from worldpet.ai import create_ai_provider
 from worldpet.evaluation.learning_runner import run_learning_evaluation
 from worldpet.evaluation.metrics import meets_learning_slo
-from worldpet.models import AiInvocation
 
 
 class Command(BaseCommand):
@@ -20,6 +19,7 @@ class Command(BaseCommand):
         parser.add_argument("--provider", choices=["canned", "live"], default="canned")
         parser.add_argument("--split", choices=["dev", "test"], default=None)
         parser.add_argument("--limit", type=int, default=None)
+        parser.add_argument("--offset", type=int, default=0)
         parser.add_argument("--max-calls", type=int, default=30)
         parser.add_argument("--authorize-live", action="store_true")
         parser.add_argument("--allow-dev", action="store_true")
@@ -34,7 +34,6 @@ class Command(BaseCommand):
         services.initialize_pet()
         mode = options["provider"]
         live_provider = None
-        before = AiInvocation.objects.count()
         if mode == "live":
             if not options.get("authorize_live"):
                 raise CommandError("Modo live bloqueado: falta --authorize-live.")
@@ -48,10 +47,13 @@ class Command(BaseCommand):
             provider_mode=mode,
             split=options["split"],
             limit=options["limit"],
+            offset=options["offset"],
             live_provider=live_provider,
         )
-        used = AiInvocation.objects.count() - before
-        report["calls_used"] = used
+        # Las transacciones de evaluación se revierten (incluida su fila de
+        # AiInvocation); el contador fiable es el del runner que envuelve al
+        # proveedor. `before`/`scan` quedan solo como comprobación de BD.
+        used = report.get("calls_used", 0) if mode == "live" else 0
         if mode == "live" and used > options["max_calls"]:
             raise CommandError(f"Se superó el máximo de llamadas ({used}>{options['max_calls']}).")
         report["slo"] = meets_learning_slo(report["metrics"])

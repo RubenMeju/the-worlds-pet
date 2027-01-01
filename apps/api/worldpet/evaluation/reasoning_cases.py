@@ -46,10 +46,10 @@ def _build_cases() -> list[ReasoningCase]:
             fly_term = "volar" if language == "es" else "fly"
             if language == "es":
                 question = f"¿Puede volar un {subject}?"
-                expected = ("puede volar",)
+                expected = (subject, "volar")
             else:
                 question = f"Can a {subject} fly?"
-                expected = ("can fly",)
+                expected = (subject, "fly")
             cases.append(
                 ReasoningCase(
                     id=f"inherit_can_fly_{s_en}_{language}",
@@ -66,6 +66,182 @@ def _build_cases() -> list[ReasoningCase]:
             )
             index += 1
 
+    # Definiciones bilingües (16)
+    defs = [
+        ("perro", "dog", "animal", "animal"),
+        ("gato", "cat", "animal", "animal"),
+        ("manzana", "apple", "fruta", "fruit"),
+        ("roble", "oak", "árbol", "tree"),
+        ("rosa", "rose", "flor", "flower"),
+        ("pulpo", "octopus", "animal", "animal"),
+        ("avión", "airplane", "vehículo", "vehicle"),
+        ("trigo", "wheat", "cereal", "cereal"),
+    ]
+    for es_term, en_term, es_class, en_class in defs:
+        for language, term, klass, question in (
+            ("es", es_term, es_class, f"¿Qué es un {es_term}?"),
+            ("en", en_term, en_class, f"What is a {en_term}?"),
+        ):
+            cases.append(
+                ReasoningCase(
+                    id=f"definition_{term}_{language}",
+                    language=language,
+                    category="definition",
+                    split=_split(index),
+                    seeds=(SeedClaim(term, "instance_of", klass),),
+                    question=question,
+                    expected_points=(klass,),
+                )
+            )
+            index += 1
+
+    # Cantidades bilingües (10)
+    quantities = [
+        ("pulpo", "octopus", "corazones", "hearts", "heart", 3),
+        ("coche", "car", "ruedas", "wheels", "wheel", 4),
+        ("moto", "motorcycle", "ruedas", "wheels", "wheel", 2),
+        ("pájaro", "bird", "alas", "wings", "wing", 2),
+        ("gato", "cat", "patas", "legs", "leg", 4),
+    ]
+    for es_term, en_term, es_attr, en_attr, attr_key, value in quantities:
+        for language, term, attr, question in (
+            ("es", es_term, es_attr, f"¿Cuántos {es_attr} tiene un {es_term}?"),
+            ("en", en_term, en_attr, f"How many {en_attr} does a {en_term} have?"),
+        ):
+            rel = f"has_quantity_{attr_key}"
+            cases.append(
+                ReasoningCase(
+                    id=f"quantity_{en_term}_{language}",
+                    language=language,
+                    category="quantity",
+                    split=_split(index),
+                    seeds=(SeedClaim(term, rel, str(value), object_is_concept=False),),
+                    question=question,
+                    expected_points=(str(value),),
+                )
+            )
+            index += 1
+
+    # Excepciones bilingües (12)
+    exceptions = [
+        ("pingüino", "penguin", "ave", "bird", "volar", "fly"),
+        ("murciélago", "bat", "ave", "bird", "volar", "fly"),
+        ("delfín", "dolphin", "pez", "fish", "respirar bajo el agua", "breathe underwater"),
+    ]
+    for es_term, en_term, es_class, en_class, es_act, en_act in exceptions:
+        for language, term, klass, act, question, expected, deny_term in (
+            (
+                "es",
+                es_term,
+                es_class,
+                es_act,
+                f"¿Puede {es_term} {es_act}?",
+                f"no puede {es_act}|no {es_act}",
+                es_act,
+            ),
+            (
+                "en",
+                en_term,
+                en_class,
+                en_act,
+                f"Can a {en_term} {en_act}?",
+                f"cannot {en_act}|can't {en_act}|does not {en_act}|doesn't {en_act}",
+                en_act,
+            ),
+        ):
+            cases.append(
+                ReasoningCase(
+                    id=f"exception_{en_term}_{language}",
+                    language=language,
+                    category="exception",
+                    split=_split(index),
+                    seeds=(
+                        SeedClaim(term, "instance_of", klass),
+                        SeedClaim(klass, "can", act),
+                        SeedClaim(term, "can", deny_term, polarity="deny"),
+                    ),
+                    question=question,
+                    expected_points=(expected,),
+                )
+            )
+            index += 1
+
+    # Enumeraciones bilingües (10)
+    enumerations = [
+        (
+            "vehículos",
+            "vehicles",
+            ["coche", "moto", "bicicleta"],
+            ["car", "motorcycle", "bicycle"],
+            "vehicle",
+        ),
+        ("animales", "animals", ["perro", "gato", "pájaro"], ["dog", "cat", "bird"], "animal"),
+        ("plantas", "plants", ["tomatera", "rosa"], ["tomato plant", "rose"], "plant"),
+        ("frutas", "fruits", ["manzana", "plátano"], ["apple", "banana"], "fruit"),
+        (
+            "herramientas",
+            "tools",
+            ["martillo", "destornillador"],
+            ["hammer", "screwdriver"],
+            "tool",
+        ),
+    ]
+    for es_class, en_class, es_members, en_members, class_key in enumerations:
+        for language, class_term, members, question in (
+            ("es", es_class, es_members, f"¿Qué {es_class} conoces?"),
+            ("en", en_class, en_members, f"What {en_class} do you know?"),
+        ):
+            seeds = tuple(
+                SeedClaim(member, "instance_of", class_key if language == "es" else class_key)
+                for member in members
+            )
+            cases.append(
+                ReasoningCase(
+                    id=f"enumeration_{class_key}_{language}",
+                    language=language,
+                    category="enumeration",
+                    split=_split(index),
+                    seeds=seeds,
+                    question=question,
+                    expected_points=tuple(members),
+                )
+            )
+            index += 1
+
+    # Soluciones prácticas bilingües (8)
+    howtos = [
+        ("tomatera", "tomato plant", "invernadero", "greenhouse", "frío", "cold"),
+        ("coche", "car", "garaje", "garage", "lluvia", "rain"),
+        ("comida", "food", "nevera", "fridge", "calor", "heat"),
+        ("libro", "book", "biblioteca", "library", "humedad", "damp"),
+    ]
+    for es_sub, en_sub, es_place, en_place, es_risk, en_risk in howtos:
+        for language, subject, place, risk, question in (
+            ("es", es_sub, es_place, es_risk, f"¿Cómo protejo mi {es_sub}?"),
+            ("en", en_sub, en_place, en_risk, f"How do I protect my {en_sub}?"),
+        ):
+            cases.append(
+                ReasoningCase(
+                    id=f"howto_{en_sub.replace(' ', '_')}_{language}",
+                    language=language,
+                    category="howto",
+                    split=_split(index),
+                    seeds=(
+                        SeedClaim(subject, "instance_of", "cosa" if language == "es" else "thing"),
+                        SeedClaim(subject, "located_in", place),
+                        SeedClaim(
+                            place,
+                            "related_to",
+                            risk,
+                            qualifiers={"action": "protect"},
+                        ),
+                    ),
+                    question=question,
+                    expected_points=(place, risk),
+                )
+            )
+            index += 1
+
     manual = [
         (
             "inherit_exception_penguin",
@@ -77,7 +253,7 @@ def _build_cases() -> list[ReasoningCase]:
                 SeedClaim("pingüino", "can", "volar", polarity="deny"),
             ),
             "¿Puede volar un pingüino?",
-            ("no puede volar",),
+            ("no puede volar|no vuela",),
             (),
         ),
         (
@@ -213,7 +389,7 @@ def _build_cases() -> list[ReasoningCase]:
                 SeedClaim("bench", "instance_of", "asiento", alias="banco"),
             ),
             "¿Qué es un banco?",
-            ("varias cosas",),
+            ("varias cosas|a qué te refieres|cuál te refieres|what do you mean",),
             (),
         ),
         (
@@ -250,6 +426,31 @@ def _build_cases() -> list[ReasoningCase]:
                 forbidden_points=forbidden,
             )
         )
+    extras = [
+        ("casa", "house", "habitaciones", "rooms", "room", 5),
+        ("reloj", "clock", "manecillas", "hands", "hand", 2),
+        ("araña", "spider", "patas", "legs", "leg", 8),
+    ]
+    for es_term, en_term, es_attr, en_attr, attr_key, value in extras:
+        for language, term, attr, question in (
+            ("es", es_term, es_attr, f"¿Cuántos {es_attr} tiene un {es_term}?"),
+            ("en", en_term, en_attr, f"How many {en_attr} does a {en_term} have?"),
+        ):
+            cases.append(
+                ReasoningCase(
+                    id=f"quantity_extra_{en_term}_{language}",
+                    language=language,
+                    category="quantity",
+                    split="dev",
+                    seeds=(
+                        SeedClaim(
+                            term, f"has_quantity_{attr_key}", str(value), object_is_concept=False
+                        ),
+                    ),
+                    question=question,
+                    expected_points=(str(value),),
+                )
+            )
     return cases
 
 

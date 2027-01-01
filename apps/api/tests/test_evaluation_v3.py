@@ -18,7 +18,7 @@ def pet():
 
 
 def test_learning_corpus_has_dev_and_test_and_expected_claims():
-    assert len(LEARNING_CASES) >= 80
+    assert len(LEARNING_CASES) >= 120
     splits = {case.split for case in LEARNING_CASES}
     assert splits == {"dev", "test"}
     languages = {case.language for case in LEARNING_CASES}
@@ -28,7 +28,7 @@ def test_learning_corpus_has_dev_and_test_and_expected_claims():
 
 
 def test_reasoning_corpus_has_core_categories():
-    assert len(REASONING_CASES) >= 20
+    assert len(REASONING_CASES) >= 80
     categories = {case.category for case in REASONING_CASES}
     assert {"inherit", "exception", "reverse", "enumeration", "quantity", "howto"} <= categories
 

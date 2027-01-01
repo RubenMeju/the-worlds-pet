@@ -109,6 +109,59 @@ def _build_cases() -> list[LearningCase]:
                 )
                 index += 1
 
+    plants = [
+        ("manzano", "apple tree", "árbol", "tree"),
+        ("roble", "oak", "árbol", "tree"),
+        ("rosa", "rose", "flor", "flower"),
+        ("trigo", "wheat", "cereal", "cereal"),
+        ("girasol", "sunflower", "flor", "flower"),
+        ("pino", "pine", "árbol", "tree"),
+        ("encina", "holm oak", "árbol", "tree"),
+        ("olivo", "olive tree", "árbol", "tree"),
+        ("vid", "vine", "planta", "plant"),
+    ]
+    for es_term, en_term, es_class, en_class in plants:
+        for language, term, klass, other in (
+            ("es", es_term, es_class, f"Un {es_term} es un {es_class}"),
+            ("en", en_term, en_class, f"A {en_term} is a {en_class}"),
+        ):
+            cases.append(
+                LearningCase(
+                    id=f"plant_instance_{term}_{language}",
+                    language=language,
+                    text=other,
+                    category="plant_instance",
+                    split=_split(index),
+                    expected_concepts=(term,),
+                    expected_claims=(_expect("instance_of", klass),),
+                )
+            )
+            index += 1
+        cases.append(
+            LearningCase(
+                id=f"plant_can_grow_{es_term}_es",
+                language="es",
+                text=f"El {es_term} puede crecer",
+                category="plant_can",
+                split=_split(index),
+                expected_concepts=(es_term,),
+                expected_claims=(_expect("can", "crecer"),),
+            )
+        )
+        index += 1
+        cases.append(
+            LearningCase(
+                id=f"plant_can_grow_{en_term.replace(' ', '_')}_en",
+                language="en",
+                text=f"The {en_term} can grow",
+                category="plant_can",
+                split=_split(index),
+                expected_concepts=(en_term,),
+                expected_claims=(_expect("can", "grow"),),
+            )
+        )
+        index += 1
+
     manual = [
         (
             "quantity_octopus",

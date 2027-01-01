@@ -111,6 +111,7 @@ class _CannedCaseProvider(MockAIProvider):
         super().__init__()
         self.case = case
         self.last_proposal = None
+        self.calls = 0
 
     def extract_knowledge(self, *, text, language=None, candidates=None):
         proposal = _proposal_from_case(self.case)
@@ -119,14 +120,16 @@ class _CannedCaseProvider(MockAIProvider):
 
 
 class _RecordingProvider:
-    """Envuelve al proveedor real para capturar la última propuesta."""
+    """Envuelve al proveedor real para capturar propuesta y contar llamadas."""
 
     def __init__(self, provider):
         self.provider = provider
         self.name = getattr(provider, "name", "unknown")
         self.last_proposal = None
+        self.calls = 0
 
     def extract_knowledge(self, **kwargs):
+        self.calls += 1
         proposal = self.provider.extract_knowledge(**kwargs)
         self.last_proposal = proposal
         return proposal
@@ -244,6 +247,7 @@ def _evaluate_case(case: LearningCase, provider_mode: str, live_provider=None) -
         "evidence_valid": evidence_valid,
         "relation_ok": relation_ok,
         "relation_total": len(expected_claims),
+        "provider_calls": getattr(provider, "calls", 0),
     }
 
 
@@ -252,14 +256,22 @@ def run_learning_evaluation(
     provider_mode: str = "canned",
     split: str | None = None,
     limit: int | None = None,
+    offset: int = 0,
     cases: tuple[LearningCase, ...] = LEARNING_CASES,
     live_provider=None,
 ) -> dict:
     selected = [case for case in cases if split is None or case.split == split]
+    if offset:
+        selected = selected[offset:]
     if limit is not None:
         selected = selected[:limit]
     results = [
         _evaluate_case(case, provider_mode, live_provider=live_provider) for case in selected
     ]
     metrics = aggregate_learning_metrics(results)
-    return {"provider_mode": provider_mode, "metrics": metrics, "cases": results}
+    return {
+        "provider_mode": provider_mode,
+        "metrics": metrics,
+        "calls_used": sum(case["provider_calls"] for case in results),
+        "cases": results,
+    }

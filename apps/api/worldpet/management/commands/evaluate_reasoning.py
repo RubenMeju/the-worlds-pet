@@ -9,7 +9,6 @@ from django.db import connection
 from worldpet import services
 from worldpet.ai import create_ai_provider
 from worldpet.evaluation.reasoning_runner import run_reasoning_evaluation
-from worldpet.models import AiInvocation
 
 
 class Command(BaseCommand):
@@ -19,6 +18,7 @@ class Command(BaseCommand):
         parser.add_argument("--provider", choices=["canned", "live"], default="canned")
         parser.add_argument("--split", choices=["dev", "test"], default=None)
         parser.add_argument("--limit", type=int, default=None)
+        parser.add_argument("--offset", type=int, default=0)
         parser.add_argument("--max-calls", type=int, default=20)
         parser.add_argument("--authorize-live", action="store_true")
         parser.add_argument("--allow-dev", action="store_true")
@@ -36,7 +36,6 @@ class Command(BaseCommand):
         services.initialize_pet()
         mode = options["provider"]
         provider = None
-        before = AiInvocation.objects.count()
         if mode == "live":
             if not options.get("authorize_live"):
                 raise CommandError("Modo live bloqueado: falta --authorize-live.")
@@ -46,9 +45,12 @@ class Command(BaseCommand):
             if options["limit"] is None or options["limit"] > options["max_calls"]:
                 options["limit"] = options["max_calls"]
         report = run_reasoning_evaluation(
-            split=options["split"], limit=options["limit"], provider=provider
+            split=options["split"],
+            limit=options["limit"],
+            offset=options["offset"],
+            provider=provider,
         )
-        used = AiInvocation.objects.count() - before
+        used = report.get("calls_used", 0) if mode == "live" else 0
         report["calls_used"] = used
         if mode == "live" and used > options["max_calls"]:
             raise CommandError(f"Se superó el máximo de llamadas ({used}>{options['max_calls']}).")
