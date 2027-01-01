@@ -9,6 +9,8 @@ export interface PetCreature {
   id: string;
   label: string;
   url: string;
+  /** GLB simplificado opcional para móviles de gama baja / ahorro de datos. */
+  lodUrl?: string;
   avatar?: string;
   /**
    * Morphs faciales canónicos que el GLB declara (ver `RIG_MORPHS`).
@@ -77,13 +79,13 @@ export const VISEME_MORPHS = [
 export type VisemeId = (typeof VISEME_MORPHS)[number];
 
 /**
- * Morphs del rig facial y corporal de Pip V6 (heredados del rig facial V4/V5 y
+ * Morphs del rig facial y corporal de Pip V7 (heredados del rig facial V4/V5/V6 y
  * conservados desde V5 en el GLB de V6): párpados, cejas, boca, mirada,
  * bostezo y postura. 30 morphs: 22 base + 7 visemas + `jaw_open`.
  * Los nombres internos de nodos/materiales del GLB (`PipV4_*`) se mantienen
  * por compatibilidad con el runtime y la asimetría facial.
  */
-export const PIP_V6_RIG_MORPHS: readonly string[] = [
+export const PIP_V7_RIG_MORPHS: readonly string[] = [
   "blink",
   "half",
   "sleepy",
@@ -117,19 +119,20 @@ export const PIP_V6_RIG_MORPHS: readonly string[] = [
 ];
 
 /**
- * Única criatura del producto. Activo **V6**: cuerpo cuadrúpedo orgánico,
- * orejas erguidas puntiagudas, ojos más grandes, cola/pluma y bufanda de una
- * vuelta, materiales de peluche, 48 huesos (sin twist inertes) y 31 clips
- * corporales (más 16 `face_*` + 7 visemas portables = 54 animaciones).
- * `?v=1`: primer GLB de V6 (`pip-baby-v6-rig.glb`).
+ * Única criatura del producto. Activo **V7**: V6 + normal map de peluche en
+ * cuerpo/cabeza/orejas/cola, mechones de mejilla con huesos `cheek_L/R` y
+ * secundaria, y brillos unificados en una sola malla (`PipV4_Glints`).
+ * 50 huesos, 29 mallas, 30 morphs y 54 animaciones (31 corporales + 23
+ * faciales portables). `?v=1`: primer GLB de V7 (`pip-baby-v7-rig.glb`).
  * El póster `/pet/pip-poster.png` es el fallback 2D y la carga previa.
  */
-export const PIP_V6: PetCreature = {
-  id: "pip-v6",
+export const PIP_V7: PetCreature = {
+  id: "pip-v7",
   label: "Meli",
-  url: "/pet/pip-baby-v6-rig.glb?v=1",
-  avatar: "/pet/avatars/pip-v6.png?v=1",
-  morphs: PIP_V6_RIG_MORPHS,
+  url: "/pet/pip-baby-v7-rig.glb?v=1",
+  lodUrl: "/pet/pip-baby-v7-lod.glb?v=1",
+  avatar: "/pet/avatars/pip-v7.png?v=1",
+  morphs: PIP_V7_RIG_MORPHS,
 };
 
 /** Movimiento procedural de la raíz que acompaña a un gesto facial. */

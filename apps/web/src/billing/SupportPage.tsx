@@ -40,7 +40,7 @@ export function SupportPage({ strings, isAuthenticated, onNavigate }: SupportPag
         </div>
         <img
           className="support-hero-avatar"
-          src="/pet/avatars/pip-v6.png"
+          src="/pet/avatars/pip-v7.png"
           alt={strings.supportAvatarAlt}
           width={224}
           height={224}

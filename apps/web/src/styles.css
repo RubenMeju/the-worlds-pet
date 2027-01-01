@@ -1207,10 +1207,10 @@ html {
   position: relative;
   z-index: 1;
   background-color: transparent;
-  background-image: url("/pet/pip-poster.png?v=3");
+  background-image: url("/pet/pip-poster.png?v=4");
   background-image: image-set(
-    url("/pet/pip-poster.webp?v=3") type("image/webp"),
-    url("/pet/pip-poster.png?v=3") type("image/png")
+    url("/pet/pip-poster.webp?v=4") type("image/webp"),
+    url("/pet/pip-poster.png?v=4") type("image/png")
   );
   background-position: 50% 130%;
   background-size: auto 95%;

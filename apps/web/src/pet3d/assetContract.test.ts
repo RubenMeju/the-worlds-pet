@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PIP_V6, PIP_V6_RIG_MORPHS, VISEME_MORPHS } from "./expressions.js";
+import { PIP_V7, PIP_V7_RIG_MORPHS, VISEME_MORPHS } from "./expressions.js";
 import { CLIPS } from "./performance.js";
 
 const GLB_PATH = fileURLToPath(
-  new URL("../../public/pet/pip-baby-v6-rig.glb", import.meta.url),
+  new URL("../../public/pet/pip-baby-v7-rig.glb", import.meta.url),
 );
 
 interface GltfLike {
@@ -30,7 +30,7 @@ describe("contrato GLB ↔ runtime (Fase 7)", () => {
     for (const m of json.meshes ?? []) {
       for (const n of m.extras?.targetNames ?? []) morpNames.add(n);
     }
-    expect([...morpNames].sort()).toEqual([...PIP_V6_RIG_MORPHS].sort());
+    expect([...morpNames].sort()).toEqual([...PIP_V7_RIG_MORPHS].sort());
   });
 
   it("todas las acciones de CLIPS y los 23 clips faciales portables están en el GLB", () => {
@@ -43,14 +43,16 @@ describe("contrato GLB ↔ runtime (Fase 7)", () => {
     expect(anims.size).toBe(54);
   });
 
-  it("el esqueleto V6 tiene 48 joints cuadrúpedos, sin twist inertes ni rig de control", () => {
+  it("el esqueleto V7 tiene 50 joints cuadrúpedos, con mejillas y sin twist inertes ni rig de control", () => {
     const { json } = readGlbJson();
     expect(json.skins?.length).toBe(1);
-    expect(json.skins?.[0].joints.length).toBe(48);
+    expect(json.skins?.[0].joints.length).toBe(50);
     const names = (json.nodes ?? []).map((n) => n.name ?? "");
     expect(names).toContain("PipV4_Orb");
     expect(names.some((n) => n.includes("ControlRig"))).toBe(false);
     for (const bone of [
+      "cheek_L",
+      "cheek_R",
       "spine_01",
       "spine_02",
       "shoulder_L",
@@ -65,7 +67,8 @@ describe("contrato GLB ↔ runtime (Fase 7)", () => {
     expect(names.some((n) => n.endsWith("_twist"))).toBe(false);
   });
 
-  it("PIP_V6 apunta al GLB V6 versionado", () => {
-    expect(PIP_V6.url).toBe("/pet/pip-baby-v6-rig.glb?v=1");
+  it("PIP_V7 apunta al GLB V7 versionado y declara su LOD móvil", () => {
+    expect(PIP_V7.url).toBe("/pet/pip-baby-v7-rig.glb?v=1");
+    expect(PIP_V7.lodUrl).toBe("/pet/pip-baby-v7-lod.glb?v=1");
   });
 });

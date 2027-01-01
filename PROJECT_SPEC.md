@@ -41,7 +41,7 @@ conversacional y viva: la criatura escucha y responde por chat o por **voz**, re
 cada persona en privado lo que le ha contado, y **pregunta de forma natural** cuando
 detecta que le falta un dato para entender mejor lo que la comunidad le enseña (§8).
 Su nombre definitivo es **Meli**, viene del planeta **Valo** y su representación
-definitiva es **Pip V6** (§11/§17); su autoconocimiento (identidad, origen, edad
+definitiva es **Pip V7** (§11/§17); su autoconocimiento (identidad, origen, edad
 terrestre y de Valo, capacidades y estado) se responde de forma determinista sin IA
 desde `self_model.py` (§17 P-06). La fecha de «nacimiento» de la fila de la mascota
 sigue siendo dato de arranque del operador (§17 P-06).
@@ -138,7 +138,7 @@ necesidad de exponer datos personales de quien enseñó.
 | Capa | Tecnología | Notas |
 |---|---|---|
 | Frontend | React + TypeScript + Vite | SPA responsive (escritorio y móvil), preparada para i18n y RTL desde el inicio (§6.2, §14) |
-| Mascota 3D | Three.js vanilla (decidido; sin React Three Fiber) | Activo único **Pip V6** (GLB con 30 morphs, 48 huesos y 54 clips: 31 corporales + 23 faciales portables); animación híbrida por capas, boca sincronizada al hablar (§11, §17 P-05) |
+| Mascota 3D | Three.js vanilla (decidido; sin React Three Fiber) | Activo único **Pip V7** (GLB con 30 morphs, 50 huesos y 54 clips: 31 corporales + 23 faciales portables); animación híbrida por capas, boca sincronizada al hablar (§11, §17 P-05) |
 | Backend | Python + Django + Django REST Framework | Único escritor de la memoria; servicios de dominio separados de las vistas HTTP (§6.1) |
 | Base de datos | PostgreSQL + Django ORM | Migraciones nativas de Django, versionadas |
 | Validación | Serializers de DRF + validaciones de dominio | En el backend (Python); el frontend valida su entrada frente al contrato de la API |
@@ -239,7 +239,7 @@ desarrollo y el definitivo en producción se decide en la Fase 7 (§17 P-01/P-12
 
 Una sola experiencia centrada en la mascota, no un panel de administración:
 
-- **Escenario 3D** con **Pip V6** como única criatura (sin selector de mascotas ni
+- **Escenario 3D** con **Pip V7** como única criatura (sin selector de mascotas ni
   herramientas de evaluación visibles), sus animaciones y su estado emocional (§11).
 - **Zona de interacción única y conversacional:** un solo campo para hablar con Meli
   por texto o por **voz** (micrófono *push-to-talk*, audio efímero en memoria, sin
@@ -740,7 +740,7 @@ locales sin servicios en la nube (decisión v0.6, §3.14):
 
 La representación definitiva es **3D en el navegador** (no imagen estática ni SVG) con
 **Three.js vanilla** (sin React Three Fiber), decidido en el prototipo (v0.6, §17
-P-05). La criatura es **una sola: Pip V6** (`pip-baby-v6-rig.glb`, licencia del
+P-05). La criatura es **una sola: Pip V7** (`pip-baby-v7-rig.glb`, licencia del
 proyecto, rig de 30 morphs: párpados, cejas, boca, mirada, visemas y mandíbula). No hay selector de
 mascotas ni criaturas alternativas en el runtime; los assets temporales de evaluación
 se retiran de `public/` (las fuentes de arte quedan en `art/`). El contrato de
@@ -953,7 +953,7 @@ Incremental y verificable; no adelantar fases secundarias antes de validar el n�
   proveedor real y registrado, y primeras pruebas cruzadas adicionales con otros scripts
   (p. ej. `zh-Hans`, árabe RTL) en la medida en que el proveedor los verifique (§16).
   Nada de esto exige rediseñar el backend: las piezas de la Fase 1 ya son las de Django.
-- **Fase 3 — Mascota 3D (v0.6: Pip V4 único):** Three.js vanilla y **Pip V6** (GLB con
+- **Fase 3 — Mascota 3D (v0.6: Pip V4 único):** Three.js vanilla y **Pip V7** (GLB con
   30 morphs, 37 huesos y 51 clips) como única criatura; director de animación por capas con
   estados `listening/thinking/speaking/happy/learn/curious/confused/error/sleep` y
   acciones de cuidado; **boca sincronizada al hablar** (nivel real del TTS o reloj de
@@ -1078,8 +1078,8 @@ No inventar respuestas a estas cuestiones; resolverlas en su fase o preguntar al
    modelo de conversación en OpenCode Go, y si distintos idiomas exigen modelos distintos
    (extracción en un idioma, respuesta en otro); elegir tras el checklist anterior y
    midiendo consumo real por idioma (`ai_invocations.language`).
-5. **P-05 Mascota 3D (resuelto en v0.6, activo actual Pip V6):** Three.js vanilla (sin React Three Fiber),
-   activo único **Pip V6** (`pip-baby-v6-rig.glb`, 30 morphs, 48 huesos y 54 clips, licencia del
+5. **P-05 Mascota 3D (resuelto en v0.6, activo actual Pip V7):** Three.js vanilla (sin React Three Fiber),
+   activo único **Pip V7** (`pip-baby-v7-rig.glb`, 30 morphs, 50 huesos y 54 clips, licencia del
    proyecto). El presupuesto de rendimiento móvil del GLB ya pesado (5,5 MB) y la
    compresión diferida son trabajo de optimización de Fase 5, no bloquean la decisión.
 6. **P-06 Nombre, planeta y «nacimiento»:** **nombre decidido: Meli** (semilla nueva y

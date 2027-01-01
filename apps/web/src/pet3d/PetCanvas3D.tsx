@@ -80,6 +80,27 @@ interface PetCanvas3DProps {
 
 const TARGET_HEIGHT = 2.2;
 
+/** Elige el GLB LOD en móviles de gama baja o con ahorro de datos (?lod=1/0 lo fuerza). */
+function shouldUseLod(): boolean {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const forced = params.get("lod");
+    if (forced === "1") return true;
+    if (forced === "0") return false;
+    const nav = navigator as Navigator & {
+      deviceMemory?: number;
+      connection?: { saveData?: boolean };
+    };
+    if (nav.connection?.saveData) return true;
+    if (typeof nav.deviceMemory === "number" && nav.deviceMemory > 0 && nav.deviceMemory <= 2) {
+      return true;
+    }
+  } catch {
+    // Entornos sin window/navigator: activo completo.
+  }
+  return false;
+}
+
 /** Post-proceso WebGL (bloom): apagado por defecto; `?fx=1` o VITE_PET_POSTFX=1. */
 function postFxRequested(): boolean {
   const env = (import.meta as { env?: Record<string, string | undefined> }).env;
@@ -346,7 +367,8 @@ export function PetCanvas3D({
         rimCool.intensity = rig.rimCoolIntensity;
       };
 
-      const gltf = await new GLTFLoader().loadAsync(creature.url);
+      const assetUrl = shouldUseLod() && creature.lodUrl ? creature.lodUrl : creature.url;
+      const gltf = await new GLTFLoader().loadAsync(assetUrl);
       if (cancelled) return;
 
       const model = gltf.scene;
@@ -1246,6 +1268,9 @@ export function PetCanvas3D({
             // las orejas y la bufanda acompañen desde la raíz del apéndice.
             applyBoneAdd("ear_L_1", lim(sEarL.x) * 0.45, lim(sEarL.y) * 0.85 + yawLag * 0.4, lim(sEarL.z) * 0.45);
             applyBoneAdd("ear_R_1", lim(sEarR.x) * 0.45, -lim(sEarR.y) * 0.85 + yawLag * 0.4, -lim(sEarR.z) * 0.45);
+            // Mechones de mejilla (V7): secundaria suave derivada de las orejas.
+            applyBoneAdd("cheek_L", lim(sEarL.x) * 0.55, lim(sEarL.y) * 0.9 + yawLag * 0.35, lim(sEarL.z) * 0.55);
+            applyBoneAdd("cheek_R", lim(sEarR.x) * 0.55, -lim(sEarR.y) * 0.9 + yawLag * 0.35, -lim(sEarR.z) * 0.55);
             applyBoneAdd("tail_1", lim(sTail2.x) * 0.45, lim(sTail2.y) * 0.65 + yawLag * 0.35, lim(sTail2.z) * 0.7);
             applyBoneAdd("scarf_1", lim(sScarf2.x) * 0.7, lim(sScarf2.y) * 0.5 + yawLag * 0.25, lim(sScarf2.z) * 0.6);
           } else {

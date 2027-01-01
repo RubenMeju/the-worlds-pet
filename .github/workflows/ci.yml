@@ -176,10 +176,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Validate GLB V6 final asset contract
-        run: python3 art/mascot-design/pip-baby-v6/verify_glb_v6.py apps/web/public/pet/pip-baby-v6-rig.glb
-      - name: Verify V6 final source manifest (tracked files only)
-        run: python3 art/mascot-design/pip-baby-v6/verify_sources.py
+      - name: Validate GLB V7 final asset contract
+        run: python3 art/mascot-design/pip-baby-v7/verify_glb_v7.py apps/web/public/pet/pip-baby-v7-rig.glb
+      - name: Validate GLB V7 mobile LOD contract
+        run: python3 art/mascot-design/pip-baby-v7/verify_glb_v7.py apps/web/public/pet/pip-baby-v7-lod.glb
+      - name: Verify V7 final source manifest (tracked files only)
+        run: python3 art/mascot-design/pip-baby-v7/verify_sources.py
 
   docs-i18n:
     runs-on: ubuntu-latest
