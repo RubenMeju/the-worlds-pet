@@ -11,7 +11,7 @@ import {
   translate,
 } from "./i18n/locales.js";
 import { PetViewport } from "./pet3d/PetViewport.js";
-import { EXPRESSION_FOR_ACTION, PIP_V7 } from "./pet3d/expressions.js";
+import { EXPRESSION_FOR_ACTION, PIP_V8 } from "./pet3d/expressions.js";
 import { WishStar } from "./world/WishStar.js";
 import { StarFlight } from "./world/StarFlight.js";
 import { EnergyDial } from "./components/EnergyDial.js";
@@ -355,13 +355,13 @@ describe("ChatTranscript (Sprint 7)", () => {
     expect(speaking).toContain("pet-mouth");
   });
 
-  it("Meli (activo Pip V7) es la única criatura y las expresiones por acción se conservan", () => {
-    expect(PIP_V7.id).toBe("pip-v7");
-    expect(PIP_V7.label).toBe("Meli");
-    expect(PIP_V7.url).toContain("pip-baby-v7-rig.glb");
-    expect(PIP_V7.avatar).toContain("pip-v7.png");
-    expect(PIP_V7.morphs).toContain("o");
-    expect(PIP_V7.morphs).toContain("smile");
+  it("Meli (activo Pip V8) es la única criatura y las expresiones por acción se conservan", () => {
+    expect(PIP_V8.id).toBe("pip-v8");
+    expect(PIP_V8.label).toBe("Meli");
+    expect(PIP_V8.url).toContain("pip-baby-v8-rig.glb");
+    expect(PIP_V8.avatar).toContain("pip-v8.png");
+    expect(PIP_V8.morphs).toContain("o");
+    expect(PIP_V8.morphs).toContain("smile");
     expect(EXPRESSION_FOR_ACTION.learn.open_happy).toBeGreaterThanOrEqual(0.9);
     expect(EXPRESSION_FOR_ACTION.error.frown).toBeGreaterThan(0);
     expect(EXPRESSION_FOR_ACTION.curious.o).toBeGreaterThan(0);

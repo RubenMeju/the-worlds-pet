@@ -5,7 +5,7 @@
 > reglas de edad) y `apps/api/worldpet/self_model.py` (respuestas deterministas de
 > identidad, edad, origen, capacidades y estado). Este documento es la versión
 > narrativa; si cambia un dato canónico, se actualizan ambos.
-> **Activo 3D:** Meli usa el rig **Pip V7** (`pip-baby-v7-rig.glb`, 30 morphs, 50 huesos y 54 clips; LOD móvil `pip-baby-v7-lod.glb`).
+> **Activo 3D:** Meli usa el rig **Pip V8** (`pip-baby-v8-rig.glb`, 30 morphs, 50 huesos y 54 clips; LOD móvil `pip-baby-v8-lod.glb`).
 > «Pip» es el nombre interno del activo de arte; el nombre visible de la mascota es Meli.
 
 ## Nombre

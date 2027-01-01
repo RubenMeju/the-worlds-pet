@@ -79,13 +79,13 @@ export const VISEME_MORPHS = [
 export type VisemeId = (typeof VISEME_MORPHS)[number];
 
 /**
- * Morphs del rig facial y corporal de Pip V7 (heredados del rig facial V4/V5/V6 y
+ * Morphs del rig facial y corporal de Pip V8 (heredados del rig facial V4/V5/V6/V7 y
  * conservados desde V5 en el GLB de V6): párpados, cejas, boca, mirada,
  * bostezo y postura. 30 morphs: 22 base + 7 visemas + `jaw_open`.
  * Los nombres internos de nodos/materiales del GLB (`PipV4_*`) se mantienen
  * por compatibilidad con el runtime y la asimetría facial.
  */
-export const PIP_V7_RIG_MORPHS: readonly string[] = [
+export const PIP_V8_RIG_MORPHS: readonly string[] = [
   "blink",
   "half",
   "sleepy",
@@ -119,20 +119,20 @@ export const PIP_V7_RIG_MORPHS: readonly string[] = [
 ];
 
 /**
- * Única criatura del producto. Activo **V7**: V6 + normal map de peluche en
- * cuerpo/cabeza/orejas/cola, mechones de mejilla con huesos `cheek_L/R` y
- * secundaria, y brillos unificados en una sola malla (`PipV4_Glints`).
- * 50 huesos, 29 mallas, 30 morphs y 54 animaciones (31 corporales + 23
- * faciales portables). `?v=1`: primer GLB de V7 (`pip-baby-v7-rig.glb`).
+ * Única criatura del producto. Activo **V8**: cierre de arte de V7
+ * (material de orejas/antena unificado en PlushBody, 18 bloques / 17 nombres)
+ * y LOD móvil real con cara decimada y morphs transferidos (23.195 tris,
+ * mismo contrato de 50 huesos, 30 morphs y 54 animaciones).
+ * `url` = GLB principal (`?v=1`), `lodUrl` = LOD móvil (`?v=1`).
  * El póster `/pet/pip-poster.png` es el fallback 2D y la carga previa.
  */
-export const PIP_V7: PetCreature = {
-  id: "pip-v7",
+export const PIP_V8: PetCreature = {
+  id: "pip-v8",
   label: "Meli",
-  url: "/pet/pip-baby-v7-rig.glb?v=1",
-  lodUrl: "/pet/pip-baby-v7-lod.glb?v=1",
-  avatar: "/pet/avatars/pip-v7.png?v=1",
-  morphs: PIP_V7_RIG_MORPHS,
+  url: "/pet/pip-baby-v8-rig.glb?v=1",
+  lodUrl: "/pet/pip-baby-v8-lod.glb?v=1",
+  avatar: "/pet/avatars/pip-v8.png?v=1",
+  morphs: PIP_V8_RIG_MORPHS,
 };
 
 /** Movimiento procedural de la raíz que acompaña a un gesto facial. */
