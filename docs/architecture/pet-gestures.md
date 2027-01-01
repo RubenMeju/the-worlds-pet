@@ -1,12 +1,13 @@
-# Contrato de gestos y animación de la mascota (Pip V8)
+# Contrato de gestos y animación de la mascota (Pip V9)
 
 Complemento de [`pet-architecture.md`](./pet-architecture.md) §6 y `PROJECT_SPEC.md` §11.
 
-> **Estado vigente (1 ene 2027):** el activo de runtime es **Pip V8**
-> (cierre de arte + LOD de cara + contrato visual sobre V7):
-> `apps/web/public/pet/pip-baby-v8-rig.glb?v=1` (+ LOD `pip-baby-v8-lod.glb`),
-> 29 mallas, 50 joints, 30 morphs, 31 clips corporales + 16 `face_*` + 7
-> `viseme_*` = 54 animaciones, 5.316.512 bytes (LOD 4.035.364 bytes, 23.195
+> **Estado vigente (1 ene 2027):** el activo de runtime es **Pip V9**
+> (cuerpo continuo + rig de 53 huesos + orejas redondeadas originales de V5 +
+> exportación optimizada):
+> `apps/web/public/pet/pip-baby-v9-rig.glb?v=1` (+ LOD `pip-baby-v9-lod.glb?v=1`),
+> 25 mallas, 53 joints, 30 morphs, 31 clips corporales + 16 `face_*` + 7
+> `viseme_*` = 54 animaciones, 4.442.836 bytes (LOD 3.083.236 bytes, 23.649
 > tris). La narrativa histórica de V4 (rig bípedo de 37 huesos,
 > 28 clips, iteraciones anteriores) se conserva en
 > [`docs/archivo/pet-gestures-v4.md`](../archivo/pet-gestures-v4.md); **no es
@@ -26,10 +27,11 @@ Evento/interacción ──► Estado + Reacción ──► Director + IdleSchedu
 - **Gesto:** dato declarativo `{ face: pesos de morph, body: { tilt, hop } }`.
   La parte facial la aplica `rig.ts`; el cuerpo lo aportan los clips del GLB
   (el `hop`/`tilt` de `body` solo se usa en el fallback sin clips).
-- **Rig:** 50 huesos (`root`, `hips`, `spine_01/02`, `chest`, `neck`, `head`,
-  mejillas `cheek_L/R`; orejas 2×2, antena 3, bufanda 3, cola 5; por lado
-  `shoulder`, `arm_1/2`, `hand`, `finger` (+ `in`/`out`), `leg_1/2`, `foot`,
-  `toe` (+ `in`/`out`)) + 30 morphs. Sin twist inertes ni ControlRig exportado.
+- **Rig:** 53 huesos (`root`, `hips`, `spine_01/02`, `chest`, `neck`, `head`,
+  `jaw`, `tongue_01/02`, mejillas `cheek_L/R`; orejas 2×2, antena 3, bufanda 3,
+  cola 5; por lado `shoulder`, `arm_1/2`, `hand`, `finger` (+ `in`/`out`),
+  `leg_1/2`, `foot`, `toe` (+ `in`/`out`)) + 30 morphs. Sin twist inertes ni
+  ControlRig exportado.
 - **Quién decide:** la IA nunca elige gestos ni animaciones; `App.tsx` deriva el
   estado de `outcome/status` y `PetDirector` lo convierte en clip/acción.
 - **Personalidad y vitalidad:** bandas `low/medium/high` y `mood/energy` del
@@ -38,7 +40,7 @@ Evento/interacción ──► Estado + Reacción ──► Director + IdleSchedu
 ## 2. Vocabulario canónico de morphs
 
 `RIG_MORPHS` en `apps/web/src/pet3d/expressions.ts` es la única lista válida.
-`PIP_V8_RIG_MORPHS` declara los 30 morphs del GLB (los nombres internos de
+`PIP_V9_RIG_MORPHS` declara los 30 morphs del GLB (los nombres internos de
 nodos/materiales `PipV4_*` del GLB se conservan por compatibilidad):
 
 | Familia | Morphs |
@@ -161,44 +163,45 @@ reproducirlos.
 
 | Dato | Valor |
 |---|---|
-| GLB runtime | `apps/web/public/pet/pip-baby-v8-rig.glb` (`?v=1`) + `pip-baby-v8-lod.glb?v=1` |
-| SHA-256 GLB | main `188239997672d73e53e33ebb50c43ef7e03c6758e3b7469f60481b8b7aefa440` · LOD `0efbe017bd162513157719d5c062854095a6697c4a788e986087a187014e6585` |
-| Tamaño | main **5.316.512 B** · LOD **4.035.364 B** (presupuesto ≤ 5.500.000) |
-| Mallas / primitivas | 29 / 32 |
-| Vértices / triángulos | 23.607 / 46.950 main · **23.195 tris LOD** (49,4 %) |
-| Esqueleto | 50 joints (49 deformantes + `root`) |
+| GLB runtime | `apps/web/public/pet/pip-baby-v9-rig.glb` (`?v=1`) + `pip-baby-v9-lod.glb?v=1` |
+| SHA-256 GLB | main `09463155967ee2207760864c11805061011987de18ce179dbb19fb76e1531653` · LOD `beea68029ba77af92ce6f2a4032c2d2ad8ac6c554769e0dd85b165fe61b20547` |
+| Tamaño | main **4.442.836 B** · LOD **3.083.236 B** (presupuesto ≤ 4.500.000 main) |
+| Mallas / primitivas | 25 / 28 |
+| Vértices / triángulos | 25.928 / 46.962 main · **23.649 tris LOD** (50,4 %) |
+| Esqueleto | **53 joints** (52 deformantes + `root`) |
 | Morphs | 30 canónicos (153 shape keys no-Basis en el `.blend`) |
 | Animaciones | 54 (31 corporales + 16 `face_*` + 7 `viseme_*`) |
 | Materiales / texturas | 18 bloques (17 nombres) / 6 imágenes; 3 materiales a doble cara |
-| Fuente única | `art/mascot-design/pip-baby-v8/sources/pip_baby_v8_character.blend` |
+| Fuente única | `art/mascot-design/pip-baby-v9/sources/pip_baby_v9_character.blend` |
 
-- **Build canónico:** `flatpak run org.blender.Blender -b -P art/mascot-design/pip-baby-v8/build_glb.py`
-  exporta el GLB principal desde `sources/pip_baby_v8_character.blend` (31
-  acciones corporales), añade los 23 clips faciales, normaliza NLA y compacta
-  `bufferViews`; `--lod` decima cuerpo **y cara** (mallas con shape keys:
-  base decimada + transferencia de deltas de morph desde los 3 vértices
-  originales más cercanos; orejas y brillos intactos) → 23.195 tris. Ambos
-  builds son deterministas.
-- **Procedencia:** `author_v6.py` (V5.1 → V6), `author_v7.py` (V6 → V7:
-  peluche, mejillas, brillos, primer LOD) y `author_v8.py` (V7 → V8:
-  `EarOuter` → `PlushBody`, `pip_anim_version = 8.0`). Los 31 clips
-  corporales y los 23 portables se conservan.
-- **Verificación:** `verify_glb_v8.py` (`valid: true` en main y LOD),
-  `verify_visual_v8.py` (`VISUAL_CONTRACT_OK`, en CI), `verify_sources.py`,
-  `qa_v8.py` (31/31 clips OK, `qa/qa_v8_report.json`), tests `pet3d` (146) y
-  web (235).
-- **Arte 2D:** `pip-poster.png/.webp` (`?v=5`) y `avatars/pip-v8.png`
-  regenerados desde el `.blend` canónico V8 con la cara `idle`; los GLB y
-  avatares V7 ya no se sirven.
+- **Build canónico:** `flatpak run org.blender.Blender -b -P art/mascot-design/pip-baby-v9/build_glb.py`
+  exporta el GLB principal desde `sources/pip_baby_v9_character.blend` (31
+  acciones corporales), añade los 23 clips faciales, normaliza NLA, poda solo
+  los canales que permanecen en rest pose en todos los clips (106 canales),
+  elimina accessors/bufferViews sin referencias y deduplica accessors/samplers;
+  `--lod` decima cuerpo, cara y orejas con transferencia de morphs → 23.649
+  tris. Ambos builds son deterministas.
+- **Procedencia:** `author_v9.py` parte de la fuente V8 y construye el cuerpo
+  continuo `PipV9_Body` con cuello real (100 % quads), transfiere pesos,
+  añade `jaw`, `tongue_01`, `tongue_02` (53 joints) y reduce las texturas de
+  bufanda a 512 px. Las orejas redondeadas V5, los 30 morphs y los 31 clips
+  corporales + 23 portables se conservan.
+- **Verificación:** `verify_glb_v9.py` (`valid: true` en main y LOD),
+  `verify_visual_v9.py` (`VISUAL_CONTRACT_OK`, en CI), `verify_sources.py`,
+  `qa_v9.py` (31/31 clips OK, `qa/qa_v9_report.json`), tests web y `tsc`.
+- **Arte 2D:** `pip-poster.png/.webp` (`?v=7`) y `avatars/pip-v9.png` (`?v=1`)
+  regenerados desde el `.blend` canónico V9 con la cara `idle` y las orejas
+  redondeadas V5.
 - **Publicación:** cualquier cambio de GLB exige actualizar
   `SOURCE_MANIFEST.json` y subir `?v=` en `expressions.ts`.
 
 ## 8. Legado y separación
 
-- **Activo vigente:** solo `art/mascot-design/pip-baby-v8/` (fuentes, build,
-  QA, manifiesto) y `apps/web/public/pet/` (GLB V8 main + LOD, póster y avatar
-  V8). V7 se conserva en `art/mascot-design/legado/pip-baby-v7-final/` y en el
-  tag `pip-v7-final`; V6 y V5.1 en `legado/`.
+- **Activo vigente:** solo `art/mascot-design/pip-baby-v9/` (fuentes, build,
+  QA, manifiesto) y `apps/web/public/pet/` (GLB V9 main + LOD, póster y avatar
+  V9). V8 se conserva como histórico; V7 en
+  `art/mascot-design/legado/pip-baby-v7-final/` y tag `pip-v7-final`; V6 y
+  V5.1 en `legado/`.
 - **Legado documental:** `art/mascot-design/legado/` (V4, V1–V3,
   `animation-reference`, histórico V5 y `CHARACTER_DESIGN_PLAN.md`). No se usa
   en runtime, build ni CI.
@@ -279,30 +282,70 @@ deterministas sin cambiar huesos, morphs, nombres ni número de clips:
 - **QA:** `verify_glb_v7.py` (`valid: true` main y LOD) y `qa_v7.py`
   (31/31 clips OK).
 
-## 12. V8 — cierre de arte, LOD de cara y contrato visual (vigente)
+## 12. V8 — cierre de arte, orejas V5 redondeadas, LOD y contrato visual (histórico)
 
-`author_v8.py` + `build_glb.py --lod` + `verify_visual_v8.py`:
+`author_v8.py` + `restore_v5_ears.py` + `build_glb.py --lod` + `verify_visual_v8.py`:
 
 - **Materiales:** `PipV4_Mat_EarOuter` se unifica en `PipV4_Mat_PlushBody`
   (orejas externas y antena); 19 → 18 bloques (17 nombres únicos;
-  `PlushTail` aparece duplicado por el exportador). Sin cambios de geometría,
-  rig, morphs ni clips en el GLB principal (46.950 tris).
-- **LOD de cara con morphs transferidos:** las mallas con shape keys se
-  deciman y reconstruyen sus morphs interpolando el delta de cada shape key
-  desde los 3 vértices originales más cercanos (cabeza 0,36; ojos 0,55;
+  `PlushTail` aparece duplicado por el exportador).
+- **Orejas V5 restauradas (revisión vigente):** sustituyen a las orejas
+  puntiagudas de V6 por las mallas originales de V5, anchas, laterales y de
+  punta redondeada (2.187 vértices / 4.370 tris cada una; 0,487 × 0,445 m),
+  con UV, pesos `head/ear_*` y morphs `perk`/`droop` intactos. Los huesos
+  `ear_L/R_1/2` recuperan la posición y roll de V5 para conservar el
+  movimiento de las 31 animaciones y la física secundaria. Material exterior
+  `PipV4_Mat_PlushBody`, interior `PipV4_Mat_EarInner`.
+- **Presupuesto:** GLB principal **54.106 tris / 5.742.152 B** (límite
+  actualizado a ≤ 6,0 MB por la malla V5 original).
+- **LOD con morphs transferidos:** las mallas con shape keys se deciman y
+  reconstruyen sus morphs interpolando el delta de cada shape key desde los 3
+  vértices originales más cercanos (orejas 0,55; cabeza 0,36; ojos 0,55;
   párpados 0,60; párpados inferiores/cejas 0,70; boca/labio 0,65; lengua
-  0,70). Orejas y brillos no se tocan. LOD: **23.195 tris (49,4 %)**, 4,04 MB,
-  mismos 29 mallas, 50 joints, 30 morphs por malla, 54 clips y 6 imágenes.
-- **Contrato visual en CI:** `verify_visual_v8.py` valida presupuesto,
-  proporciones de silueta (cabeza/torso ≥ 1,4; ojo/cabeza ≥ 0,25; orejas
-  ≥ 0,30 m sobre la cabeza y más altas que anchas; mejillas simétricas; cola
-  mínima), normal map en Body/Tail/Head, materiales retirados ausentes, brillos
-  unificados y equivalencia de morphs main↔LOD con ≤55 % de triángulos y menos
+  0,70). Brillos intactos. Orejas LOD: 1.203 vértices / 2.402 tris cada una.
+  LOD: **26.415 tris (48,8 %)**, 4,24 MB, mismos 29 mallas, 50 joints, 30
+  morphs por malla, 54 clips y 6 imágenes.
+- **Contrato visual en CI:** `verify_visual_v8.py` valida presupuesto ≤ 6,0 MB,
+  proporciones de silueta (cabeza/torso ≥ 1,4; ojo/cabeza ≥ 0,25; orejas V5
+  redondeadas: ancho ≥ 1,05 × alto, ancho ≥ 0,42 m, alto ≤ 0,50 m y extensión
+  lateral ≥ 0,60 m; mejillas simétricas; cola mínima), normal map en
+  Body/Tail/Head, materiales retirados ausentes, brillos unificados y
+  equivalencia de morphs main↔LOD con ≤55 % de triángulos (48,8 %) y menos
   bytes.
 - **QA:** `verify_glb_v8.py` (`valid: true` main y LOD), `verify_visual_v8.py`
   (`VISUAL_CONTRACT_OK`), `qa_v8.py` (31/31 clips OK).
 
-## 13. Backlog opcional (V9)
+## 13. V9 — cuerpo continuo, rig profesional y exportación optimizada (vigente)
+
+`author_v9.py` + `build_glb.py` + `verify_glb_v9.py` + `verify_visual_v9.py`:
+
+- **Cuerpo continuo `PipV9_Body`:** torso + cuatro patas pasan a una sola
+  malla con cuello real bajo la bufanda: 5.930 vértices, 5.928 caras, **100 %
+  quads**, 11.856 tris. Voxel remesh + suavizado elimina solapes entre piezas;
+  plantas asentadas al suelo; UV box para el normal map de peluche; pesos
+  transferidos desde las mallas originales (100 % cobertura, ≤4 influencias,
+  suma 1,0).
+- **Rig 53 joints:** se conservan los nombres del runtime y se añaden `jaw`,
+  `tongue_01` y `tongue_02`, con pesos de boca/labio/lengua listos para
+  autoría. Los 30 morphs canónicos y los 31 clips corporales se mantienen.
+- **Orejas V5 exactas:** se conserva la malla redondeada original elegida en
+  V8 (2.187 vértices / 4.370 tris por oreja) con `perk`/`droop` y materiales
+  `PlushBody` + `EarInner`.
+- **Animaciones:** los 31 clips originales se conservan para no romper la
+  compensación de hombros/patas. `qa_v9.py` adapta la medición de apoyos a la
+  malla única por grupos de huesos: **31/31 clips OK**.
+- **Texturas:** `scarf_normal.jpg` y `scarf_albedo.jpg` se reducen a 512 px en
+  la fuente V9.
+- **Exportación optimizada:** poda de 106 canales que permanecen en rest pose
+  en todos los clips, eliminación de accessors/bufferViews sin referencias y
+  deduplicación de accessors/samplers. JSON ~462 KB (antes ~1,0 MB).
+- **Presupuesto:** main **46.962 tris / 4.442.836 B** (≤4,5 MB); LOD
+  **23.649 tris / 3.083.236 B** (50,4 %), mismos 53 joints, 30 morphs por
+  malla, 54 clips y 6 imágenes.
+- **QA:** `verify_glb_v9.py` (`valid: true` main y LOD), `verify_visual_v9.py`
+  (`VISUAL_CONTRACT_OK`), `qa_v9.py` (31/31 clips OK), tests web y `tsc`.
+
+## 14. Backlog opcional (V10)
 
 Sin bloqueantes. Ideas: atlas de materiales real (requiere re-bake de UVs para
 bajar de 17 nombres), LOD2 ultraligero con morphs reducidos, bakeo de AO/pelusa

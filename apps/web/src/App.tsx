@@ -867,6 +867,26 @@ export function App() {
     }
   }
 
+  async function activateRemainingConversation(next: string | null) {
+    voiceInput.cancel();
+    setActiveConversationId(next);
+    setMessages([]);
+    setHasOlderMessages(false);
+    stopSpeaking();
+    setPendingAttempt(null);
+    if (typeof window !== "undefined") {
+      if (next) window.localStorage.setItem("worldpet.active-conversation", next);
+      else window.localStorage.removeItem("worldpet.active-conversation");
+    }
+    if (next) {
+      try {
+        await loadMessages(next, 0);
+      } catch {
+        setMessages([]);
+      }
+    }
+  }
+
   async function handleDeleteConversation() {
     if (!activeConversationId) return;
     if (typeof window !== "undefined" && !window.confirm(strings.deleteConversationWarning)) return;
@@ -877,15 +897,7 @@ export function App() {
     }
     const remaining = conversations.filter((c) => c.id !== activeConversationId);
     setConversations(remaining);
-    setMessages([]);
-    stopSpeaking();
-    setPendingAttempt(null);
-    const next = remaining[0]?.id ?? null;
-    setActiveConversationId(next);
-    if (typeof window !== "undefined") {
-      if (next) window.localStorage.setItem("worldpet.active-conversation", next);
-      else window.localStorage.removeItem("worldpet.active-conversation");
-    }
+    await activateRemainingConversation(remaining[0]?.id ?? null);
   }
 
   async function handleArchiveConversation() {
@@ -897,9 +909,7 @@ export function App() {
     }
     const remaining = conversations.filter((c) => c.id !== activeConversationId);
     setConversations(remaining);
-    setMessages([]);
-    stopSpeaking();
-    setActiveConversationId(remaining[0]?.id ?? null);
+    await activateRemainingConversation(remaining[0]?.id ?? null);
   }
 
   async function handleRenameConversation() {

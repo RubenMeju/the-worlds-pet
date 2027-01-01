@@ -6,10 +6,12 @@ Referencia: `ejemplo.png`. La web se plantea como un **cuento nocturno full-blee
 > mascotas», el desplegable de evaluación, los avatares de criaturas
 > alternativas y el toggle 3D/2D descritos en las fases 2 y 5 eran
 > **temporales de evaluación** y **ya no existen en runtime**. La UI es solo
-> **Meli / Pip V8** (`/pet/pip-baby-v8-rig.glb?v=1`, LOD móvil `pip-baby-v8-lod.glb` con cara incluida + póster WebP/PNG de
+> **Meli / Pip V9** (`/pet/pip-baby-v9-rig.glb?v=1`, LOD móvil `pip-baby-v9-lod.glb?v=1` con cara, cuerpo y orejas incluidos + póster WebP/PNG de
 > respaldo), con mundo por fases del día, constelación, estrella de deseo,
-> sonido opcional y paseo DOM. El activo tiene 30 morphs, 50 huesos y 54 clips
-> (31 corporales + 23 faciales portables); en móviles de gama baja o con ahorro de datos sirve el LOD de 23.195 triángulos (cara y cuerpo). Ver `PROJECT_SPEC.md`
+> sonido opcional y paseo DOM. El activo tiene 30 morphs, **53 huesos**, 54 clips
+> (31 corporales + 23 faciales portables), cuerpo continuo `PipV9_Body` y las
+> orejas redondeadas originales de V5; en móviles de gama baja o con ahorro de
+> datos sirve el LOD de 23.649 triángulos. Ver `PROJECT_SPEC.md`
 > §6.2/§11 y `docs/architecture/pet-gestures.md`.
 
 ## Fases aplicadas
@@ -25,8 +27,8 @@ Referencia: `ejemplo.png`. La web se plantea como un **cuento nocturno full-blee
 
 ## Recursos visuales
 
-- **Póster / fallback 2D** (`apps/web/public/pet/pip-poster.webp` con respaldo `pip-poster.png`): render transparente de Pip V8 para la carga y el error; el CSS usa `image-set()` con fallback PNG.
-- **Avatar**: `/pet/avatars/pip-v8.png` (render del V8); no hay selector de criaturas en runtime.
+- **Póster / fallback 2D** (`apps/web/public/pet/pip-poster.webp` con respaldo `pip-poster.png`): render transparente de Pip V9 para la carga y el error; el CSS usa `image-set()` con fallback PNG.
+- **Avatar**: `/pet/avatars/pip-v9.png` (render del V9); no hay selector de criaturas en runtime.
 - **Fuentes** (`apps/web/public/fonts/`): Fredoka 500/600/700 y Nunito 400/600/700/800 (OFL, subconjunto latino, woff2) enlazadas desde `index.html`; sin CDN. Se precargan Fredoka 600 y Nunito 400/700.
 - **Marca**: `Logo.tsx` (patita multicolor), `favicon.svg`.
 

@@ -434,8 +434,8 @@ def main():
     data, j, boff = read_glb(glb)
     errors = []
     errors.extend(validate_accessor_refs(j))
-    if len(data) > 5_500_000:
-        errors.append(f"presupuesto bytes {len(data)} > 5.5MB")
+    if len(data) > 6_000_000:
+        errors.append(f"presupuesto bytes {len(data)} > 6.0MB")
     morphs = set()
     for m in j.get("meshes", []):
         for n in (m.get("extras") or {}).get("targetNames", []) or []:

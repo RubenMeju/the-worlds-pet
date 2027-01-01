@@ -20,6 +20,8 @@ coverage/
 *.blend
 !art/mascot-design/pip-baby-v8/sources/pip_baby_v8_character.blend
 !art/mascot-design/pip-baby-v8/sources/pip_baby_v5_base.blend
+!art/mascot-design/pip-baby-v9/sources/pip_baby_v9_character.blend
+!art/mascot-design/pip-baby-v9/sources/pip_baby_v5_base.blend
 !art/mascot-design/legado/pip-baby-v7-final/sources/pip_baby_v7_character.blend
 !art/mascot-design/legado/pip-baby-v7-final/sources/pip_baby_v5_base.blend
 !art/mascot-design/legado/pip-baby-v6-final/sources/pip_baby_v6_character.blend

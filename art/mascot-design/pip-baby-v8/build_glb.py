@@ -26,7 +26,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 SRC_BLEND = os.path.join(HERE, "sources", "pip_baby_v8_character.blend")
 DEFAULT_OUT = os.path.join(ROOT, "apps", "web", "public", "pet", "pip-baby-v8-rig.glb")
-DEFAULT_LOD_OUT = os.path.join(ROOT, "apps", "web", "public", "pet", "pip-baby-v8-lod.glb")
+DEFAULT_LOD_OUT = os.path.join(
+    ROOT, "apps", "web", "public", "pet", "pip-baby-v8-lod.glb"
+)
 # Mallas sin shape keys que se simplifican en el LOD móvil (ratio Decimate).
 LOD_RATIOS = {
     "PipV5_Torso": 0.40,
@@ -42,9 +44,12 @@ LOD_RATIOS = {
     "PipV4_CheekTufts": 0.60,
 }
 # Mallas con shape keys: se decima la base y se transfieren los deltas de cada
-# morph por interpolación de los 3 vértices originales más cercanos. Se dejan
-# sin tocar las orejas (frontera de material interna) y los brillos.
+# morph por interpolación de los 3 vértices originales más cercanos. Las
+# orejas V5 (4.370 tris cada una) se reducen en el LOD móvil; los brillos se
+# dejan intactos.
 LOD_SHAPE_RATIOS = {
+    "PipV4_Ear_L": 0.55,
+    "PipV4_Ear_R": 0.55,
     "PipV4_Head": 0.36,
     "PipV4_Eye_L": 0.55,
     "PipV4_Eye_R": 0.55,
@@ -74,8 +79,6 @@ def parse_out(argv):
     if "--out" in args:
         out = os.path.abspath(args[args.index("--out") + 1])
     return out
-
-
 
 
 def decimate_mesh_with_shape_keys(ob, ratio):
@@ -127,13 +130,29 @@ def decimate_mesh_with_shape_keys(ob, ratio):
             kb.data[i].co = p + delta
         kb.value = 0.0
     me.update()
-    print("LOD SHAPE", ob.name, "ratio", ratio, "verts", n, "->", len(me.vertices), "keys", names)
+    print(
+        "LOD SHAPE",
+        ob.name,
+        "ratio",
+        ratio,
+        "verts",
+        n,
+        "->",
+        len(me.vertices),
+        "keys",
+        names,
+    )
 
 
 def apply_lod():
     """Reduce las mallas estáticas para el GLB móvil (conserva rig, morphs y clips)."""
     scene = bpy.context.scene
-    before = sum(len(p.vertices) - 2 for o in scene.objects if o.type == "MESH" and o.parent and o.parent.name == "PipV5_Rig" for p in o.data.polygons)
+    before = sum(
+        len(p.vertices) - 2
+        for o in scene.objects
+        if o.type == "MESH" and o.parent and o.parent.name == "PipV5_Rig"
+        for p in o.data.polygons
+    )
     for name, ratio in LOD_RATIOS.items():
         ob = bpy.data.objects.get(name)
         if ob is None or ob.type != "MESH" or ob.data.shape_keys:
@@ -149,13 +168,25 @@ def apply_lod():
         mod.ratio = ratio
         bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
         bpy.ops.object.modifier_apply(modifier=mod.name)
-        print("LOD", name, "ratio", ratio, "tris", sum(len(p.vertices) - 2 for p in ob.data.polygons))
+        print(
+            "LOD",
+            name,
+            "ratio",
+            ratio,
+            "tris",
+            sum(len(p.vertices) - 2 for p in ob.data.polygons),
+        )
     for name, ratio in LOD_SHAPE_RATIOS.items():
         ob = bpy.data.objects.get(name)
         if ob is None or ob.type != "MESH" or not ob.data.shape_keys:
             continue
         decimate_mesh_with_shape_keys(ob, ratio)
-    after = sum(len(p.vertices) - 2 for o in scene.objects if o.type == "MESH" and o.parent and o.parent.name == "PipV5_Rig" for p in o.data.polygons)
+    after = sum(
+        len(p.vertices) - 2
+        for o in scene.objects
+        if o.type == "MESH" and o.parent and o.parent.name == "PipV5_Rig"
+        for p in o.data.polygons
+    )
     print("LOD TOTAL tris", before, "->", after)
 
 
@@ -164,8 +195,6 @@ def parse_blend(argv):
     if "--in" in args:
         return os.path.abspath(args[args.index("--in") + 1])
     return SRC_BLEND
-
-
 
 
 def compact_glb(path):
@@ -246,7 +275,17 @@ def compact_glb(path):
     out += struct.pack("<I4s", len(jbytes), b"JSON") + jbytes
     out += struct.pack("<I4s", len(bin_out), b"BIN\x00") + bin_out
     open(path, "wb").write(out)
-    print("COMPACT GLB", len(old_views), "->", len(new_views), "views", len(data), "->", len(out), "bytes")
+    print(
+        "COMPACT GLB",
+        len(old_views),
+        "->",
+        len(new_views),
+        "views",
+        len(data),
+        "->",
+        len(out),
+        "bytes",
+    )
 
 
 def sha256(path):
@@ -304,7 +343,9 @@ def main():
                 for kb in ob.data.shape_keys.key_blocks[1:]:
                     kb.value = 0.0
     if len(export_meshes) != 29:
-        raise RuntimeError(f"Se esperaban 29 mallas de personaje y hay {len(export_meshes)}")
+        raise RuntimeError(
+            f"Se esperaban 29 mallas de personaje y hay {len(export_meshes)}"
+        )
     if "--lod" in sys.argv:
         apply_lod()
 

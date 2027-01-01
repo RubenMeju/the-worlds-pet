@@ -36,11 +36,14 @@ services:
       WEB_ORIGIN: https://${DOMAIN}
       FRONTEND_BASE_URL: https://${DOMAIN}
       SECURE_SSL_REDIRECT: "true"
-      SECURE_HSTS_SECONDS: ${SECURE_HSTS_SECONDS:-3600}
+      SECURE_HSTS_SECONDS: ${SECURE_HSTS_SECONDS:-31536000}
       SECURE_HSTS_INCLUDE_SUBDOMAINS: ${SECURE_HSTS_INCLUDE_SUBDOMAINS:-true}
-      SECURE_HSTS_PRELOAD: ${SECURE_HSTS_PRELOAD:-true}
+      # Preload requiere max-age >= 1 año y es difícil de revertir: opt-in.
+      SECURE_HSTS_PRELOAD: ${SECURE_HSTS_PRELOAD:-false}
       SESSION_COOKIE_SECURE: "true"
       CSRF_COOKIE_SECURE: "true"
+      # Caddy sobrescribe X-Real-IP con la IP real del cliente (ver Caddyfile).
+      TRUST_PROXY_IP_HEADER: ${TRUST_PROXY_IP_HEADER:-X-Real-IP}
       # Caché de throttles compartida entre los 2 workers de Gunicorn:
       # DatabaseCache por defecto fuera de DEBUG (requiere createcachetable).
       # Email: SMTP es obligatorio con DEBUG=false (console está prohibido).
@@ -123,8 +126,14 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    volumes:
+      # Certificados ACME y configuración de Caddy: sobreviven a recreaciones.
+      - caddy_data:/data
+      - caddy_config:/config
     depends_on:
       - api
 
 volumes:
   worlds_pet_pgdata:
+  caddy_data:
+  caddy_config:

@@ -18,8 +18,13 @@
 	}
 
 	# Assets hasheados por Vite: inmutables durante un año.
-	@hashed path /assets/* /fonts/*
+	@hashed path /assets/*
 	header @hashed Cache-Control "public, max-age=31536000, immutable"
+
+	# Fuentes y fonts.css NO llevan hash en el nombre: caché corta con
+	# revalidación para que una actualización llegue sin esperar un año.
+	@fonts path /fonts/*
+	header @fonts Cache-Control "public, max-age=3600, must-revalidate"
 
 	# GLB, póster y avatares: versionados con ?v= en la app. Ventana de una
 	# semana con revalidación en segundo plano para cambios de póster.
@@ -33,15 +38,33 @@
 	}
 	header @html Cache-Control "no-cache"
 
+	# IP real del cliente para los throttles de Django: Caddy sobrescribe
+	# X-Real-IP (no se reenvía la del cliente) y Django la lee solo si
+	# TRUST_PROXY_IP_HEADER=X-Real-IP está configurado.
 	handle /health {
-		reverse_proxy api:3000
+		reverse_proxy api:3000 {
+			header_up X-Real-IP {remote_host}
+		}
 	}
 
 	handle /api/* {
-		reverse_proxy api:3000
+		reverse_proxy api:3000 {
+			header_up X-Real-IP {remote_host}
+		}
 	}
 
 	handle {
+		# Cabeceras de seguridad para el frontend estático (las de Django
+		# solo cubren /api/*). CSP compatible con la app Vite/React actual
+		# (estilos inline de React, imágenes data:, audio blob:).
+		# Si el frontend se despliega en otro origen, ampliar connect-src.
+		header {
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+			Permissions-Policy "camera=(), geolocation=(), payment=()"
+			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+		}
 		try_files {path} /index.html
 		file_server
 	}

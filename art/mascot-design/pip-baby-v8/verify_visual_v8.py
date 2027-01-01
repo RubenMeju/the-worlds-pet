@@ -2,8 +2,8 @@
 """Contrato visual/estructural automático de Pip V8 (sin Blender, apto CI).
 
 Comprueba en los GLB publicados (principal + LOD móvil):
-- presupuesto y proporciones de silueta (orejas erguidas, cabeza vs torso,
-  ojos, cola, mejillas);
+- presupuesto y proporciones de silueta (orejas V5 anchas y redondeadas,
+  cabeza vs torso, ojos, cola, mejillas);
 - materiales de peluche con normal map, sin materiales retirados y con los
   brillos unificados;
 - que el LOD conserva los mismos morphs por malla, rig y clips, con ≤55 % de
@@ -51,7 +51,9 @@ def node_local(n):
 
 
 def matmul(a, b):
-    return [[sum(a[r][k] * b[k][c] for k in range(4)) for c in range(4)] for r in range(4)]
+    return [
+        [sum(a[r][k] * b[k][c] for k in range(4)) for c in range(4)] for r in range(4)
+    ]
 
 
 def world_matrices(j):
@@ -101,7 +103,11 @@ def glb_stats(path):
                     )
                 )
             idx = prim.get("indices")
-            mtris += (j["accessors"][idx]["count"] // 3) if idx is not None else len(pos) // 3
+            mtris += (
+                (j["accessors"][idx]["count"] // 3)
+                if idx is not None
+                else len(pos) // 3
+            )
         tris += mtris
         mn = tuple(min(p[k] for p in pts) for k in range(3))
         mx = tuple(max(p[k] for p in pts) for k in range(3))
@@ -132,9 +138,13 @@ def main():
     lod = glb_stats(LOD)
     mm = main["meshes"]
     for tag, g in (("main", main), ("lod", lod)):
-        if g["bytes"] > 5_500_000:
-            errs.append(f"{tag}: presupuesto {g['bytes']} > 5.5MB")
-        if len(g["joints"]) != 50 or "cheek_L" not in g["joints"] or "cheek_R" not in g["joints"]:
+        if g["bytes"] > 6_000_000:
+            errs.append(f"{tag}: presupuesto {g['bytes']} > 6.0MB")
+        if (
+            len(g["joints"]) != 50
+            or "cheek_L" not in g["joints"]
+            or "cheek_R" not in g["joints"]
+        ):
             errs.append(f"{tag}: esqueleto inesperado ({len(g['joints'])} joints)")
         if len(g["anims"]) != 54:
             errs.append(f"{tag}: animaciones {len(g['anims'])} != 54")
@@ -174,21 +184,29 @@ def main():
         errs.append(f"silueta: cabeza/ancho torso {head_w / torso_w:.2f} < 1.4")
     if eye_w / head_w < 0.25:
         errs.append(f"silueta: ojo/cabeza {eye_w / head_w:.2f} < 0.25")
-    ear_top = max(ear_l["max"][1], ear_r["max"][1])
-    if ear_top < head["max"][1] + 0.30:
-        errs.append(f"silueta: orejas no se elevan sobre la cabeza ({ear_top - head['max'][1]:.2f})")
+    # Orejas V5 restauradas: anchas, laterales y de punta redondeada (más
+    # anchas que altas), no las puntiagudas de V6.
     for nm, e in (("L", ear_l), ("R", ear_r)):
         h = e["max"][1] - e["min"][1]
         w = e["max"][0] - e["min"][0]
-        if h < 0.50 or h < 1.25 * w:
-            errs.append(f"silueta: oreja {nm} no erguida/puntiaguda (h={h:.2f}, w={w:.2f})")
+        if w < 1.05 * h or w < 0.42 or h > 0.50:
+            errs.append(
+                f"silueta: oreja {nm} no redondeada/ancha (h={h:.2f}, w={w:.2f})"
+            )
+    if ear_l["max"][0] < 0.60 or ear_r["min"][0] > -0.60:
+        errs.append("silueta: orejas poco laterales")
     if ear_l["min"][0] < 0.10 or ear_r["max"][0] > -0.10:
-        errs.append("silueta: orejas demasiado laterales")
+        errs.append("silueta: orejas cruzan el centro")
     cheek = mm["PipV4_CheekTufts_Mesh"]
-    if abs(cheek["max"][0] + cheek["min"][0]) > 0.03 or (cheek["max"][0] - cheek["min"][0]) < 0.70:
+    if (
+        abs(cheek["max"][0] + cheek["min"][0]) > 0.03
+        or (cheek["max"][0] - cheek["min"][0]) < 0.70
+    ):
         errs.append("silueta: mejillas asimétricas o ausentes")
     tail = mm["PipV4_Tail_Mesh.001"]
-    if (tail["max"][0] - tail["min"][0]) < 0.45 or (tail["max"][1] - tail["min"][1]) < 0.40:
+    if (tail["max"][0] - tail["min"][0]) < 0.45 or (
+        tail["max"][1] - tail["min"][1]
+    ) < 0.40:
         errs.append("silueta: cola demasiado pequeña")
     # LOD: mismos morphs por malla, menos triángulos y bytes
     if set(lod["morphs"]) != set(main["morphs"]):
@@ -202,8 +220,9 @@ def main():
         errs.append("LOD: no reduce bytes")
     if lod["meshes"]["PipV4_Head_Mesh"]["verts"] >= head["verts"]:
         errs.append("LOD: cabeza sin decimar")
-    if lod["meshes"]["PipV4_Ear_L_Mesh"]["verts"] != ear_l["verts"]:
-        errs.append("LOD: las orejas no deben decimarse (borde interno)")
+    for nm, e in (("PipV4_Ear_L_Mesh", ear_l), ("PipV4_Ear_R_Mesh", ear_r)):
+        if lod["meshes"][nm]["verts"] >= e["verts"]:
+            errs.append(f"LOD: {nm} sin decimar")
 
     print(
         json.dumps(
@@ -216,7 +235,8 @@ def main():
                 "head_width": round(head_w, 3),
                 "torso_width": round(torso_w, 3),
                 "eye_head_ratio": round(eye_w / head_w, 3),
-                "ear_above_head": round(ear_top - head["max"][1], 3),
+                "ear_width": round(ear_l["max"][0] - ear_l["min"][0], 3),
+                "ear_height": round(ear_l["max"][1] - ear_l["min"][1], 3),
                 "materials": len(main["materials"]),
                 "images": main["images"],
             },

@@ -11,7 +11,7 @@ import {
   translate,
 } from "./i18n/locales.js";
 import { PetViewport } from "./pet3d/PetViewport.js";
-import { EXPRESSION_FOR_ACTION, PIP_V8 } from "./pet3d/expressions.js";
+import { EXPRESSION_FOR_ACTION, PIP_V9 } from "./pet3d/expressions.js";
 import { WishStar } from "./world/WishStar.js";
 import { StarFlight } from "./world/StarFlight.js";
 import { EnergyDial } from "./components/EnergyDial.js";
@@ -355,13 +355,13 @@ describe("ChatTranscript (Sprint 7)", () => {
     expect(speaking).toContain("pet-mouth");
   });
 
-  it("Meli (activo Pip V8) es la única criatura y las expresiones por acción se conservan", () => {
-    expect(PIP_V8.id).toBe("pip-v8");
-    expect(PIP_V8.label).toBe("Meli");
-    expect(PIP_V8.url).toContain("pip-baby-v8-rig.glb");
-    expect(PIP_V8.avatar).toContain("pip-v8.png");
-    expect(PIP_V8.morphs).toContain("o");
-    expect(PIP_V8.morphs).toContain("smile");
+  it("Meli (activo Pip V9) es la única criatura y las expresiones por acción se conservan", () => {
+    expect(PIP_V9.id).toBe("pip-v9");
+    expect(PIP_V9.label).toBe("Meli");
+    expect(PIP_V9.url).toContain("pip-baby-v9-rig.glb");
+    expect(PIP_V9.avatar).toContain("pip-v9.png");
+    expect(PIP_V9.morphs).toContain("o");
+    expect(PIP_V9.morphs).toContain("smile");
     expect(EXPRESSION_FOR_ACTION.learn.open_happy).toBeGreaterThanOrEqual(0.9);
     expect(EXPRESSION_FOR_ACTION.error.frown).toBeGreaterThan(0);
     expect(EXPRESSION_FOR_ACTION.curious.o).toBeGreaterThan(0);
@@ -385,6 +385,7 @@ describe("composer autoexpandible", () => {
 import {
   ApiTimeoutError,
   ApiUnavailableError,
+  MESSAGE_TIMEOUT_MS,
   TIMEOUT_MS,
   askTrial,
   deleteAccount,
@@ -417,8 +418,12 @@ import {
 describe("cliente API: errores diferenciados (diagnóstico Sprint 7)", () => {
   const originalFetch = globalThis.fetch;
 
-  it("el timeout del cliente (35 s) supera el timeout de IA configurable del backend (defecto 20 s; demo local 30 s)", () => {
+  it("el timeout del cliente (35 s) supera el timeout de IA configurable del backend", () => {
     expect(TIMEOUT_MS).toBe(35_000);
+  });
+
+  it("los mensajes de conversación esperan más que el timeout de extracción de IA (60 s)", () => {
+    expect(MESSAGE_TIMEOUT_MS).toBeGreaterThan(60_000);
   });
 
   it("un 503 ai_unavailable se expone con el mensaje del servidor, no como fallo de conexión", async () => {

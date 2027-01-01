@@ -33,11 +33,12 @@ import type {
   VoiceTranscribeResponse,
 } from "./types.js";
 
-// 35 s: por encima del timeout de IA del backend (30 s por defecto en
-// settings/.env.example desde el saneamiento, el valor de la demo local
-// verificada), para no abortar respuestas lentas pero legítimas del
-// proveedor (diagnóstico Sprint 7; ver docs/provider-verification.md §5).
+// 35 s para peticiones generales. Los mensajes de conversación (ask/teach)
+// usan MESSAGE_TIMEOUT_MS porque la extracción de IA del backend tiene su
+// propio timeout de 60 s (AI_EXTRACTION_TIMEOUT_MS) y el cliente no debe
+// abortar antes de que el servidor termine.
 export const TIMEOUT_MS = 35_000;
+export const MESSAGE_TIMEOUT_MS = 75_000;
 
 export class ApiUnavailableError extends Error {
   readonly serverMessage: string;
@@ -456,7 +457,7 @@ export async function sendMessage(
   apiUrl: string,
   conversationId: string,
   body: SendMessageRequest,
-  timeoutMs: number = TIMEOUT_MS,
+  timeoutMs: number = MESSAGE_TIMEOUT_MS,
 ): Promise<SendMessageResponse> {
   return authPost<SendMessageResponse>(
     apiUrl,

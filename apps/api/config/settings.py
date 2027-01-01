@@ -189,7 +189,14 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = _env_bool("SECURE_SSL_REDIRECT", default=not DEBUG)
 SECURE_HSTS_SECONDS = _env_int("SECURE_HSTS_SECONDS", 3600 if not DEBUG else 0)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = _env_bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=not DEBUG)
-SECURE_HSTS_PRELOAD = _env_bool("SECURE_HSTS_PRELOAD", default=not DEBUG)
+# La lista de preload de los navegadores exige max-age >= 1 año; activarla
+# con un HSTS corto no surte efecto y es difícil de revertir, así que el
+# defecto es false y se valida la coherencia.
+SECURE_HSTS_PRELOAD = _env_bool("SECURE_HSTS_PRELOAD", default=False)
+if SECURE_HSTS_PRELOAD and SECURE_HSTS_SECONDS < 31_536_000:
+    raise ImproperlyConfigured(
+        "SECURE_HSTS_PRELOAD=true exige SECURE_HSTS_SECONDS >= 31536000 (1 año)."
+    )
 X_FRAME_OPTIONS = "DENY"
 
 # Caché compartida entre procesos (throttles): en producción usa la tabla de
@@ -260,6 +267,12 @@ if TRIAL_ASK_MAX_PER_SESSION < 1:
 # CORS con credenciales solo a orígenes explícitos (WEB_ORIGIN, arriba):
 # nunca comodín, porque las vistas de auth usan cookie de sesión.
 CORS_ALLOW_CREDENTIALS = True
+
+# Cabecera del proxy inverso de confianza con la IP real del cliente para los
+# throttles por IP. Vacío = usar REMOTE_ADDR directamente (desarrollo/tests).
+# En producción tras Caddy se configura `X-Real-IP` y Caddy la sobrescribe
+# con {remote_host}; no se confía en X-Forwarded-For enviado por el cliente.
+TRUST_PROXY_IP_HEADER = os.environ.get("TRUST_PROXY_IP_HEADER", "").strip()
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "THE WORLD'S PET API",

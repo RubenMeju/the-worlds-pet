@@ -1,0 +1,14 @@
+{
+  "files": {
+    "apps/web/public/pet/pip-baby-v9-rig.glb": "09463155967ee2207760864c11805061011987de18ce179dbb19fb76e1531653",
+    "apps/web/public/pet/pip-baby-v9-lod.glb": "beea68029ba77af92ce6f2a4032c2d2ad8ac6c554769e0dd85b165fe61b20547",
+    "art/mascot-design/pip-baby-v9/sources/pip_baby_v9_character.blend": "1c40b309cd41a99bc42d42fcca4c46478ced1b4af4e115e3c2045bdba824af23",
+    "art/mascot-design/pip-baby-v9/sources/pip_baby_v5_base.blend": "0eba663ebcd803d83689b21c8990e133782996799613974e7ccf61dada7f8c90",
+    "art/mascot-design/pip-baby-v9/sources/textures/plush_fuzz_normal.jpg": "49750b9adeba42f62f4d71d424cb87277f90c2ba12a705a228dc124d44638286",
+    "art/mascot-design/pip-baby-v9/author_v9.py": "6f6efa4952ac640100cd831de5386cec32feb51c3dc7052be09f2d180bc31a3c",
+    "art/mascot-design/pip-baby-v9/build_glb.py": "1155797db428d4e8801e78ad891b53d0470931318e19aa39c846dacdba5fa21d",
+    "art/mascot-design/pip-baby-v9/face_clips.py": "da42432f9b7baea64dc8770ccef19c86d9fe71929e5a1ec827f659c26f559cd1",
+    "art/mascot-design/pip-baby-v9/make_plush_textures.py": "ea7671b4037f9b07c757862b909d4b1709fa3d524b3626982eaa850b6232e7b3",
+    "art/mascot-design/pip-baby-v9/verify_visual_v9.py": "3883b82430bb6012ef8a2387935159000bda38a5d899f5a77b4bcf270a2371fb"
+  }
+}

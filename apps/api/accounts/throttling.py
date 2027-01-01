@@ -7,7 +7,9 @@ entre los workers de Gunicorn (S0). Alternativa por entorno: CACHE_BACKEND.
 """
 
 import hashlib
+import ipaddress
 
+from django.conf import settings
 from rest_framework.throttling import SimpleRateThrottle
 
 
@@ -16,6 +18,24 @@ def _digest(value: str) -> str:
 
 
 def _client_ip(request) -> str:
+    """IP del cliente, consciente del proxy inverso de confianza.
+
+    En producción detrás de Caddy, ``REMOTE_ADDR`` es la IP del proxy para
+    todas las peticiones. Con ``TRUST_PROXY_IP_HEADER`` configurado (p. ej.
+    ``X-Real-IP``), Caddy sobrescribe esa cabecera con la IP real del
+    cliente y aquí se lee; se valida como IP única para no aceptar listas
+    ni valores inyectados. Sin la variable se usa ``REMOTE_ADDR`` directo
+    (desarrollo/tests sin proxy).
+    """
+    header = str(getattr(settings, "TRUST_PROXY_IP_HEADER", "") or "").strip()
+    if header:
+        meta_key = "HTTP_" + header.upper().replace("-", "_")
+        candidate = str(request.META.get(meta_key, "") or "").strip()
+        if candidate:
+            try:
+                return str(ipaddress.ip_address(candidate))
+            except ValueError:
+                pass
     return request.META.get("REMOTE_ADDR", "") or ""
 
 

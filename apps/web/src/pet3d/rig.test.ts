@@ -5,8 +5,8 @@ import {
   EXPRESSION_FOR_ACTION,
   GESTURES,
   GESTURE_ASYMMETRY,
-  PIP_V8,
-  PIP_V8_RIG_MORPHS,
+  PIP_V9,
+  PIP_V9_RIG_MORPHS,
   REACTIONS,
   REACTION_FOR_ACTION,
   RIG_MORPHS,
@@ -241,13 +241,13 @@ describe("contrato de gestos y morphs", () => {
     }
   });
 
-  it("Pip V8 es la única criatura y declara morphs canónicos de su rig", () => {
+  it("Pip V9 es la única criatura y declara morphs canónicos de su rig", () => {
     const canonical = new Set<string>(RIG_MORPHS);
-    for (const name of PIP_V8.morphs) expect(canonical.has(name)).toBe(true);
-    expect(PIP_V8.id).toBe("pip-v8");
-    expect(PIP_V8.morphs).toEqual(PIP_V8_RIG_MORPHS);
-    expect(PIP_V8.morphs).toContain("blink");
-    expect(PIP_V8.morphs).toContain("brow_up");
+    for (const name of PIP_V9.morphs) expect(canonical.has(name)).toBe(true);
+    expect(PIP_V9.id).toBe("pip-v9");
+    expect(PIP_V9.morphs).toEqual(PIP_V9_RIG_MORPHS);
+    expect(PIP_V9.morphs).toContain("blink");
+    expect(PIP_V9.morphs).toContain("brow_up");
     for (const name of [
       "smile",
       "open_happy",
@@ -260,9 +260,9 @@ describe("contrato de gestos y morphs", () => {
       "gaze_up",
       "gaze_down",
     ]) {
-      expect(PIP_V8_RIG_MORPHS).toContain(name);
+      expect(PIP_V9_RIG_MORPHS).toContain(name);
     }
-    expect(PIP_V8.url).toContain("pip-baby-v8-rig.glb");
+    expect(PIP_V9.url).toContain("pip-baby-v9-rig.glb");
   });
 
   it("aprender dispara la reacción sorpresa de forma determinista", () => {

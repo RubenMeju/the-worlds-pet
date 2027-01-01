@@ -176,14 +176,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Validate GLB V8 final asset contract
-        run: python3 art/mascot-design/pip-baby-v8/verify_glb_v8.py apps/web/public/pet/pip-baby-v8-rig.glb
-      - name: Validate GLB V8 mobile LOD contract
-        run: python3 art/mascot-design/pip-baby-v8/verify_glb_v8.py apps/web/public/pet/pip-baby-v8-lod.glb
-      - name: Validate V8 visual/structural contract (silueta, peluche, LOD, morphs)
-        run: python3 art/mascot-design/pip-baby-v8/verify_visual_v8.py
-      - name: Verify V8 final source manifest (tracked files only)
-        run: python3 art/mascot-design/pip-baby-v8/verify_sources.py
+      - name: Validate GLB V9 final asset contract
+        run: python3 art/mascot-design/pip-baby-v9/verify_glb_v9.py apps/web/public/pet/pip-baby-v9-rig.glb
+      - name: Validate GLB V9 mobile LOD contract
+        run: python3 art/mascot-design/pip-baby-v9/verify_glb_v9.py apps/web/public/pet/pip-baby-v9-lod.glb
+      - name: Validate V9 visual/structural contract (silueta, peluche, LOD, morphs)
+        run: python3 art/mascot-design/pip-baby-v9/verify_visual_v9.py
+      - name: Verify V9 final source manifest (tracked files only)
+        run: python3 art/mascot-design/pip-baby-v9/verify_sources.py
 
   docs-i18n:
     runs-on: ubuntu-latest

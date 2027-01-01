@@ -8,6 +8,7 @@ import secrets
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core import signing
 from django.core.cache import cache
 from django.db import connection
 from django.http import HttpResponse
@@ -90,7 +91,10 @@ from .serializers import (
     VoiceTranscribeRequestSerializer,
     VoiceTranscribeResponseSerializer,
 )
+from .textnorm import canonicalize_language_tag
 from .voice import VoiceError, create_voice_provider
+
+_TRIAL_COOKIE_SALT = "worldpet.trial.cookie"
 
 
 def _pet_not_seeded_response():
@@ -261,27 +265,35 @@ def trial_ask_view(request):
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
 
+    # Cookie firmada: el cliente no puede fabricarse un identificador nuevo
+    # para reiniciar su cupo por sesión (la IP sigue limitando igualmente).
     token = request.COOKIES.get("meli_trial", "")
-    new_token = len(token) < 16
-    if new_token:
-        token = secrets.token_urlsafe(16)
-    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    new_token = False
+    try:
+        session_id = signing.loads(token, salt=_TRIAL_COOKIE_SALT, max_age=86400)
+        if not isinstance(session_id, str) or len(session_id) < 16:
+            raise signing.BadSignature
+    except signing.BadSignature:
+        session_id = secrets.token_urlsafe(16)
+        token = signing.dumps(session_id, salt=_TRIAL_COOKIE_SALT, compress=True)
+        new_token = True
+    digest = hashlib.sha256(session_id.encode("utf-8")).hexdigest()
     cache_key = f"trial-session:{digest}"
     max_questions = int(getattr(settings, "TRIAL_ASK_MAX_PER_SESSION", 2))
-    used = cache.get(cache_key, 0)
-    if used >= max_questions:
+    # Incremento atómico (DatabaseCache/LocMem): peticiones concurrentes de
+    # la misma sesión no pueden colarse por una carrera get/add/incr.
+    cache.add(cache_key, 0, timeout=86400)
+    try:
+        used = int(cache.incr(cache_key))
+    except ValueError:
+        cache.set(cache_key, 1, timeout=86400)
+        used = 1
+    if used > max_questions:
         response = Response(
             {"error": "trial_limit_reached"},
             status=status.HTTP_429_TOO_MANY_REQUESTS,
         )
     else:
-        if used == 0:
-            cache.add(cache_key, 1, timeout=86400)
-        else:
-            try:
-                cache.incr(cache_key)
-            except ValueError:
-                cache.set(cache_key, used + 1, timeout=86400)
         try:
             provider = create_ai_provider()
         except AIProviderError:
@@ -302,7 +314,7 @@ def trial_ask_view(request):
                 "learned_from_language": answer.learned_from_language,
                 "ambiguous_term": answer.ambiguous_term,
                 "candidate_count": answer.candidate_count,
-                "trial_remaining": max(0, max_questions - used - 1),
+                "trial_remaining": max(0, max_questions - used),
             }
         ).data
         response = Response(body)
@@ -686,6 +698,13 @@ def concepts_view(request):
 
 CONSTELLATION_MAX_STARS = 300
 CONSTELLATION_CACHE_SECONDS = 300
+# Idiomas para los que se cachea el cielo completo (una entrada por idioma,
+# independiente de `limit`). Cualquier otra etiqueta BCP 47 válida se atiende
+# sin tocar la caché: evita que valores arbitrarios de `lang` creen filas
+# ilimitadas en DatabaseCache.
+CONSTELLATION_CACHE_LANGUAGES = frozenset(
+    {"es", "en", "fr", "de", "pt", "it", "ar", "bn", "hi", "id", "ja", "ru", "ur", "zh"}
+)
 
 
 def _constellation_star(concept, lang):
@@ -742,31 +761,54 @@ def constellation_view(request):
     una estrella en el cielo de TODAS las personas, con su término en el
     idioma del visitante. Público y anónimo; cacheado 5 min por (lang,
     limit); sin ningún dato personal (AUD-09: jamás contribuciones)."""
-    lang = str(request.query_params.get("lang") or "").strip().lower()[:16] or None
+    raw_lang = str(request.query_params.get("lang") or "").strip()
+    lang = None
+    if raw_lang:
+        try:
+            lang = canonicalize_language_tag(raw_lang)
+        except ValueError:
+            lang = None
+        if lang and len(lang) > 16:
+            lang = None
     try:
         limit = int(request.query_params.get("limit", CONSTELLATION_MAX_STARS))
     except (TypeError, ValueError):
         limit = CONSTELLATION_MAX_STARS
     limit = max(1, min(limit, CONSTELLATION_MAX_STARS))
 
-    cache_key = f"constellation:v1:{lang or '-'}:{limit}"
-    body = cache.get(cache_key)
-    if body is None:
+    # Se cachea la lista completa (hasta 300 estrellas) por idioma y se
+    # recorta `limit` por petición: una sola fila de caché por idioma.
+    primary_lang = (lang or "").split("-")[0]
+    cache_key = (
+        f"constellation:v2:{lang or '-'}"
+        if lang is None or primary_lang in CONSTELLATION_CACHE_LANGUAGES
+        else None
+    )
+    payload = cache.get(cache_key) if cache_key else None
+    if payload is None:
         queryset = (
             Concept.objects.filter(validation_status="accepted")
             .prefetch_related("aliases")
             .order_by("-created_at", "canonical_key")
         )
         count = queryset.count()
-        body = ConstellationSerializer(
-            {
-                "count": count,
-                "limit": limit,
-                "lang": lang,
-                "stars": [_constellation_star(concept, lang) for concept in queryset[:limit]],
-            }
-        ).data
-        cache.set(cache_key, body, CONSTELLATION_CACHE_SECONDS)
+        payload = {
+            "count": count,
+            "lang": lang,
+            "stars": [
+                _constellation_star(concept, lang) for concept in queryset[:CONSTELLATION_MAX_STARS]
+            ],
+        }
+        if cache_key:
+            cache.set(cache_key, payload, CONSTELLATION_CACHE_SECONDS)
+    body = ConstellationSerializer(
+        {
+            "count": payload["count"],
+            "limit": limit,
+            "lang": payload["lang"],
+            "stars": payload["stars"][:limit],
+        }
+    ).data
     return Response(body)
 
 
