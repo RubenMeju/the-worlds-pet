@@ -95,6 +95,85 @@ def _evidence_valid(evidence: str | None, text: str) -> bool:
     return folded_evidence in _fold_for_match(text)
 
 
+def _claim_evidence_supported(claim: ClaimProposal, text: str) -> bool:
+    """La cita existe y, si el objeto es literal, lo menciona de verdad.
+
+    Filtro barato de evidencia claramente ajena (cita real de otra frase);
+    no sustituye la evaluación humana de que el claim esté implicado.
+    """
+    if not _evidence_valid(claim.evidence, text):
+        return False
+    if not claim.evidence:
+        return True
+    evidence_folded = _fold_for_match(str(claim.evidence))
+    object_value = claim.object_value
+    if isinstance(object_value, str) and len(object_value.strip()) >= 3:
+        tokens = [
+            token
+            for token in _fold_for_match(object_value).split()
+            if len(token) > 2 and not token.isdigit()
+        ]
+        if tokens and not any(token in evidence_folded for token in tokens):
+            return False
+    return True
+
+
+_COVERAGE_NEGATION_RE = re.compile(
+    r"\b(?:no|nunca|jamas|never|not|cannot|can't|doesn't|isn't|aren't)\b",
+    re.IGNORECASE,
+)
+
+
+def coverage_gaps(text: str, claims: list[ClaimProposal]) -> list[str]:
+    """Chequeos deterministas de alta precisión de hechos posibles sin cubrir.
+
+    Devuelve etiquetas cortas (sin texto del usuario): cifras del mensaje que
+    no aparecen en ningún claim/evidencia, y negación explícita sin ningún
+    claim negado. No es recall semántico; solo detecta omisiones evidentes.
+    """
+    gaps: list[str] = []
+    folded_text = _fold_for_match(text)
+    evidence_blob = " ".join(
+        [_fold_for_match(str(claim.evidence or "")) for claim in claims]
+        + [
+            _fold_for_match(str(claim.object_value))
+            for claim in claims
+            if claim.object_value is not None
+        ]
+    )
+    for number in re.findall(r"\d+", folded_text):
+        if number not in evidence_blob:
+            gaps.append(f"number:{number}")
+    if _COVERAGE_NEGATION_RE.search(folded_text) and not any(
+        (claim.polarity or "affirm") == "deny" for claim in claims
+    ):
+        gaps.append("negation")
+    return gaps
+
+
+def _can_supersede(conflicts: list[KnowledgeClaim], submitted_by) -> bool:
+    """Solo la misma cuenta puede cerrar sus propios claims con «ahora…».
+
+    Un cambio global de una cuenta distinta (o sin cuenta) no sobrescribe
+    un hecho aceptado: entra como disputa normal y decide el consenso.
+    """
+    if submitted_by is None or not getattr(submitted_by, "is_authenticated", False):
+        return False
+    for claim in conflicts:
+        sources = list(claim.sources.select_related("contribution").all())
+        if not sources:
+            return False
+        for source in sources:
+            contribution = source.contribution
+            if contribution is None:
+                continue
+            if contribution.status in {"withdrawn", "rejected"}:
+                continue
+            if contribution.submitted_by_id != submitted_by.id:
+                return False
+    return True
+
+
 # Reintento idempotente: misma sesión + mismo texto = misma petición.
 
 
@@ -868,7 +947,7 @@ def teach_pet(
     fused_claims = persistable_claims
     # Fase 5: cada claim con evidencia debe citar literalmente el texto.
     valid_evidence_claims = [
-        claim for claim in fused_claims if _evidence_valid(claim.evidence, text)
+        claim for claim in fused_claims if _claim_evidence_supported(claim, text)
     ]
     if fused_claims and not valid_evidence_claims:
         with transaction.atomic():
@@ -899,6 +978,9 @@ def teach_pet(
             (len(source_tokens & covered_tokens) / len(source_tokens)) if source_tokens else 1.0
         )
         logger.info("teach_coverage ratio=%.2f", coverage)
+    gaps = coverage_gaps(text, fused_claims)
+    if gaps:
+        logger.info("teach_coverage_gaps %s", ",".join(gaps))
     # Observabilidad sin texto del usuario: qué relaciones canónicas
     # propone el extractor (para medir cobertura/canonicalización).
     logger.info(
@@ -1488,9 +1570,14 @@ def teach_pet(
             claim_confidence = (
                 min(initial_confidence, 0.35) if modality == "reported" else initial_confidence
             )
-            if conflicts and _CHANGE_CUES_RE.search(text or ""):
-                # Cambio explícito («ahora es…», «ya no es…»): el valor
-                # anterior se cierra como histórico, no se disputa.
+            if (
+                conflicts
+                and _CHANGE_CUES_RE.search(text or "")
+                and _can_supersede(conflicts, submitted_by)
+            ):
+                # Cambio explícito del propio autor: el valor anterior se
+                # cierra como histórico. Un cambio global de otra cuenta NO
+                # sobrescribe hecho ajeno: sigue como disputa normal.
                 now = timezone.now()
                 KnowledgeClaim.objects.filter(id__in=[claim.id for claim in conflicts]).update(
                     valid_to=now

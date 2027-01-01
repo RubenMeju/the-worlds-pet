@@ -1362,11 +1362,48 @@ def _second_hop_claims(
     return out
 
 
+def classify_question(question: str) -> str:
+    """Tipo de pregunta determinista (ES/EN), degradado sin IA."""
+    folded = _fold_plain(" ".join((question or "").casefold().split()))
+    folded = folded.strip("¿?¡!.,;: ")
+    if _is_solution_question(question):
+        return "howto"
+    if re.search(r"\b(?:por\s+que|why)\b", folded):
+        return "why"
+    if re.search(
+        r"\b(?:diferencia|diferencias|se\s+parecen|compare|difference|differences)\b", folded
+    ):
+        return "comparison"
+    if re.search(r"\b(?:cuantos|cuantas|how\s+many)\b", folded):
+        return "quantity"
+    if re.search(r"\b(?:que|quien|what|who)\s+(?:es|son|is|are)\b", folded):
+        return "definition"
+    if re.search(
+        r"\b(?:que\s+[^?]+\s+(?:conoces|sabes)|what\s+[^?]+\s+do\s+you\s+know|"
+        r"cuales\s+son|lista|enumera)\b",
+        folded,
+    ):
+        return "enumeration"
+    if re.match(
+        r"^(?:puede|pueden|es|son|esta|estan|tiene|tienen|hay|can|is|are|does|do)\b",
+        folded,
+    ):
+        return "yes_no"
+    return "factual"
+
+
 def _preferred_relations_for_question(question: str) -> set[str]:
     # Sin diacríticos: los patrones van sin acentuar («¿Cuántas…?» casa con
     # «cuantas», «¿Dónde…?» con «donde») escriba la persona como escriba.
     folded = _fold_plain(" ".join((question or "").casefold().split()))
     preferred: set[str] = set()
+    qtype = classify_question(question)
+    if qtype == "why":
+        preferred.update({"causes", "uses", "has_part", "related_to", "can"})
+    elif qtype == "howto":
+        preferred.update({"uses", "causes", "related_to", "has_part"})
+    elif qtype == "comparison":
+        preferred.update({"can", "has_part", "uses", "has_property", "lives_in", "located_in"})
     if re.search(r"\b(?:puede|pueden|podria|podrian|puedo|can|could)\b", folded):
         preferred.update({"can"})
     if re.search(r"\b(?:vive|viven|vives|habita|habitan|donde|dónde|where|live|lives)\b", folded):
@@ -1396,6 +1433,28 @@ def _fallback_relevance(item: RetrievedClaim, preferred: set[str]) -> int:
     return 0
 
 
+def _derived_reason(item: RetrievedClaim, language: str) -> str:
+    """Explicación breve de la cadena de premisas de un hecho derivado."""
+    fact = item.derived
+    if fact is None:
+        return ""
+    is_es = language.split("-")[0] == "es"
+    for premise in fact.premises:
+        if premise.relation not in {"instance_of", "subclass_of"}:
+            continue
+        if premise.object_concept_id is None:
+            continue
+        subject = _concept_term(premise.subject_concept, language)
+        obj = _concept_term(premise.object_concept, language)
+        if subject and obj:
+            return (
+                f"Lo sé porque {subject} es {obj}."
+                if is_es
+                else f"I know it because {subject} is {obj}."
+            )
+    return ""
+
+
 def _fallback_text(retrieval: RetrievalResult, language: str, question: str = "") -> str:
     """Frase natural desde los claims cuando no hay redacción del proveedor."""
     is_es = language.split("-")[0] == "es"
@@ -1414,6 +1473,9 @@ def _fallback_text(retrieval: RetrievalResult, language: str, question: str = ""
     sentences: list[str] = []
     for item in ordered:
         sentence = _claim_sentence(item, language)
+        reason = _derived_reason(item, language) if item.derived is not None else ""
+        if reason:
+            sentence = f"{sentence} {reason}".strip()
         if sentence and sentence not in sentences:
             sentences.append(sentence)
         if len(sentences) >= sentence_limit:

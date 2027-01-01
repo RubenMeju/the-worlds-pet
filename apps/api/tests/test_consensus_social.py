@@ -344,7 +344,8 @@ def test_support_snapshots_command_creates_rows(pet):
 def test_explicit_change_closes_old_value_and_keeps_history(pet):
     president = _concept("president", "presidente")
     old = _claim(president, "has_property", value="A", status="accepted")
-    _add_support(old, [_user(1)], [timezone.now() - timedelta(days=30)])
+    same_user = _user(1)
+    _add_support(old, [same_user], [timezone.now() - timedelta(days=30)])
     payload = {
         "scope": "global",
         "language": "es",
@@ -364,6 +365,7 @@ def test_explicit_change_closes_old_value_and_keeps_history(pet):
         "Ahora el presidente es B",
         language="es",
         provider=canned_provider([payload]),
+        submitted_by=same_user,
     )
     assert result.outcome is learning.TeachOutcome.ACCEPTED
     old.refresh_from_db()
@@ -378,3 +380,90 @@ def test_explicit_change_closes_old_value_and_keeps_history(pet):
     assert answer.status is retrieval.KnowledgeStatus.KNOWN
     assert "B" in answer.pet_text
     assert "A" not in answer.pet_text
+
+
+def test_other_account_cannot_supersede_global_fact_with_change_cue(pet):
+    president = _concept("president", "presidente")
+    old = _claim(president, "has_property", value="A", status="accepted")
+    original = _user(1)
+    _add_support(old, [original], [timezone.now() - timedelta(days=30)])
+    payload = {
+        "scope": "global",
+        "language": "es",
+        "concepts": [{"ref": "president", "concept": "president", "aliases": {"es": "presidente"}}],
+        "claims": [
+            {
+                "subject_ref": "president",
+                "relation": "has_property",
+                "object_value": "B",
+                "value_language": "es",
+                "claim_type": "fact",
+            }
+        ],
+        "confidence_hint": 0.9,
+    }
+    result = learning.teach_pet(
+        "Ahora el presidente es B",
+        language="es",
+        provider=canned_provider([payload]),
+        submitted_by=_user(2),
+    )
+    assert result.outcome is learning.TeachOutcome.DISPUTED
+    old.refresh_from_db()
+    assert old.valid_to is None
+    active = KnowledgeClaim.objects.filter(
+        subject_concept=president, relation="has_property", valid_to__isnull=True
+    )
+    assert active.count() == 2
+
+
+def test_evidence_present_but_unrelated_is_rejected(pet):
+    payload = {
+        "scope": "global",
+        "language": "es",
+        "concepts": [
+            {"ref": "octopus", "concept": "octopus", "aliases": {"es": "pulpo"}},
+            {"ref": "heart", "concept": "heart", "aliases": {"es": "corazón"}},
+        ],
+        "claims": [
+            {
+                "subject_ref": "octopus",
+                "relation": "has_part",
+                "object_value": "corazón",
+                "value_language": "es",
+                "claim_type": "fact",
+                "evidence": "Los pulpos viven en el mar",
+            }
+        ],
+        "confidence_hint": 0.9,
+    }
+    result = learning.teach_pet(
+        "Los pulpos tienen tres corazones",
+        language="es",
+        provider=canned_provider([payload]),
+    )
+    assert result.outcome is learning.TeachOutcome.PENDING_REVIEW
+    assert result.reason == "evidence_mismatch"
+
+
+def test_coverage_gaps_detects_numbers_and_negation():
+    from worldpet.ai import ClaimProposal
+    from worldpet.learning import coverage_gaps
+
+    positive = [
+        ClaimProposal(relation="has_part", object_value="corazón", evidence="tiene corazón")
+    ]
+    gaps = coverage_gaps("Los pulpos tienen 3 corazones y no viven en tierra", positive)
+    assert "number:3" in gaps
+    assert "negation" in gaps
+
+    covered = [
+        ClaimProposal(relation="has_part", object_value="3", evidence="tienen 3 corazones"),
+        ClaimProposal(
+            relation="lives_in",
+            object_value="tierra",
+            evidence="no viven en tierra",
+            polarity="deny",
+        ),
+    ]
+    assert coverage_gaps("Los pulpos tienen 3 corazones y no viven en tierra", covered) == []

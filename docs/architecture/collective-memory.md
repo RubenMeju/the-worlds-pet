@@ -246,6 +246,16 @@ la confirmación real del escenario A queda pendiente de autorización.
   explícitas de cambio («ahora», «ya no»), conservando el histórico.
   Sinónimos léxicos ES/EN controlados amplían solo la búsqueda (nunca crean
   alias ni fusionan conceptos).
+- **Evaluación v4:** banco ES/EN (`evaluation/learning_cases.py`,
+  `reasoning_cases.py`), métricas (`evaluation/metrics.py`), runners y comandos
+  `evaluate_learning` / `evaluate_reasoning` (`canned` en CI; `live` manual con
+  BD test/eval y corte de llamadas). Rúbrica en
+  `docs/architecture/evaluation-rubric.md`; el split `test` no se toca al ajustar
+  prompts/reglas. Evidencia reforzada: cita literal + mención del objeto literal;
+  cobertura de cifras/negaciones se registra como aviso. La autocorrección con
+  «ahora…/ya no…» solo cierra claims del propio autor; una cuenta distinta no
+  sobrescribe hechos globales ajenos. Hechos derivados explican sus premisas y
+  `classify_question` enruta tipos de pregunta sin IA.
 - **Límites v1:** sin corrección/supersesión explícita todavía; sin
   transitividad causal/uses/has_part; qualifiers como JSON normalizado sin
   catálogo cerrado; `has_quantity_*` no se hereda aún; la evaluación

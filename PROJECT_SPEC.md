@@ -502,7 +502,17 @@ voz (§14).
    almacenado (nunca usando el texto crudo como si fuera memoria validada).
 8. **Evolución:** si la experiencia es relevante, se registra el recuerdo y pueden
    ajustarse rasgos de personalidad dentro de los límites de §9.
-9. **Evidencia y cobertura (v3):** el extractor incluye por claim una cita literal
+9. **Evaluación medible (v4):** el aprendizaje y el razonamiento se miden con el banco
+   `evaluation/learning_cases.py` y `reasoning_cases.py` (ES/EN, split `dev` reservado `test`),
+   comandos `evaluate_learning` / `evaluate_reasoning` (`canned` en CI, `live` manual con
+   presupuesto y BD aislada) y la rúbrica de `docs/architecture/evaluation-rubric.md`. El nivel 8
+   exige SLO explícitos (precisión ≥90 %, cobertura cubierta ≥85 %, omisión silenciosa ≤5 %,
+   relación canónica ≥95 %, evidencia válida 100 %, acierto de razonamiento ≥85 % también en
+   fallback determinista, cadenas de premisas válidas al 100 %). Los hechos derivados explican su
+   cadena de premisas; la pregunta se clasifica de forma determinista (definición, cantidad,
+   comparación, enumeración, sí/no, por qué, cómo). Los cambios de una cuenta no sobrescriben
+   hechos globales ajenos: la autocorrección se permite, el cambio global exige consenso/contexto.
+10. **Evidencia y cobertura (v3):** el extractor incluye por claim una cita literal
    breve (`evidence`); el backend verifica que aparece en el texto original (sin
    evidencia o antigua fixture se conserva por compatibilidad) y rechaza a
    `pending_review` (`evidence_mismatch`) si ninguna cita es válida. Se registra
