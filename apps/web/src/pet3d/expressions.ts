@@ -117,17 +117,17 @@ export const PIP_V5_RIG_MORPHS: readonly string[] = [
 ];
 
 /**
- * Única criatura del producto. Activo **V5 final**: cuerpo cuadrúpedo
- * orgánico, 4 patas articuladas, esqueleto de 52 huesos y 31 clips corporales
- * (más 16 `face_*` + 7 visemas portables en el GLB).
- * `?v=8`: cierre de integración — GLB regenerado desde la fuente canónica
- * (`build_glb.py`), mismo contrato de 54 clips; póster y avatar V5.
+ * Única criatura del producto. Activo **V5.1** (V5 final + pasada de contacto
+ * y expresividad): cuerpo cuadrúpedo orgánico, 4 patas articuladas, esqueleto
+ * de 52 huesos y 31 clips corporales (más 16 `face_*` + 7 visemas portables).
+ * `?v=9`: V5.1 — contactos por pata, respiración/escucha/habla/comida/nuzzle
+ * con más vida, `think_paw` con pata levantada y zancada real en marcha/trote.
  * El póster `/pet/pip-poster.png` es el fallback 2D y la carga previa.
  */
 export const PIP_V5: PetCreature = {
   id: "pip-v5",
   label: "Meli",
-  url: "/pet/pip-baby-v5-rig.glb?v=8",
+  url: "/pet/pip-baby-v5-rig.glb?v=9",
   avatar: "/pet/avatars/pip-v5.png?v=1",
   morphs: PIP_V5_RIG_MORPHS,
 };

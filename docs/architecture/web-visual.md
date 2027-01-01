@@ -6,7 +6,7 @@ Referencia: `ejemplo.png`. La web se plantea como un **cuento nocturno full-blee
 > mascotas», el desplegable de evaluación, los avatares de criaturas
 > alternativas y el toggle 3D/2D descritos en las fases 2 y 5 eran
 > **temporales de evaluación** y **ya no existen en runtime**. La UI es solo
-> **Meli / Pip V5 final** (`/pet/pip-baby-v5-rig.glb?v=8` + póster WebP/PNG de
+> **Meli / Pip V5.1** (`/pet/pip-baby-v5-rig.glb?v=9` + póster WebP/PNG de
 > respaldo), con mundo por fases del día, constelación, estrella de deseo,
 > sonido opcional y paseo DOM. El activo tiene 30 morphs, 52 huesos y 54 clips
 > (31 corporales + 23 faciales portables). Ver `PROJECT_SPEC.md`

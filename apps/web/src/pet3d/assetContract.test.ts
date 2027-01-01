@@ -68,6 +68,6 @@ describe("contrato GLB ↔ runtime (Fase 7)", () => {
   });
 
   it("PIP_V5 apunta al GLB V5 versionado", () => {
-    expect(PIP_V5.url).toBe("/pet/pip-baby-v5-rig.glb?v=8");
+    expect(PIP_V5.url).toBe("/pet/pip-baby-v5-rig.glb?v=9");
   });
 });

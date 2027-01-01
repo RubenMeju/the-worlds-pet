@@ -32,6 +32,47 @@ OUT = os.path.join(HERE, "qa", "qa_v5_report.json")
 FPS = 30
 STUDIO = {"PipV4_Backdrop", "PipV4_Stage"}
 
+# Reglas V5.1: contacto por pata, marcha con despegue real y gestos legibles.
+LEG_OBJ = {
+    "front_L": "PipV5_FrontLeg_L",
+    "front_R": "PipV5_FrontLeg_R",
+    "hind_L": "PipV5_HindLeg_L",
+    "hind_R": "PipV5_HindLeg_R",
+}
+GROUND_ALL = {
+    "idle_breath",
+    "idle_bored",
+    "stand_idle",
+    "speaking_base",
+    "listening_base",
+    "eat_chew",
+    "affection_nuzzle",
+    "confused_hmm",
+    "curious_tilt",
+    "idle_look",
+    "idle_sniff",
+}
+GROUND_SUPPORT = {
+    "greet_wave": ("front_L", "hind_L", "hind_R"),
+    "think_paw": ("front_L", "hind_L", "hind_R"),
+}
+GAIT_RULES = {
+    # clip: (despegue mínimo delanteras, despegue mínimo traseras)
+    "walk_loop": (0.060, 0.045),
+    "trot_loop": (0.060, 0.045),
+}
+MOTION_RULES = {
+    # clip: {hueso: rango angular mínimo (grados) respecto al primer frame}
+    "idle_breath": {"chest": 1.2},
+    "idle_bored": {"chest": 0.7},
+    "stand_idle": {"chest": 1.0},
+    "listening_base": {"head": 6.0},
+    "speaking_base": {"head": 3.0},
+    "eat_chew": {"head": 8.0},
+    "affection_nuzzle": {"head": 10.0},
+    "think_paw": {"arm_R_1": 40.0},
+}
+
 
 def main():
     bpy.ops.wm.open_mainfile(filepath=BLEND)
@@ -114,6 +155,10 @@ def main():
     all_groups = [
         (ob, np.arange(len(ob.data.vertices), dtype=np.int32)) for ob in meshes
     ]
+    leg_groups = {
+        k: [(bpy.data.objects[nm], np.arange(len(bpy.data.objects[nm].data.vertices), dtype=np.int32))]
+        for k, nm in LEG_OBJ.items()
+    }
 
     support_by_clip = {
         "sit_idle": "sit",
@@ -153,6 +198,10 @@ def main():
         max_gap_frame = f0
         min_all = 1e9
         min_parts = {}
+        leg_min = {k: 1e9 for k in leg_groups}
+        leg_max = {k: -1e9 for k in leg_groups}
+        motion_ranges = {k: 0.0 for k in MOTION_RULES.get(name, {})}
+        motion_ref = None
         frames_out = []
         for fr in range(f0, f1 + 1):
             scene.frame_set(fr)
@@ -163,6 +212,10 @@ def main():
             if gz > max_gap:
                 max_gap = gz
                 max_gap_frame = fr
+            for lk, lg in leg_groups.items():
+                lz = minz(lg)
+                leg_min[lk] = min(leg_min[lk], lz)
+                leg_max[lk] = max(leg_max[lk], lz)
             if name == "sleep_loop":
                 for part in ("front_L", "front_R", "hind_L", "hind_R", "torso"):
                     pz = minz(sup[part])
@@ -171,6 +224,13 @@ def main():
                 pb.name: (pb.rotation_quaternion.normalized(), pb.location.copy())
                 for pb in rig.pose.bones
             }
+            if motion_ranges:
+                if motion_ref is None:
+                    motion_ref = {b: q[b][0].copy() for b in motion_ranges}
+                for b in motion_ranges:
+                    dot = abs(max(-1.0, min(1.0, q[b][0].dot(motion_ref[b]))))
+                    ang = math.degrees(2.0 * math.acos(dot))
+                    motion_ranges[b] = max(motion_ranges[b], ang)
             for pb_name, (qq, loc) in q.items():
                 if pb_name in prev_q:
                     pqq, ploc = prev_q[pb_name]
@@ -276,8 +336,53 @@ def main():
             "max_step_bone": max_step_bone,
             "loop_delta_deg": round(loop_delta, 2),
             "min_parts_z": {k: round(v, 4) for k, v in min_parts.items()},
+            "leg_min_z": {k: round(v, 4) for k, v in leg_min.items()},
+            "leg_max_z": {k: round(v, 4) for k, v in leg_max.items()},
+            "motion_deg": {k: round(v, 2) for k, v in motion_ranges.items()},
             **sleep_info,
         }
+        # V5.1: contacto real por pata (no basta con que una pata toque).
+        support_legs = None
+        if name in GROUND_ALL:
+            support_legs = tuple(leg_groups)
+        elif name in GROUND_SUPPORT:
+            support_legs = GROUND_SUPPORT[name]
+        if support_legs:
+            for lk in support_legs:
+                if leg_max[lk] > 0.006:
+                    failures.append(
+                        f"{name}: {lk} flotando (max z {leg_max[lk]:.4f})"
+                    )
+        if name == "think_paw" and leg_max["front_R"] < 0.20:
+            failures.append(
+                f"think_paw: pata delantera derecha no se levanta (max z {leg_max['front_R']:.3f})"
+            )
+        if name == "greet_wave" and leg_max["front_R"] < 0.20:
+            failures.append(
+                f"greet_wave: pata delantera derecha no saluda (max z {leg_max['front_R']:.3f})"
+            )
+        if name in GAIT_RULES:
+            lift_front, lift_hind = GAIT_RULES[name]
+            for lk in ("front_L", "front_R"):
+                if leg_max[lk] < lift_front:
+                    failures.append(
+                        f"{name}: {lk} sin despegue ({leg_max[lk]:.3f} < {lift_front})"
+                    )
+            for lk in ("hind_L", "hind_R"):
+                if leg_max[lk] < lift_hind:
+                    failures.append(
+                        f"{name}: {lk} sin despegue ({leg_max[lk]:.3f} < {lift_hind})"
+                    )
+            for lk in leg_groups:
+                if leg_min[lk] > 0.006:
+                    failures.append(
+                        f"{name}: {lk} no apoya en la zancada (min z {leg_min[lk]:.4f})"
+                    )
+        for bone, minimum in MOTION_RULES.get(name, {}).items():
+            if motion_ranges[bone] < minimum:
+                failures.append(
+                    f"{name}: gesto plano en {bone} ({motion_ranges[bone]:.1f}° < {minimum}°)"
+                )
         if not airborne and max_gap > 0.012:
             failures.append(
                 f"{name}: apoyo flotando {max_gap:.4f} en frame {max_gap_frame}"

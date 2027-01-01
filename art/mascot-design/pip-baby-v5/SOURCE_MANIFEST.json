@@ -1,9 +1,10 @@
 {
   "files": {
-    "apps/web/public/pet/pip-baby-v5-rig.glb": "fbdc0a07c64c2badb32c83269d7593cd53d3520524782e24de5e93021ef8474b",
+    "apps/web/public/pet/pip-baby-v5-rig.glb": "89136f660ff11abe8bf81f3cb486fba1bf6fa5bea4ed6df5b5a94fd10e577887",
     "art/mascot-design/pip-baby-v5/sources/pip_baby_v5_base.blend": "0eba663ebcd803d83689b21c8990e133782996799613974e7ccf61dada7f8c90",
-    "art/mascot-design/pip-baby-v5/sources/pip_baby_v5_character.blend": "daf12527f0f80438c6bd6bd84069724eec29d449aff711c24c24be4e41f46ac2",
-    "art/mascot-design/pip-baby-v5/build_glb.py": "874b0f872cf81edbe323b1a90f61b751afcf4fc364f375bb2aea4aa01f2fb02d",
+    "art/mascot-design/pip-baby-v5/sources/pip_baby_v5_character.blend": "e8363724fe77789bd63578804800294abadaa84821cbb8afdbbc72b7c72a684e",
+    "art/mascot-design/pip-baby-v5/author_v51.py": "17a6c3f92c80646451e311c987d3f3bbe18a9bfc6bb1467f42217f83e12d9836",
+    "art/mascot-design/pip-baby-v5/build_glb.py": "5f8a5ae5b2e7e66037e73761b4fb573ae7174252128873c972e5af1de0214667",
     "art/mascot-design/pip-baby-v5/face_clips.py": "0131f2bc4d8d595e8278b6b63019ffcb09eaf2f0d0d647b66de04723253e07b1",
     "art/mascot-design/pip-baby-v5/sync_from_glb.py": "50267d6c5e328af5c2c35aa8426797c4f5d484d166324d8e78fbf54987cc2391"
   }

@@ -3,6 +3,8 @@ import {
   ARRIVAL_SETTLE_SECONDS,
   LocomotionDirector,
   StrideSync,
+  TROT_STRIDE_FACTOR,
+  WALK_STRIDE_FACTOR,
   ZERO_LOCOMOTION,
   isGaitClip,
   leanTarget,
@@ -63,11 +65,11 @@ describe("LocomotionDirector", () => {
 
     pose = d.update(signal({ speed: 120, actorWidth: 480 }), false, 1 / 60);
     expect(pose.clip).toBe("walk_loop");
-    expect(pose.timeScale).toBeCloseTo(120 / (480 * 0.255), 5);
+    expect(pose.timeScale).toBeCloseTo(120 / (480 * WALK_STRIDE_FACTOR), 5);
 
     pose = d.update(signal({ speed: 280, actorWidth: 480 }), false, 1 / 60);
     expect(pose.clip).toBe("trot_loop");
-    expect(pose.timeScale).toBeCloseTo(280 / (480 * 0.52), 5);
+    expect(pose.timeScale).toBeCloseTo(280 / (480 * TROT_STRIDE_FACTOR), 5);
 
     pose = d.update(signal({ speed: 0, turning: false }), false, 1 / 60);
     expect(pose.clip).toBe("stand_idle");
@@ -101,9 +103,9 @@ describe("LocomotionDirector", () => {
 
   it("mantiene acotadas las escalas de tiempo de paso y trote", () => {
     expect(walkTimeScale(10, 480)).toBe(0.7);
-    expect(walkTimeScale(5000, 480)).toBe(1.6);
+    expect(walkTimeScale(5000, 480)).toBe(2.5);
     expect(trotTimeScale(10, 480)).toBe(0.8);
-    expect(trotTimeScale(5000, 480)).toBe(1.7);
+    expect(trotTimeScale(5000, 480)).toBe(3.0);
   });
 
   it("conserva la fase normalizada al cambiar entre paso y trote", () => {
@@ -149,12 +151,12 @@ describe("inclinación al girar y sincronía de zancada", () => {
       res = s.update(1 / 60, 150, "walk_loop", 480);
     }
     expect(res.timeScale).toBeCloseTo(walkTimeScale(150, 480), 2);
-    expect(Math.abs(res.driftPx)).toBeLessThan(480 * 0.255 * 0.6);
+    expect(Math.abs(res.driftPx)).toBeLessThan(480 * WALK_STRIDE_FACTOR * 0.6);
   });
 
   it("StrideSync acota el desfase y se resetea al cambiar de marcha", () => {
     const s = new StrideSync();
-    const cap = 480 * 0.255 * 0.9;
+    const cap = 480 * WALK_STRIDE_FACTOR * 0.9;
     for (let i = 0; i < 600; i++) {
       s.update(0.05, 40, "walk_loop", 480);
     }

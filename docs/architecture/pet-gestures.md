@@ -1,11 +1,11 @@
-# Contrato de gestos y animación de la mascota (Pip V5 final)
+# Contrato de gestos y animación de la mascota (Pip V5.1)
 
 Complemento de [`pet-architecture.md`](./pet-architecture.md) §6 y `PROJECT_SPEC.md` §11.
 
-> **Estado vigente (31 dic 2026):** el activo de runtime es **Pip V5 final**
-> (`apps/web/public/pet/pip-baby-v5-rig.glb?v=8`): 37 mallas, 52 joints,
-> 30 morphs, 31 clips corporales + 16 `face_*` + 7 `viseme_*` = 54 animaciones
-> y 5.411.028 bytes. La narrativa histórica de V4 (rig bípedo de 37 huesos,
+> **Estado vigente (1 ene 2027):** el activo de runtime es **Pip V5.1** (V5
+> final + pasada de animación y contacto): `apps/web/public/pet/pip-baby-v5-rig.glb?v=9`,
+> 37 mallas, 52 joints, 30 morphs, 31 clips corporales + 16 `face_*` + 7
+> `viseme_*` = 54 animaciones y 5.425.236 bytes. La narrativa histórica de V4 (rig bípedo de 37 huesos,
 > 28 clips, iteraciones anteriores) se conserva en
 > [`docs/archivo/pet-gestures-v4.md`](../archivo/pet-gestures-v4.md); **no es
 > el contrato vigente**.
@@ -120,7 +120,10 @@ energía baja y sonrisa/perk o tristeza según `mood`, sin sustituir el gesto.
 2. **Locomoción (`LocomotionDirector` + `StrideSync`):** `walk_loop`,
    `trot_loop`, `turn_left`, `turn_right`, `stand_idle` como override de clip;
    fase de zancada conservada al cambiar de marcha y `timeScale` sincronizado
-   con la velocidad real.
+   con la velocidad real. Factores medidos en V5.1 sobre la zancada del GLB:
+   `WALK_STRIDE_FACTOR = 0.129` (0,164 m/paso · 2 pasos/s),
+   `TROT_STRIDE_FACTOR = 0.198` (0,151 m/paso · 2 pasos/0,6 s), umbral de trote
+   `0.30` del ancho de actor y topes de `timeScale` 2,5 (paso) / 3,0 (trote).
 3. **Mirada y cabeza:** `GazeSystem` (saccades/contacto visual/puntero) +
    `HeadController` con reparto pecho/cuello/cabeza.
 4. **Física secundaria:** muelles en `ear_*`, `tail_2..5`, `antenna_2/3`,
@@ -151,9 +154,9 @@ reproducirlos.
 
 | Dato | Valor |
 |---|---|
-| GLB runtime | `apps/web/public/pet/pip-baby-v5-rig.glb` (`?v=8`) |
-| SHA-256 GLB | `fbdc0a07c64c2badb32c83269d7593cd53d3520524782e24de5e93021ef8474b` |
-| Tamaño | 5.411.028 bytes (presupuesto ≤ 5.500.000) |
+| GLB runtime | `apps/web/public/pet/pip-baby-v5-rig.glb` (`?v=9`) |
+| SHA-256 GLB | `89136f660ff11abe8bf81f3cb486fba1bf6fa5bea4ed6df5b5a94fd10e577887` |
+| Tamaño | 5.425.236 bytes (presupuesto ≤ 5.500.000) |
 | Mallas / vértices / triángulos | 37 / 27.589 / 54.938 |
 | Esqueleto | 52 joints (47 deformantes + `root` + 4 twist inertes) |
 | Morphs | 30 canónicos (153 shape keys no-Basis en el `.blend`) |
@@ -163,15 +166,16 @@ reproducirlos.
 
 - **Build canónico:** `flatpak run org.blender.Blender -b -P art/mascot-design/pip-baby-v5/build_glb.py`
   exporta el GLB desde `sources/pip_baby_v5_character.blend` (31 acciones
-  corporales) y añade los 23 clips faciales desde `face_clips.py`. Es
+  corporales V5.1), añade los 23 clips faciales desde `face_clips.py`,
+  normaliza el fin de las pistas NLA y compacta `bufferViews` duplicados. Es
   determinista (mismo SHA-256 en dos ejecuciones).
 - **Procedencia:** el `.blend` canónico parte del máster con la geometría/pesos
-  finales y recibe las 31 acciones del GLB golden `607eb5…` con
-  `sync_from_glb.py`; frente al golden, los clips faciales tienen diferencia 0
-  y los corporales p95 < 1 mm.
+  finales; `sync_from_glb.py` le importó las 31 acciones del GLB golden
+  `607eb5…` y `author_v51.py` aplicó la pasada V5.1 (contacto, vida y gestos).
+  Frente al golden, los clips faciales tienen diferencia 0.
 - **Verificación:** `verify_glb_v5.py` (`valid: true`), `verify_sources.py`
-  (solo archivos versionados), `qa_v5.py` (31/31 clips OK,
-  `qa/qa_v5_report.json`) y tests `pet3d` (146+).
+  (solo archivos versionados), `qa_v5.py` (31/31 clips OK con reglas V5.1,
+  `qa/qa_v5_report.json`), tests `pet3d` (146) y web (235).
 - **Arte 2D:** `pip-poster.png/.webp` y `avatars/pip-v5.png` regenerados desde
   el `.blend` canónico con la cara `idle`; el avatar V4 ya no se sirve.
 - **Publicación:** cualquier cambio de GLB exige actualizar
@@ -189,12 +193,37 @@ reproducirlos.
   `art/mascot-design/legado/README.md`.
 - **CI (`asset-qa`):** valida solo el GLB V5 final y su manifiesto de fuentes.
 
-## 9. Fuera del contrato final (backlog V6)
+## 9. V5.1 — pasada de animación y contacto (vigente)
 
-La integración V5 final congela el contrato anterior sin rediseño artístico ni
-reautoría de clips. Quedan como mejoras separadas de V6: fidelidad de silueta a
-`ejemplo.png` (orejas erguidas, proporciones, peluche, cola/bufanda), unificación
-de malla, despegue de patas en marcha/trote, más amplitud en gestos de estado,
-contacto fino de patas y poda de canales/huesos inertes. Ver
+`author_v51.py` (una sola vez sobre la fuente V5) añadió capas aditivas
+deterministas sin cambiar huesos, morphs, nombres ni número de clips:
+
+- **Contacto por pata a 2 mm:** `idle_breath`, `idle_bored`, `stand_idle`,
+  `speaking_base`, `listening_base`, `eat_chew`, `affection_nuzzle`,
+  `confused_hmm`, `curious_tilt`, `idle_look`, `idle_sniff`; en `greet_wave` y
+  `think_paw` solo las tres patas de apoyo.
+- **Vida:** respiración de pecho/columna en `idle_breath` (1,7°), `idle_bored`
+  (0,9°) y `stand_idle` (1,5°); `listening_base` con cabeza/cuello 9,6°/6,3°,
+  orejas erguidas y cola; `speaking_base` con acentos de cabeza/pecho (4,0°);
+  `eat_chew` con cabeza baja (11,1°) y masticación; `affection_nuzzle` con
+  cabeza 16,7°, cuello 8,2° y cola 10,4°.
+- **`think_paw`:** la pata delantera derecha sube hasta 28,6 cm y queda visible
+  junto a la bufanda (`arm_R_1` 84,1° de rango), con la cabeza ladeada hacia
+  ella.
+- **Marcha/trote:** zancada real en el sitio (0,164 m y 0,151 m por paso) con
+  la pata en apoyo a ≤3 mm y la de vuelo a 8,5/6,5 cm (paso) y 10,0/7,5 cm
+  (trote), más curl de dedos en vuelo. El runtime usa los factores medidos de
+  `locomotion.ts` para no patinar.
+- **QA:** `qa_v5.py` comprueba ahora contacto por pata (≤6 mm), despegue de
+  marcha/trote, pata levantada en `think_paw`/`greet_wave` y rangos mínimos de
+  gesto; `verify_glb_v5.py` valida además que los bucles cierren tras
+  normalizar el fin de pista NLA.
+
+## 10. Fuera del contrato final (backlog V6)
+
+V5.1 congela el contrato sin rediseño artístico ni limpieza profunda de rig.
+Quedan como mejoras separadas de V6: fidelidad de silueta a `ejemplo.png`
+(orejas erguidas, proporciones, peluche, cola/bufanda), unificación de malla,
+huesos inertes/twist y ControlRig, poda de canales/materiales y LOD. Ver
 `art/mascot-design/legado/pip-baby-v5-historico/` para los informes que
 originaron V5.

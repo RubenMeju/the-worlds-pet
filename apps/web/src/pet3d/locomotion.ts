@@ -72,15 +72,22 @@ export interface LocomotionPose {
   timeScale: number;
 }
 
-export const LOCOMOTION_WALK_THRESHOLD = 0.42;
+export const LOCOMOTION_WALK_THRESHOLD = 0.30;
 /** Pausa de `stand_idle` al llegar a casa antes de volver al reposo de pie. */
 export const ARRIVAL_SETTLE_SECONDS = 0.5;
 
 export type GaitClipName = "walk_loop" | "trot_loop";
 
-/** Avance de zancada por segundo y por ancho de actor (factor compartido). */
-export const WALK_STRIDE_FACTOR = 0.255;
-export const TROT_STRIDE_FACTOR = 0.52;
+/**
+ * Avance de zancada por segundo y por ancho de actor (factor compartido).
+ * Medidos en V5.1 sobre el GLB: en `walk_loop` cada pata en apoyo recorre
+ * ≈0,164 m por paso (dos pasos/s → 61,9 px/s con altura de referencia 415 px
+ * y TARGET_HEIGHT 2,2); en `trot_loop` ≈0,151 m por paso (dos pasos/0,6 s →
+ * 94,9 px/s). Así el timeScale 1 coincide con la velocidad real de la pata y
+ * desaparece el patinaje.
+ */
+export const WALK_STRIDE_FACTOR = 0.129;
+export const TROT_STRIDE_FACTOR = 0.198;
 
 export function isGaitClip(name: string | null | undefined): name is GaitClipName {
   return name === "walk_loop" || name === "trot_loop";
@@ -113,14 +120,15 @@ function wrapAngle(angle: number): number {
 
 export function walkTimeScale(speed: number, actorWidth: number): number {
   const w = Math.max(actorWidth, 80);
-  // Zancada del clip walk_loop (2 pasos de 0,22 unidades de modelo) ≈ 0,255 w/s.
-  return clamp(speed / (w * WALK_STRIDE_FACTOR), 0.7, 1.6);
+  // Zancada medida de walk_loop (2 pasos de ≈0,164 m en 1,0 s) ≈ 0,129 w/s.
+  // El tope 2,5 cubre el umbral de trote (0,30 w/s) sin patinaje.
+  return clamp(speed / (w * WALK_STRIDE_FACTOR), 0.7, 2.5);
 }
 
 export function trotTimeScale(speed: number, actorWidth: number): number {
   const w = Math.max(actorWidth, 80);
-  // Zancada del clip trot_loop (0,60 s, 2 pasos de 0,27 unidades) ≈ 0,52 w/s.
-  return clamp(speed / (w * TROT_STRIDE_FACTOR), 0.8, 1.7);
+  // Zancada medida de trot_loop (2 pasos de ≈0,151 m en 0,6 s) ≈ 0,198 w/s.
+  return clamp(speed / (w * TROT_STRIDE_FACTOR), 0.8, 3.0);
 }
 
 /** La raíz DOM hace el recorrido; aquí solo se decide el clip. */
@@ -292,6 +300,9 @@ export class StrideSync {
         ? walkTimeScale(speed, actorWidth)
         : trotTimeScale(speed, actorWidth);
     if (this.lastGait !== gait) {
+      // Al cambiar paso ↔ trote se parte de la escala ideal del clip nuevo
+      // (no de la suavizada del anterior) para no generar desfase artificial.
+      if (this.lastGait !== null) this.smooth = base;
       this.lastGait = gait;
       this.drift = 0;
     }
@@ -309,7 +320,7 @@ export class StrideSync {
     if (Math.abs(this.drift) > maxDrift) {
       out += clamp(-this.drift / (strideSpeed * 0.5), -0.12, 0.12);
     }
-    out = clamp(out, 0.7, 1.7);
+    out = clamp(out, 0.7, 3.0);
     return { timeScale: out, driftPx: this.drift };
   }
 }
