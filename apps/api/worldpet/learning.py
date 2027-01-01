@@ -19,7 +19,9 @@ Confianza (provisional, P-07, configurable en settings):
 """
 
 import inspect
+import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -27,7 +29,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from . import private_memory, services
+from . import consensus, private_memory, services
 from .ai import ClaimProposal, ConceptProposal, ConceptRef, KnowledgeProposal
 from .ai_usage import invoke_and_record
 from .consolidation import recompute_claim_standing
@@ -63,6 +65,35 @@ from .textnorm import (
     preserve_original,
     spanish_equivalent,
 )
+
+logger = logging.getLogger(__name__)
+
+# Marcas explícitas de cambio/vigencia: el valor anterior se cierra como
+# histórico en vez de disputar eternamente. Conservador y solo ES/EN.
+_CHANGE_CUES_RE = re.compile(
+    r"\b(?:ahora|actualmente|hoy en dia|ya no|desde hoy|desde ahora|"
+    r"now|currently|no longer|as of today)\b",
+    re.IGNORECASE | re.UNICODE,
+)
+
+
+def _fold_for_match(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", (text or "").casefold())
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return " ".join(stripped.replace("_", " ").split())
+
+
+def _evidence_valid(evidence: str | None, text: str) -> bool:
+    """La evidencia opcional debe ser cita literal del texto original."""
+    if not evidence or not str(evidence).strip():
+        # Compatibilidad con proveedores/fixtures antiguos: sin evidencia no
+        # se descarta; el prompt nuevo la exige y el log de cobertura lo mide.
+        return True
+    folded_evidence = _fold_for_match(str(evidence))
+    if len(folded_evidence) < 3:
+        return False
+    return folded_evidence in _fold_for_match(text)
+
 
 # Reintento idempotente: misma sesión + mismo texto = misma petición.
 
@@ -835,6 +866,60 @@ def teach_pet(
             reason="non_asserted_modality",
         )
     fused_claims = persistable_claims
+    # Fase 5: cada claim con evidencia debe citar literalmente el texto.
+    valid_evidence_claims = [
+        claim for claim in fused_claims if _evidence_valid(claim.evidence, text)
+    ]
+    if fused_claims and not valid_evidence_claims:
+        with transaction.atomic():
+            mismatch_contribution = Contribution.objects.create(
+                actor_type=actor_type,
+                submitted_by=submitted_by,
+                session_ref=session_ref,
+                language=proposal_language,
+                contribution_type="teaching",
+                status="pending_review",
+                original_text=preserve_original(text),
+            )
+        return TeachResult(
+            TeachOutcome.PENDING_REVIEW,
+            _pet_text(TeachOutcome.PENDING_REVIEW, proposal_language),
+            proposal_language,
+            reason="evidence_mismatch",
+            contribution_id=mismatch_contribution.id,
+        )
+    fused_claims = valid_evidence_claims
+    evidence_texts = [claim.evidence for claim in fused_claims if claim.evidence]
+    if evidence_texts:
+        source_tokens = {token for token in _fold_for_match(text).split() if len(token) > 3}
+        covered_tokens = {
+            token for token in _fold_for_match(" ".join(evidence_texts)).split() if len(token) > 3
+        }
+        coverage = (
+            (len(source_tokens & covered_tokens) / len(source_tokens)) if source_tokens else 1.0
+        )
+        logger.info("teach_coverage ratio=%.2f", coverage)
+    # Observabilidad sin texto del usuario: qué relaciones canónicas
+    # propone el extractor (para medir cobertura/canonicalización).
+    logger.info(
+        "teach_proposal language=%s concepts=%d claims=%d relations=%s",
+        proposal_language,
+        len(proposal.all_concepts),
+        len(fused_claims),
+        ",".join(
+            sorted(
+                {
+                    canonicalize_relation(
+                        claim.relation,
+                        object_concept=claim.object_concept or claim.object_ref,
+                        object_value=claim.object_value,
+                        language=proposal_language,
+                    )
+                    for claim in fused_claims
+                }
+            )
+        ),
+    )
     # Partición: índices de claims bloqueados (referencia inválida, objeto
     # ambiguo, ciclo taxonómico o concepto ambiguo). Solo vetan toda la
     # enseñanza si no queda ningún claim persistible (comportamiento
@@ -1234,6 +1319,7 @@ def teach_pet(
         any_duplicate = False
         any_disputed = False
         accepted_subject_refs: set[str] = set()
+        touched_groups: set[tuple] = set()
 
         for claim_proposal in fused_claims:
             subject_ref = claim_proposal.subject_ref or main_ref
@@ -1311,6 +1397,7 @@ def teach_pet(
                 relation=relation,
                 claim_type=claim_proposal.claim_type,
                 status__in=["accepted", "disputed"],
+                valid_to__isnull=True,
             )
             existing_claims = list(existing_query.select_related("object_concept"))
             same_context = [
@@ -1368,6 +1455,14 @@ def teach_pet(
                             "updated_at",
                         ]
                     )
+                touched_groups.add(
+                    (
+                        subject_concept.id,
+                        relation,
+                        claim_proposal.claim_type,
+                        qualifiers_semantic_key(qualifiers_data),
+                    )
+                )
                 continue
 
             conflicts = []
@@ -1393,6 +1488,14 @@ def teach_pet(
             claim_confidence = (
                 min(initial_confidence, 0.35) if modality == "reported" else initial_confidence
             )
+            if conflicts and _CHANGE_CUES_RE.search(text or ""):
+                # Cambio explícito («ahora es…», «ya no es…»): el valor
+                # anterior se cierra como histórico, no se disputa.
+                now = timezone.now()
+                KnowledgeClaim.objects.filter(id__in=[claim.id for claim in conflicts]).update(
+                    valid_to=now
+                )
+                conflicts = []
             if conflicts:
                 claim_status = "disputed"
                 epistemic_status = "disputed"
@@ -1425,9 +1528,20 @@ def teach_pet(
                 polarity=polarity,
             )
             new_claim.sources.create(contribution=contribution, modality=modality)
+            touched_groups.add(
+                (
+                    subject_concept.id,
+                    relation,
+                    claim_proposal.claim_type,
+                    qualifiers_key,
+                )
+            )
             if claim_status == "accepted":
                 any_new = True
                 accepted_subject_refs.add(subject_ref)
+
+        for subject_id, relation_name, claim_type, frame_key in list(touched_groups):
+            consensus.consolidate_group(subject_id, relation_name, claim_type, frame_key)
 
         if any_new:
             outcome = TeachOutcome.ACCEPTED

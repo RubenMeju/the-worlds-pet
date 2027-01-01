@@ -80,14 +80,8 @@ def test_distinct_attributes_are_not_merged():
         "tienen en época de reproducción", object_value=2, language="es"
     )
     assert contextual != hearts
-    assert (
-        canonicalize_relation("lives in", object_value="el mar", language="es")
-        == "lives_in"
-    )
-    assert (
-        canonicalize_relation("vive en", object_value="el mar", language="es")
-        == "lives_in"
-    )
+    assert canonicalize_relation("lives in", object_value="el mar", language="es") == "lives_in"
+    assert canonicalize_relation("vive en", object_value="el mar", language="es") == "lives_in"
 
 
 # --- Alias: variantes singular/plural ----------------------------------------------
@@ -117,6 +111,13 @@ def test_alias_variants_conservative_other_languages_and_no_garbage():
     assert singularize_last_token("章鱼", "zh-Hans") == "章鱼"
 
 
+def test_alias_variants_multiword_agree_first_and_last_token():
+    # «ser vivo» ↔ «seres vivos»: variar solo el último daba «ser vivos».
+    assert "seres vivos" in alias_variants("ser vivo", "es")
+    assert "ser vivo" in alias_variants("seres vivos", "es")
+    assert "medios de transporte" in alias_variants("medio de transporte", "es")
+
+
 def test_singular_question_resolves_plural_alias(pet):
     concept = Concept.objects.create(canonical_key="octopus")
     ConceptAlias.objects.create(
@@ -134,9 +135,7 @@ def test_singular_question_resolves_plural_alias(pet):
     )
     es = retrieval.answer_question("¿Cuántos corazones tiene un pulpo?", language="es")
     assert es.status == retrieval.KnowledgeStatus.KNOWN
-    en = retrieval.answer_question(
-        "How many hearts does an octopus have?", language="en"
-    )
+    en = retrieval.answer_question("How many hearts does an octopus have?", language="en")
     assert en.status == retrieval.KnowledgeStatus.KNOWN
 
 
@@ -196,9 +195,7 @@ def test_cross_language_same_concept_no_duplicate_concept(pet):
     learning.teach_pet(
         "An octopus has three hearts",
         language="en",
-        provider=canned_provider(
-            [_payload("has_number_of_hearts", "three hearts", language="en")]
-        ),
+        provider=canned_provider([_payload("has_number_of_hearts", "three hearts", language="en")]),
     )
     assert Concept.objects.filter(canonical_key="octopus").count() == 1
     assert KnowledgeClaim.objects.count() == 1
@@ -209,9 +206,7 @@ def test_cross_language_same_concept_no_duplicate_concept(pet):
 
 def test_memory_sequences_are_isolated_and_reproducible(pet):
     runner = EvaluationRunner(allow_memory_writes=True)
-    cases = [
-        c for c in MEMORY_CASES if c.id in {"mem_duplicate_exact", "mem_contradiction"}
-    ]
+    cases = [c for c in MEMORY_CASES if c.id in {"mem_duplicate_exact", "mem_contradiction"}]
     first = {r.case_id: r.classification for r in runner.run_memory(cases=cases)}
     # Nada quedó en BD tras cada caso: el siguiente parte de limpio.
     assert KnowledgeClaim.objects.count() == 0

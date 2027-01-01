@@ -323,6 +323,25 @@ def term_is_known(term: str, language: str | None = None) -> bool:
     return False
 
 
+def _concept_has_definition(concept: Concept | None) -> bool:
+    """Definición operativa (misma que `learning._concept_is_defined`).
+
+    Un concepto con claims intrínsecos guardados (propiedades/partes) pero
+    sin taxonomía aceptada ni descripción sigue «sin definir»: Meli puede
+    preguntar qué es en el turno siguiente.
+    """
+    if concept is None:
+        return True
+    if (concept.description or "").strip():
+        return True
+    return KnowledgeClaim.objects.filter(
+        subject_concept=concept,
+        relation__in=["instance_of", "subclass_of", "is_a"],
+        status="accepted",
+        polarity="affirm",
+    ).exists()
+
+
 def _extract_unknown_term(text: str, language: str | None) -> str | None:
     raw = (text or "").strip()
     if not raw:
@@ -919,6 +938,27 @@ def plan_after_teaching(
             plan = _plan_low_confidence(user, conversation, claim, lang, now=now)
             if plan is not None:
                 return plan
+    # Último recurso: lo intrínseco se guardó, pero el sujeto sigue sin
+    # definición («El galgo es rápido» → «¿Me enseñas qué es «galgo»?»).
+    for claim in claims:
+        if claim.status != "accepted":
+            continue
+        subject = claim.subject_concept
+        if _concept_has_definition(subject):
+            continue
+        subject_term = _concept_term(subject, lang)
+        if not subject_term:
+            continue
+        plan = _plan_unknown_term(
+            user,
+            conversation,
+            subject_term,
+            lang,
+            follow_up_question=_unknown_question(subject_term, lang),
+            now=now,
+        )
+        if plan is not None:
+            return plan
     return None
 
 
@@ -1565,37 +1605,37 @@ def answer_contradiction(
         chosen_claim.sources.get_or_create(
             contribution=contribution, defaults={"modality": "asserted"}
         )
-        chosen_claim.status = "accepted"
-        chosen_claim.epistemic_status = "supported"
-        chosen_claim.confidence = min(0.95, max(chosen_claim.confidence, 0.55) + 0.05)
         chosen_claim.source_count = chosen_claim.sources.count()
-        chosen_claim.save(
-            update_fields=[
-                "status",
-                "epistemic_status",
-                "confidence",
-                "source_count",
-                "updated_at",
-            ]
+        chosen_claim.save(update_fields=["source_count", "updated_at"])
+        # La respuesta de una persona es evidencia a favor de su opción,
+        # no un veredicto que retracte a las demás (plan de consenso): solo
+        # la regla de consenso (o staff) cambia estados.
+        from . import consensus
+
+        consensus.consolidate_group(
+            chosen_claim.subject_concept_id,
+            chosen_claim.relation,
+            chosen_claim.claim_type,
+            chosen_claim.qualifiers,
         )
-        for option in options:
-            if str(option.get("claim_id")) == str(chosen_claim.id):
-                continue
-            other = (
-                KnowledgeClaim.objects.select_for_update().filter(pk=option.get("claim_id")).first()
-            )
-            if other is not None:
-                other.status = "rejected"
-                other.epistemic_status = "retracted"
-                other.save(update_fields=["status", "epistemic_status", "updated_at"])
+        chosen_claim.refresh_from_db()
+        supported_now = chosen_claim.status == "accepted"
     if _is_es(lang):
-        pet_text = "¡Gracias! Me quedo con esa versión."
+        pet_text = (
+            "¡Gracias! Lo tengo en cuenta y lo apunto como apoyo para esa versión."
+            if not supported_now
+            else "¡Gracias! Con el apoyo que tengo, me quedo con esa versión."
+        )
         if subject_term:
-            pet_text = f"¡Gracias! Me quedo con esa versión sobre {subject_term}."
+            pet_text = f"¡Gracias! Lo apunto como apoyo sobre {subject_term}."
     else:
-        pet_text = "Thanks! I'll go with that version."
+        pet_text = (
+            "Thanks! I'll note that as support for that version."
+            if not supported_now
+            else "Thanks! With the support I have, I'll go with that version."
+        )
         if subject_term:
-            pet_text = f"Thanks! I'll go with that version about {subject_term}."
+            pet_text = f"Thanks! I'll note that as support about {subject_term}."
     return PendingAnswerOutcome(
         handled=True,
         pet_text=pet_text,

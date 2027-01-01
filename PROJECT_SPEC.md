@@ -378,6 +378,33 @@ Al enseñar un término ambiguo sin contexto resolutorio, sus claims se
 bloquean y se pregunta el sentido antes de guardarlos (§8.1), igual que con
 una definición ausente.
 
+**Consenso social, contexto y vigencia (v3).** Con muchos usuarios, una
+contradicción no se congela para siempre: se agrupa por **contexto/marco
+normalizado** (catálogo controlado ES/EN: momento, clima, lugar/región,
+idioma, actividad, discurso, condición; claves inventadas no pueden usarse
+para eludir la disputa). Solo compiten valores del mismo marco; la ausencia
+de marco es el valor general. Se mide **apoyo real** por claim: una cuenta
+aporta su postura vigente (última fuente afirmada en el grupo), las
+cuentas anónimas no suman y `reported` no corrobora. Los clústeres
+coordinados (ventana corta + texto casi idéntico, o solo ventana si no hay
+texto) no cuentan como apoyos independientes; cada cuenta tiene un peso de
+fiabilidad opaco y acotado (`RELIABILITY_MIN_WEIGHT..MAX_WEIGHT`, nuevo =
+mínimo) que matiza orden e informes, nunca decide solo. Un valor se
+**promueve a consenso** (`accepted`, epistémicamente `supported`) solo si
+cumple umbrales configurables (`CONSENSUS_MIN_USERS`, `CONSENSUS_MIN_SHARE`,
+`CONSENSUS_MIN_SPAN_DAYS`, `CONSENSUS_MIN_DISTINCT_DAYS`; P-07/P-15
+provisionales); los conceptos centrales (grado alto) exigen más y la
+reversión usa umbrales superiores (histéresis). La minoría nunca se borra:
+queda `disputed`. Una disputa responde con **tendencia y minoría** de forma
+determinista (0 IA extra, sin recuentos exactos de grupos pequeños). La
+respuesta a una pregunta de contradicción aporta apoyo, no retracta por sí
+sola. Los claims `preference`/`opinion` nunca forman consenso factual.
+`valid_from`/`valid_to` dan **vigencia temporal**: con marcas explícitas de
+cambio («ahora…», «ya no…» en ES/EN) el valor anterior se cierra como
+histórico y el nuevo entra aceptado; las consultas activas filtran
+históricos. `manage.py consolidate_consensus` y `report_claim_support`;
+`refresh_support_snapshots` materializa apoyo para informes y escala.
+
 **Resolución de conceptos entre idiomas.** Al enseñar, la IA real puede proponer alias
 en el idioma de origen y en otros idiomas objetivo; el backend valida cada alias
 (etiqueta/script coherentes, normalización, duplicados) antes de guardarlo con su
@@ -475,6 +502,14 @@ voz (§14).
    almacenado (nunca usando el texto crudo como si fuera memoria validada).
 8. **Evolución:** si la experiencia es relevante, se registra el recuerdo y pueden
    ajustarse rasgos de personalidad dentro de los límites de §9.
+9. **Evidencia y cobertura (v3):** el extractor incluye por claim una cita literal
+   breve (`evidence`); el backend verifica que aparece en el texto original (sin
+   evidencia o antigua fixture se conserva por compatibilidad) y rechaza a
+   `pending_review` (`evidence_mismatch`) si ninguna cita es válida. Se registra
+   en log la cobertura de evidencia sin llamadas extra. Las preguntas de «cómo
+   hacer algo» recuperan un salto adicional de conocimiento relacionado y el
+   generador sugiere opciones con sus límites; los marcos regionales (`location`)
+   y de ficción (`discourse=fiction`) se guían en el prompt.
 
 ### 8.1. Curiosidad: preguntas por iniciativa de la mascota
 

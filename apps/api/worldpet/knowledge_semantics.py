@@ -38,6 +38,25 @@ CANONICAL_RELATIONS = frozenset(
 # claims compartan sujeto+relación con objetos distintos NO es contradicción;
 # solo lo es afirmar y negar el mismo objeto en el mismo contexto.
 MULTI_VALUED_RELATIONS = frozenset({"can", "has_part", "uses", "causes", "related_to"})
+# Relaciones conocidas de un solo valor. Lo que no está aquí ni en
+# MULTI_VALUED ni es `has_quantity_*` es una relación desconocida (slug
+# libre que el extractor no supo encajar): se trata como multivalor para
+# no autodisputar dos objetos distintos («recibe luz» / «recibe agua» se
+# acusaban mutuamente y envenenaban preguntas enteras).
+SINGLE_VALUED_RELATIONS = frozenset(
+    {
+        "instance_of",
+        "subclass_of",
+        "is_a",
+        "lives_in",
+        "located_in",
+        "made_of",
+        "has_property",
+        # Legado: posesión/cantidad sin canonicalizar («tres corazones» /
+        # «dos corazones» deben seguir disputándose).
+        "has",
+    }
+)
 # Relaciones de un solo valor al heredar propiedades (razonador Fase 2):
 # dos valores distintos heredados de clases distintas sí son conflicto.
 FUNCTIONAL_RELATIONS = frozenset({"has_property", "lives_in", "located_in", "made_of"})
@@ -64,7 +83,12 @@ INFERENCE_RULES = {
 
 
 def is_multi_valued_relation(relation: str) -> bool:
-    return relation in MULTI_VALUED_RELATIONS
+    if relation in MULTI_VALUED_RELATIONS:
+        return True
+    if relation in SINGLE_VALUED_RELATIONS or relation.startswith("has_quantity"):
+        return False
+    # Desconocida: conservadora en el sentido de no inventar contradicciones.
+    return True
 
 
 def is_functional_relation(relation: str) -> bool:

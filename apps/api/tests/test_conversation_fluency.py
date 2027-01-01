@@ -423,6 +423,95 @@ def test_discourse_led_request_without_marks_is_question_not_teaching(pet, monke
     assert not Contribution.objects.filter(status="pending_review").exists()
 
 
+def test_category_enumeration_is_transitive_for_seres_vivos(pet):
+    """«¿Qué seres vivos conoces?» resuelve el plural y enlaza 2 saltos."""
+    living = _concept("living-thing", "ser vivo", "class")
+    plant = _concept("plant", "planta", "class")
+    tomato = _concept("tomato-plant", "tomatera")
+    _claim(plant, "instance_of", object_concept=living)
+    _claim(tomato, "instance_of", object_concept=plant)
+
+    result = retrieval.retrieve_knowledge("¿Qué seres vivos conoces?", language="es")
+    assert result.status == retrieval.KnowledgeStatus.KNOWN
+    assert result.reverse is True
+    subjects = {
+        item.subject_text
+        for item in result.claims
+        if item.claim is not None and item.claim.relation == "instance_of"
+    }
+    assert {"planta", "tomatera"} <= subjects
+
+
+def test_canonical_key_with_hyphen_resolves_multilingual_question(pet):
+    """`tomato-plant` casa con el bigramo inglés «tomato plant»."""
+    plant = _concept("plant", "planta", "class")
+    tomato = _concept("tomato-plant", "tomatera")
+    sun = _concept("sunlight", "luz del sol")
+    _claim(tomato, "instance_of", object_concept=plant)
+    _claim(tomato, "uses", object_concept=sun)
+
+    result = retrieval.retrieve_knowledge("What does a tomato plant need to grow?", language="en")
+    assert "tomato-plant" in {concept.canonical_key for concept in result.concepts}
+
+
+def test_unknown_relation_does_not_self_dispute_two_inputs(pet):
+    """«recibe luz y agua»: lo desconocido no se autodisputa."""
+    from worldpet.ai import KnowledgeProposal
+
+    class Provider(MockAIProvider):
+        def extract_knowledge(self, *, text, language=None, candidates=None):
+            return KnowledgeProposal(
+                concepts=[
+                    ConceptProposal(
+                        ref="tomato", concept="tomato-plant", aliases={"es": "tomatera"}
+                    ),
+                    ConceptProposal(ref="sun", concept="sunlight", aliases={"es": "luz del sol"}),
+                    ConceptProposal(ref="water", concept="water", aliases={"es": "agua"}),
+                ],
+                relation="receiv",
+                subject_ref="tomato",
+                object_ref="sun",
+                extra_claims=[
+                    ClaimProposal(relation="receiv", subject_ref="tomato", object_ref="water")
+                ],
+                language="es",
+                confidence_hint=0.9,
+            )
+
+    result = learning.teach_pet(
+        "La tomatera recibe luz del sol y agua", language="es", provider=Provider()
+    )
+    assert result.outcome is learning.TeachOutcome.ACCEPTED
+    assert KnowledgeClaim.objects.filter(relation="receiv", status="accepted").count() == 2
+
+
+def test_numeric_fidelity_guard_rejects_numbers_outside_claims(pet):
+    """Una cifra inventada por el generador cae al fallback determinista."""
+    car = _concept("car", "coche")
+    _claim(car, "has_quantity_wheel", object_value=4)
+
+    class InventiveProvider(MockAIProvider):
+        def generate_pet_response(self, input):
+            return PetResponse(text="Un coche tiene 7 ruedas.", used_claim_refs=["c1"])
+
+    answer = retrieval.answer_question(
+        "¿Cuántas ruedas tiene un coche?", language="es", provider=InventiveProvider()
+    )
+    assert answer.status is retrieval.KnowledgeStatus.KNOWN
+    assert "7" not in answer.pet_text
+    assert "4" in answer.pet_text
+
+    class FaithfulProvider(MockAIProvider):
+        def generate_pet_response(self, input):
+            return PetResponse(text="Un coche tiene 4 ruedas.", used_claim_refs=["c1"])
+
+    faithful = retrieval.answer_question(
+        "¿Cuántas ruedas tiene un coche?", language="es", provider=FaithfulProvider()
+    )
+    assert faithful.pet_text == "Un coche tiene 4 ruedas."
+    assert faithful.ai_used is True
+
+
 def test_category_enumeration_lists_known_members(pet):
     """«¿Qué vehículos conoces?» enumera los instance_of, no solo define."""
     vehicle = _concept("vehicle", "vehículo", "class")

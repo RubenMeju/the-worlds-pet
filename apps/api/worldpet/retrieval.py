@@ -37,8 +37,8 @@ from enum import StrEnum
 
 from django.db.models import Case, IntegerField, Prefetch, Q, Value, When
 
+from . import consensus, private_memory, reasoning, services, working_memory
 from . import personality as personality_service
-from . import private_memory, reasoning, services, working_memory
 from .ai import (
     AIProviderError,
     GeneratePetResponseInput,
@@ -252,7 +252,11 @@ def _find_candidates(normalized_question: str, language: str | None) -> list[_Ca
     # (unigramas o bigramas unidos con "_"). No crea alias ni fusiona: solo
     # añade el mismo candidato; la ambigüedad entre conceptos se conserva.
     tokens = normalized_question.split()
-    variants = set(tokens) | {f"{first}_{second}" for first, second in zip(tokens, tokens[1:])}
+    variants = (
+        set(tokens)
+        | {f"{first}_{second}" for first, second in zip(tokens, tokens[1:])}
+        | {f"{first}-{second}" for first, second in zip(tokens, tokens[1:])}
+    )
     if variants:
         for concept in Concept.objects.filter(canonical_key__in=variants):
             candidate = found.setdefault(concept.id, _Candidate(concept=concept))
@@ -375,7 +379,9 @@ def _load_claims_for_concept(
     concept: Concept, limit: int = MAX_RETRIEVED_CLAIMS, preferred_relations: set[str] | None = None
 ):
     return list(
-        KnowledgeClaim.objects.filter(subject_concept=concept, status__in=["accepted", "disputed"])
+        KnowledgeClaim.objects.filter(
+            subject_concept=concept, status__in=["accepted", "disputed"], valid_to__isnull=True
+        )
         .select_related("subject_concept", "object_concept")
         .prefetch_related(_claim_source_prefetch())
         .exclude(modality="reported")
@@ -390,7 +396,11 @@ def _load_incoming_claims(
     statuses: tuple[str, ...] = ("accepted", "disputed"),
 ):
     return list(
-        KnowledgeClaim.objects.filter(object_concept=concept, status__in=list(statuses))
+        KnowledgeClaim.objects.filter(
+            object_concept=concept,
+            status__in=list(statuses),
+            valid_to__isnull=True,
+        )
         .select_related("subject_concept", "object_concept")
         .prefetch_related(_claim_source_prefetch())
         .exclude(modality="reported")
@@ -434,6 +444,7 @@ def _taxonomy_descendant_ids(root_id, max_depth: int = 3) -> set:
                 status="accepted",
                 modality="asserted",
                 polarity="affirm",
+                valid_to__isnull=True,
             )
             .exclude(modality="reported")
             .values_list("subject_concept_id", flat=True)
@@ -831,19 +842,24 @@ def retrieve_knowledge(
     for concept in resolved_concepts:
         outgoing = _load_claims_for_concept(concept, preferred_relations=preferred_relations)
         if concept.id in taxonomy_ids and concept.id not in reverse_action_ids:
-            # Enumeración de miembros: entrantes de taxonomía aceptados
-            # junto a la definición saliente de la categoría.
-            incoming = [
-                claim
-                for claim in _load_incoming_claims(
-                    concept,
-                    preferred_relations=preferred_relations
-                    | {"instance_of", "subclass_of", "is_a"},
-                    statuses=("accepted",),
+            # Enumeración de miembros (transitiva): entrantes de taxonomía
+            # aceptados de la categoría y de sus descendientes, junto a la
+            # definición saliente. «¿Qué seres vivos conoces?» incluye
+            # planta y, por la cadena, tomatera.
+            descendant_ids = _taxonomy_descendant_ids(concept.id)
+            incoming = list(
+                KnowledgeClaim.objects.filter(
+                    subject_concept_id__in=descendant_ids,
+                    object_concept_id__in=descendant_ids,
+                    relation__in=["instance_of", "subclass_of", "is_a"],
+                    status="accepted",
+                    modality="asserted",
+                    polarity="affirm",
                 )
-                if claim.relation in {"instance_of", "subclass_of", "is_a"}
-                and claim.polarity == "affirm"
-            ]
+                .select_related("subject_concept", "object_concept")
+                .prefetch_related(_claim_source_prefetch())
+                .order_by(*_preferred_ordering(preferred_relations))[:MAX_MULTI_CONCEPT_CLAIMS]
+            )
             if incoming:
                 claims_by_concept[concept.id] = _dedupe_claim_variants([*incoming, *outgoing])
                 selected_reverse = True
@@ -953,6 +969,19 @@ def retrieve_knowledge(
             if not progressed:
                 break
             round_index += 1
+
+    # Preguntas de solución («¿cómo protejo…?»): sumar un salto más de
+    # conocimiento relacionado (tomatera→invernadero→protege del frío).
+    if _is_solution_question(question):
+        seen_claim_ids = {claim.id for claim in claims}
+        claims = [
+            *claims,
+            *_second_hop_claims(
+                claims,
+                seen_claim_ids,
+                limit=max(0, MAX_MULTI_CONCEPT_CLAIMS - len(claims)),
+            ),
+        ]
 
     # Fase 2: razonador determinista (herencia, excepciones, multi-salto).
     reasoning_result = reasoning.infer_for_concepts([concept.id for concept in resolved_concepts])
@@ -1281,6 +1310,58 @@ def _claim_sentence(item: RetrievedClaim, language: str) -> str:
     return sentence
 
 
+_SOLUTION_QUESTION_RE = re.compile(
+    r"\b(?:como|how)\b.*\b(?:protejo|proteger|evito|evitar|hago|hacer|puedo|puede|"
+    r"mantengo|cuido|cuido|trato|sirve|consigo|do|can|keep|protect|avoid|make)\b|"
+    r"\b(?:que\s+hago\s+para|qué\s+hago\s+para|what\s+should\s+i\s+do\s+to)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_solution_question(question: str) -> bool:
+    folded = _fold_plain(question or "")
+    return bool(_SOLUTION_QUESTION_RE.search(folded))
+
+
+def _second_hop_claims(
+    first_claims: list[KnowledgeClaim],
+    seen_ids: set,
+    *,
+    limit: int,
+) -> list[KnowledgeClaim]:
+    """Claims de los conceptos mencionados como objeto de los primeros.
+
+    Permite componer soluciones sencillas: tomatera→invernadero→protege del
+    frío. Acotado y solo para preguntas de cómo hacer algo.
+    """
+    if limit <= 0:
+        return []
+    object_ids = {
+        claim.object_concept_id for claim in first_claims if claim.object_concept_id is not None
+    }
+    if not object_ids:
+        return []
+    extra = list(
+        KnowledgeClaim.objects.filter(
+            subject_concept_id__in=object_ids,
+            status__in=["accepted", "disputed"],
+            valid_to__isnull=True,
+        )
+        .select_related("subject_concept", "object_concept")
+        .prefetch_related(_claim_source_prefetch())
+        .order_by(*_preferred_ordering({"uses", "causes", "related_to"}))
+    )
+    out: list[KnowledgeClaim] = []
+    for claim in extra:
+        if claim.id in seen_ids:
+            continue
+        seen_ids.add(claim.id)
+        out.append(claim)
+        if len(out) >= limit:
+            break
+    return out
+
+
 def _preferred_relations_for_question(question: str) -> set[str]:
     # Sin diacríticos: los patrones van sin acentuar («¿Cuántas…?» casa con
     # «cuantas», «¿Dónde…?» con «donde») escriba la persona como escriba.
@@ -1343,6 +1424,26 @@ def _fallback_text(retrieval: RetrievalResult, language: str, question: str = ""
     return text
 
 
+_DIGITS_RE = re.compile(r"\d+")
+
+
+def _numeric_tokens(text: str) -> set[str]:
+    return set(_DIGITS_RE.findall(text or ""))
+
+
+def _allowed_numeric_tokens(retrieval: RetrievalResult) -> set[str]:
+    """Cifras permitidas en una respuesta: las de los claims recuperados."""
+    allowed: set[str] = set()
+    for item in retrieval.claims:
+        allowed |= _numeric_tokens(item.object_text)
+        allowed |= _numeric_tokens(item.subject_text)
+        if item.claim is not None and item.claim.object_value is not None:
+            allowed |= _numeric_tokens(str(item.claim.object_value))
+        if item.derived is not None and item.derived.object_value is not None:
+            allowed |= _numeric_tokens(str(item.derived.object_value))
+    return allowed
+
+
 def _recent_context(recent_messages) -> list[str]:
     """Últimos turnos privados acotados; nunca se guardan como memoria."""
     lines: list[str] = []
@@ -1356,6 +1457,82 @@ def _recent_context(recent_messages) -> list[str]:
         if compact:
             lines.append(f"{role}: {compact[:300]}")
     return lines
+
+
+_TENDENCY_LEADER_TEMPLATES = {
+    "es": "La mayoría de lo que se me ha dicho es que {leader}. También he oído que {others}, aunque con menos apoyo.",
+    "en": "Most of what I've been told is that {leader}. I've also heard that {others}, though with less support.",
+}
+_TENDENCY_SHORT_TEMPLATES = {
+    "es": "Lo que más se me ha dicho es que {leader}. También he oído otras versiones con menos apoyo.",
+    "en": "What I've heard most is that {leader}. I've also heard other versions with less support.",
+}
+
+
+def _claim_proposition_text(item: RetrievedClaim, language: str) -> str:
+    sentence = _claim_sentence(item, language).strip()
+    if sentence.endswith("."):
+        sentence = sentence[:-1]
+    return sentence
+
+
+def _competing_claim_groups(items: list[RetrievedClaim]) -> list[list[RetrievedClaim]]:
+    groups: dict[tuple, list[RetrievedClaim]] = {}
+    for item in items:
+        claim = item.claim
+        if claim is None or claim.claim_type != "fact":
+            continue
+        if claim.modality != "asserted":
+            continue
+        bucket: tuple = (
+            claim.subject_concept_id,
+            claim.relation,
+            claim.claim_type,
+            qualifiers_semantic_key(claim.qualifiers),
+        )
+        if is_multi_valued_relation(claim.relation):
+            bucket = (*bucket, _object_key(claim))
+        groups.setdefault(bucket, []).append(item)
+    return [group for group in groups.values() if len({item.claim.id for item in group}) > 1]
+
+
+def _disputed_tendency_text(retrieval: RetrievalResult, language: str) -> str:
+    is_es = language.split("-")[0] == "es"
+    groups = _competing_claim_groups(retrieval.claims)
+    for group in groups:
+        claims = [item.claim for item in group]
+        support = consensus.support_for_claims(claims)
+        ordered = sorted(
+            support.values(),
+            key=lambda item: (item.clean_users, item.share),
+            reverse=True,
+        )
+        if not ordered or ordered[0].clean_users == 0:
+            continue
+        leader_stats = ordered[0]
+        runner_up = ordered[1] if len(ordered) > 1 else None
+        if runner_up is not None and (
+            leader_stats.clean_users <= runner_up.clean_users
+            or leader_stats.share < _TENDENCY_MIN_SHARE
+        ):
+            continue
+        leader_item = next(item for item in group if item.claim.id == leader_stats.claim_id)
+        others = [
+            item
+            for item in group
+            if item.claim.id != leader_stats.claim_id and support[item.claim.id].clean_users > 0
+        ]
+        leader_text = _claim_proposition_text(leader_item, language)
+        if len(others) == 1:
+            other_text = _claim_proposition_text(others[0], language)
+            template = _TENDENCY_LEADER_TEMPLATES["es" if is_es else "en"]
+            return template.format(leader=leader_text, others=other_text)
+        template = _TENDENCY_SHORT_TEMPLATES["es" if is_es else "en"]
+        return template.format(leader=leader_text)
+    return _template(_DISPUTED_TEMPLATES, language)
+
+
+_TENDENCY_MIN_SHARE = 0.5
 
 
 def answer_question(
@@ -1411,8 +1588,8 @@ def answer_question(
         base.pet_text = _template(_AMBIGUOUS_TEMPLATES, language)
         return base
     if retrieval.status is KnowledgeStatus.DISPUTED:
-        # Sin IA: ninguna conclusión inventada sobre información en disputa.
-        base.pet_text = _template(_DISPUTED_TEMPLATES, language)
+        # Sin IA: tendencia por apoyo si la hay; si no, abstención neutra.
+        base.pet_text = _disputed_tendency_text(retrieval, language)
         return base
 
     # KNOWN: a partir de aquí sí puede redactar el proveedor, ceñido a refs.
@@ -1500,6 +1677,13 @@ def answer_question(
 
     if not set(response.used_claim_refs) <= allowed_refs or not response.text.strip():
         # Referencias fuera del contexto permitido: respuesta conservadora.
+        base.pet_text = fallback_text
+        return base
+
+    if not _numeric_tokens(response.text) <= _allowed_numeric_tokens(retrieval):
+        # Fidelidad numérica: una cifra que no sale de los claims
+        # recuperados (ni de sus objetos/sujetos) no puede pasar; se usa la
+        # plantilla determinista, que solo verbaliza esos mismos claims.
         base.pet_text = fallback_text
         return base
 

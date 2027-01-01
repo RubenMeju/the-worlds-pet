@@ -126,6 +126,23 @@ def test_multi_valued_classification_and_conflict_rule():
         new_object_key=("qty", 3.0),
         new_polarity="affirm",
     )
+    # Relación desconocida: no autodisputa objetos distintos; solo
+    # afirma/niega el mismo objeto («recibe luz» / «recibe agua»).
+    assert is_multi_valued_relation("receiv")
+    assert not values_conflict(
+        "receiv",
+        existing_object_key=("concept", 1),
+        existing_polarity="affirm",
+        new_object_key=("concept", 2),
+        new_polarity="affirm",
+    )
+    assert values_conflict(
+        "receiv",
+        existing_object_key=("concept", 1),
+        existing_polarity="affirm",
+        new_object_key=("concept", 1),
+        new_polarity="deny",
+    )
 
 
 # --- Enseñanza y respuesta del caso real ---------------------------------------
@@ -167,6 +184,34 @@ def test_car_questions_with_messy_typing_are_known(pet):
 
 def test_normalized_term_strips_inverted_marks():
     assert normalized_term("coche¿") == "coche"
+
+
+def test_report_duplicate_claims_lists_qualifier_duplicates_read_only(pet):
+    import io
+
+    from django.core.management import call_command
+
+    from worldpet.models import KnowledgeClaim
+
+    car = Concept.objects.create(canonical_key="car")
+    move = Concept.objects.create(canonical_key="move")
+    for qualifiers in ({}, {"cause": "engine"}):
+        KnowledgeClaim.objects.create(
+            subject_concept=car,
+            relation="can",
+            object_concept=move,
+            claim_type="fact",
+            status="accepted",
+            qualifiers=qualifiers,
+        )
+    before = KnowledgeClaim.objects.count()
+    out = io.StringIO()
+    call_command("report_duplicate_claims", stdout=out)
+    text = out.getvalue()
+    assert "duplicado:" in text
+    assert "grupos=1" in text
+    assert "claims_duplicados=2" in text
+    assert KnowledgeClaim.objects.count() == before
     assert normalized_term("¿Coche?") == "coche"
     assert normalized_term("¡coche!") == "coche"
 

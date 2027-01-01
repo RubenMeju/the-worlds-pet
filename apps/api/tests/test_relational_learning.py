@@ -117,6 +117,16 @@ def test_relation_predicates_and_qualifiers_are_canonical():
     assert canonicalize_relation("vuela con", object_concept="motor", language="es") == "uses"
     assert canonicalize_relation("se mueve con", object_concept="motor", language="es") == "uses"
     assert canonicalize_relation("funciona con", object_concept="motor", language="es") == "uses"
+    assert canonicalize_relation("recibe", object_concept="luz", language="es") == "uses"
+    assert canonicalize_relation("necesita", object_concept="agua", language="es") == "uses"
+    assert canonicalize_relation("produce", object_concept="tomate", language="es") == "causes"
+    assert (
+        canonicalize_relation("protects", object_concept="plantas", language="es") == "related_to"
+    )
+    assert canonicalize_relation("protege", object_concept="plantas", language="es") == "related_to"
+    # Regresión: verbo inglés con language="es" no debe trocearse a receiv/produz.
+    assert canonicalize_relation("receives", language="es") == "uses"
+    assert canonicalize_relation("produces", language="es") == "causes"
     assert canonicalize_relation("está en", object_concept="espana", language="es") == "located_in"
     assert qualifiers_semantic_key({"activity": "Volar"}) == qualifiers_semantic_key(
         {"activity": "volar"}

@@ -136,6 +136,25 @@ _PREDICATE_SYNONYMS = {
     "funciona_con": "uses",
     "funcionan_con": "uses",
     "se_desplaza_con": "uses",
+    "receives": "uses",
+    "receive": "uses",
+    "recibe": "uses",
+    "reciben": "uses",
+    "recibir": "uses",
+    "needs": "uses",
+    "need": "uses",
+    "necesita": "uses",
+    "necesitan": "uses",
+    "necesitar": "uses",
+    "produces": "causes",
+    "produce": "causes",
+    "producen": "causes",
+    "producir": "causes",
+    "protege": "related_to",
+    "protegen": "related_to",
+    "proteger": "related_to",
+    "protects": "related_to",
+    "protect": "related_to",
     "located_in": "located_in",
     "esta_en": "located_in",
     "está_en": "located_in",
@@ -296,23 +315,122 @@ def canonicalize_relation(
     return "_".join(_canonical_attribute(t, language) for t in tokens)
 
 
+# Catálogo controlado de marcos/contexto (ES/EN) para que «atardecer»,
+# «sunset», «momento», «clima»… no creen marcos distintos que eviten o
+# provoquen disputas por casualidad. Lo desconocido se conserva normalizado.
+_CONTEXT_KEY_ALIASES = {
+    "momento": "time_of_day",
+    "hora": "time_of_day",
+    "time": "time_of_day",
+    "moment": "time_of_day",
+    "clima": "weather",
+    "meteorologia": "weather",
+    "weather": "weather",
+    "lugar": "location",
+    "region": "location",
+    "pais": "location",
+    "country": "location",
+    "place": "location",
+    "idioma": "language",
+    "language": "language",
+    "mundo": "discourse",
+    "world": "discourse",
+    "discurso": "discourse",
+    "actividad": "activity",
+    "activity": "activity",
+    "situacion": "condition",
+    "situation": "condition",
+    "condicion": "condition",
+    "condition": "condition",
+}
+_CONTEXT_VALUE_ALIASES = {
+    "atardecer": "sunset",
+    "anochecer": "sunset",
+    "sunset": "sunset",
+    "amanecer": "sunrise",
+    "sunrise": "sunrise",
+    "noche": "night",
+    "night": "night",
+    "dia": "day",
+    "day": "day",
+    "manana": "morning",
+    "morning": "morning",
+    "tarde": "afternoon",
+    "afternoon": "afternoon",
+    "lluvia": "rain",
+    "rain": "rain",
+    "nubes": "cloudy",
+    "nublado": "cloudy",
+    "cloudy": "cloudy",
+    "ficcion": "fiction",
+    "fiction": "fiction",
+}
+
+
+# Claves de marco que el extractor puede usar de forma controlada. Un
+# contexto con clave inventada no puede servir para evitar una disputa y
+# colarse como consenso (guarda en `consensus`).
+KNOWN_CONTEXT_KEYS = frozenset(
+    {
+        "time_of_day",
+        "weather",
+        "location",
+        "language",
+        "discourse",
+        "activity",
+        "condition",
+        "cause",
+        "purpose",
+        "instrument",
+        "role",
+        "target",
+        "degree",
+        "recipient",
+        "action",
+        "quantity",
+        "when",
+        "where",
+        "modality",
+    }
+)
+
+
+def normalize_qualifier_key(key) -> str:
+    text = normalized_term(str(key))
+    return _CONTEXT_KEY_ALIASES.get(text, text)
+
+
+def is_catalogued_context(qualifiers: dict | None) -> bool:
+    if not isinstance(qualifiers, dict) or not qualifiers:
+        return True
+    return all(normalize_qualifier_key(key) in KNOWN_CONTEXT_KEYS for key in qualifiers)
+
+
+def normalize_qualifier_value(value):
+    if isinstance(value, bool) or not isinstance(value, str):
+        return value
+    text = normalized_term(value)
+    return _CONTEXT_VALUE_ALIASES.get(text, text)
+
+
 def qualifiers_semantic_key(qualifiers: dict | None) -> tuple:
     """Clave estable de contexto/marco para deduplicar y disputar claims.
 
     Qualifiers distintos definen contextos distintos (p. ej. volar de día o de
     noche): pueden convivir sin disputarse. El orden de claves no importa y
-    los literales de texto se normalizan (case-fold/espaciado).
+    los literales de texto se normalizan (case-fold/espaciado) y pasan por el
+    catálogo controlado de marcos/valores.
     """
     if not isinstance(qualifiers, dict) or not qualifiers:
         return ()
     items: list[tuple[str, object]] = []
     for key in sorted(qualifiers, key=lambda item: str(item)):
         value = qualifiers[key]
-        key_text = normalized_term(str(key))
+        key_text = normalize_qualifier_key(key)
         if isinstance(value, bool):
             normalized: object = value
         elif isinstance(value, str):
-            normalized = normalized_term(value)
+            normalized = normalize_qualifier_value(value)
         else:
             normalized = value
         items.append((key_text, normalized))

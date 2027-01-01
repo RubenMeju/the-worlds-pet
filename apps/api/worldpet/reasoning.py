@@ -70,6 +70,7 @@ def _inference_premise_query():
             status="accepted",
             modality="asserted",
             epistemic_status__in=["told", "supported"],
+            valid_to__isnull=True,
         )
         .exclude(quantifier="unknown")
         .select_related("subject_concept", "object_concept")

@@ -53,9 +53,7 @@ def _send(api, conv_id, content, key):
 
 
 def _concept(key, term):
-    concept = Concept.objects.create(
-        canonical_key=key, validation_status="accepted"
-    )
+    concept = Concept.objects.create(canonical_key=key, validation_status="accepted")
     ConceptAlias.objects.create(
         concept=concept,
         language="es",
@@ -109,10 +107,11 @@ def test_contradiction_asks_once_and_answer_resolves_claims(pet, monkeypatch):
     assert pending.status == "answered"
     chosen = KnowledgeClaim.objects.get(object_value="un mamífero")
     other = KnowledgeClaim.objects.get(object_value="un pez")
-    assert chosen.status == "accepted"
-    assert chosen.epistemic_status == "supported"
-    assert other.status == "rejected"
-    assert other.epistemic_status == "retracted"
+    # La respuesta de una persona suma apoyo, no retracta a la otra versión.
+    assert chosen.status == "disputed"
+    assert other.status == "disputed"
+    assert other.epistemic_status == "disputed"
+    assert chosen.sources.count() == 2
 
 
 def test_missing_relation_asks_what_part_is_used_for_and_learns(pet, monkeypatch):
@@ -176,9 +175,7 @@ def test_low_confidence_asks_confirmation_and_confirm_bumps_claim(pet, monkeypat
         confidence_hint=0.9,
         reply="¡Ah, la ballena come peces!",
     )
-    monkeypatch.setattr(
-        "worldpet.views.create_ai_provider", lambda: _QueueProvider([proposal])
-    )
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: _QueueProvider([proposal]))
     api = _client()
     conv = _conversation(api)
 
@@ -215,9 +212,7 @@ def test_unanswered_question_is_remembered_without_question_text_and_learned_lat
         confidence_hint=0.9,
         reply="¡Ah, el pulpo come peces!",
     )
-    monkeypatch.setattr(
-        "worldpet.views.create_ai_provider", lambda: _QueueProvider([proposal])
-    )
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: _QueueProvider([proposal]))
     api = _client()
     conv = _conversation(api)
 

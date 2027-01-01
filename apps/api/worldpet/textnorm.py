@@ -245,7 +245,7 @@ def pluralize_last_token(term: str, language: str | None) -> str:
 
 
 def alias_variants(normalized: str, language: str | None) -> set[str]:
-    """{original, singular, plural} del último token (determinista)."""
+    """{original, singular, plural} del último (y primero si multi-token)."""
     if not normalized:
         return set()
     primary = _primary_subtag(language)
@@ -256,12 +256,22 @@ def alias_variants(normalized: str, language: str | None) -> set[str]:
     if primary == "es":
         singular = _singularize_es(last)
         plural = _pluralize_es(singular)
+        first_singular = _singularize_es(parts[0])
+        first_plural = _pluralize_es(first_singular)
     else:
         singular = _singularize_en(last)
         plural = _pluralize_en(singular)
+        first_singular = _singularize_en(parts[0])
+        first_plural = _pluralize_en(first_singular)
     variants = {normalized}
     for candidate in (singular, plural):
         variants.add(" ".join([*parts[:-1], candidate]))
+    # Concordancia de multi-palabra: «ser vivo» ↔ «seres vivos» (solo
+    # variar el último token daba «ser vivos», que no existe).
+    if len(parts) > 1:
+        for first_candidate in (parts[0], first_singular, first_plural):
+            for last_candidate in (last, singular, plural):
+                variants.add(" ".join([first_candidate, *parts[1:-1], last_candidate]))
     return {v for v in variants if v}
 
 

@@ -341,6 +341,22 @@ CARE_HAPPY_MINUTES = _env_int("CARE_HAPPY_MINUTES", 45)
 if CARE_ENERGY_DECAY_PER_HOUR < 0 or CARE_SLEEP_AFTER_HOURS <= 0 or CARE_HAPPY_MINUTES < 1:
     raise ImproperlyConfigured("Los valores CARE_* deben ser válidos.")
 
+# Consenso social (P-07/P-15: valores provisionales configurables).
+CONSENSUS_MIN_USERS = _env_int("CONSENSUS_MIN_USERS", 10)
+CONSENSUS_MIN_SHARE = _env_float_or_none("CONSENSUS_MIN_SHARE") or 0.8
+CONSENSUS_MIN_SPAN_DAYS = _env_int("CONSENSUS_MIN_SPAN_DAYS", 5)
+CONSENSUS_MIN_DISTINCT_DAYS = _env_int("CONSENSUS_MIN_DISTINCT_DAYS", 3)
+CONSENSUS_BURST_WINDOW_MINUTES = _env_int("CONSENSUS_BURST_WINDOW_MINUTES", 30)
+CONSENSUS_BURST_MIN_USERS = _env_int("CONSENSUS_BURST_MIN_USERS", 3)
+CONSENSUS_CORE_DEGREE = _env_int("CONSENSUS_CORE_DEGREE", 20)
+CONSENSUS_CORE_EXTRA_USERS = _env_int("CONSENSUS_CORE_EXTRA_USERS", 10)
+CONSENSUS_OVERTURN_SHARE = _env_float_or_none("CONSENSUS_OVERTURN_SHARE") or 0.9
+CONSENSUS_OVERTURN_MIN_USERS = _env_int("CONSENSUS_OVERTURN_MIN_USERS", 30)
+CONSENSUS_CLUSTER_TEXT_SIMILARITY = _env_float_or_none("CONSENSUS_CLUSTER_TEXT_SIMILARITY") or 0.85
+# Fiabilidad opaca de cuenta (no pública, acotada): peso por historial.
+RELIABILITY_MIN_WEIGHT = _env_float_or_none("RELIABILITY_MIN_WEIGHT") or 0.3
+RELIABILITY_MAX_WEIGHT = _env_float_or_none("RELIABILITY_MAX_WEIGHT") or 1.0
+
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "mock").strip().lower()
 AI_TIMEOUT_MS = _env_int("AI_TIMEOUT_MS", 30_000)
 # La extracción de enseñanzas largas/multi-concepto tardaba habitualmente

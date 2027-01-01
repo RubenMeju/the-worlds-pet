@@ -273,6 +273,10 @@ class KnowledgeClaim(models.Model):
     modality = models.TextField(default="asserted")
     quantifier = models.TextField(default="typical")
     epistemic_status = models.TextField(default="told")
+    # Vigencia temporal: un valor sustituido no se borra, se cierra con
+    # valid_to y queda como histórico (consultas activas filtran valid_to null).
+    valid_from = models.DateTimeField(default=timezone.now)
+    valid_to = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -344,7 +348,36 @@ class KnowledgeClaim(models.Model):
                 fields=["relation", "object_concept"],
                 name="claims_relation_object_idx",
             ),
+            models.Index(
+                fields=["subject_concept", "relation", "valid_to"],
+                name="claims_subject_rel_valid_idx",
+            ),
         ]
+
+
+class ClaimSupportSnapshot(models.Model):
+    """Instantánea del apoyo social de un claim (para informes/escala).
+
+    No sustituye al cálculo vivo de consenso: se refresca con
+    `manage.py refresh_support_snapshots` (sin cron obligatorio).
+    """
+
+    claim = models.OneToOneField(
+        KnowledgeClaim,
+        on_delete=models.CASCADE,
+        primary_key=True,
+        related_name="support_snapshot",
+    )
+    clean_users = models.IntegerField(default=0)
+    weighted_clean_users = models.FloatField(default=0.0)
+    cluster_users = models.IntegerField(default=0)
+    share = models.FloatField(default=0.0)
+    distinct_days = models.IntegerField(default=0)
+    span_days = models.FloatField(default=0.0)
+    computed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "claim_support_snapshots"
 
 
 class ClaimSource(models.Model):

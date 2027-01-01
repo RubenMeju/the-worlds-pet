@@ -226,6 +226,24 @@ la confirmación real del escenario A queda pendiente de autorización.
   de citas; la confianza se recalcula desde identidades independientes con
   bonus decreciente y tope, detectando ráfagas coordinadas (≥3 en 30 min) que
   no promueven a `supported`. `manage.py consolidate_memory [--dry-run]`.
+  Runbook manual recomendado (sin cron/Celery mientras no se mida la
+  necesidad): `consolidate_memory --dry-run` y aplicar si procede;
+  `repair_false_disputes [--dry-run]` tras cambios de semántica de
+  relaciones; `report_duplicate_claims` (solo lectura) para revisar
+  duplicados por `qualifiers` antes de decidir cualquier fusión.
+  **Consenso social (v3):** `consensus.py` calcula apoyo por claim con
+  postura vigente por cuenta (una persona = un apoyo en el grupo), ventana
+  temporal, días distintos y clústeres anti-ráfaga/copia; promueve a
+  `accepted` solo con umbrales configurables (`CONSENSUS_*`, provisionales
+  P-07/P-15), con guarda extra en conceptos centrales e histéresis para
+  revertir; la minoría queda `disputed` (no se borra). `answer_contradiction`
+  aporta apoyo, no retracta; las disputas responden con tendencia por apoyo
+  (sin IA). `manage.py consolidate_consensus` / `report_claim_support`;
+  `refresh_support_snapshots` materializa apoyo (`claim_support_snapshots`)
+  para informes/escala; peso de fiabilidad opaco y acotado por cuenta
+  (`RELIABILITY_MIN_WEIGHT..MAX_WEIGHT`, cuenta nueva = mínimo).
+  Vigencia: `valid_from/valid_to` cierran valores sustituidos con marcas
+  explícitas de cambio («ahora», «ya no»), conservando el histórico.
   Sinónimos léxicos ES/EN controlados amplían solo la búsqueda (nunca crean
   alias ni fusionan conceptos).
 - **Límites v1:** sin corrección/supersesión explícita todavía; sin

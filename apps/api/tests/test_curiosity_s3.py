@@ -744,7 +744,12 @@ def test_redeferral_supersedes_previous_and_chain_resolves(pet, monkeypatch):
             {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
         ],
         [
-            {"subject_ref": "kite", "relation": "instance_of", "object_ref": "toy", "claim_type": "fact"},
+            {
+                "subject_ref": "kite",
+                "relation": "instance_of",
+                "object_ref": "toy",
+                "claim_type": "fact",
+            },
             {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
             {"subject_ref": "drone", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
         ],
@@ -757,8 +762,18 @@ def test_redeferral_supersedes_previous_and_chain_resolves(pet, monkeypatch):
             {"ref": "fly", "concept": "fly", "category": "action", "aliases": {"es": "volar"}},
         ],
         [
-            {"subject_ref": "kite", "relation": "instance_of", "object_ref": "toy", "claim_type": "fact"},
-            {"subject_ref": "drone", "relation": "instance_of", "object_ref": "toy", "claim_type": "fact"},
+            {
+                "subject_ref": "kite",
+                "relation": "instance_of",
+                "object_ref": "toy",
+                "claim_type": "fact",
+            },
+            {
+                "subject_ref": "drone",
+                "relation": "instance_of",
+                "object_ref": "toy",
+                "claim_type": "fact",
+            },
             {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
             {"subject_ref": "drone", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
         ],
@@ -804,12 +819,8 @@ def test_deferred_definition_can_lead_to_ambiguous_question(pet, monkeypatch):
     bench = Concept.objects.create(
         canonical_key="bench", category="thing", validation_status="accepted"
     )
-    ConceptAlias.objects.create(
-        concept=bank, language="es", term="banco", normalized_term="banco"
-    )
-    ConceptAlias.objects.create(
-        concept=bench, language="es", term="banco", normalized_term="banco"
-    )
+    ConceptAlias.objects.create(concept=bank, language="es", term="banco", normalized_term="banco")
+    ConceptAlias.objects.create(concept=bench, language="es", term="banco", normalized_term="banco")
     api = client()
     conv_id = create_conversation(api)
     first_payload = _multi_payload(
@@ -837,7 +848,12 @@ def test_deferred_definition_can_lead_to_ambiguous_question(pet, monkeypatch):
             {"ref": "bank", "concept": "bank", "aliases": {"es": "banco"}},
         ],
         [
-            {"subject_ref": "kite", "relation": "instance_of", "object_ref": "toy", "claim_type": "fact"},
+            {
+                "subject_ref": "kite",
+                "relation": "instance_of",
+                "object_ref": "toy",
+                "claim_type": "fact",
+            },
             {"subject_ref": "kite", "relation": "can", "object_ref": "fly", "claim_type": "fact"},
             {
                 "subject_ref": "bank",
@@ -922,6 +938,73 @@ def test_partial_blocked_claims_leave_pending_review_record(pet):
     assert Contribution.objects.filter(
         status="pending_review", original_text__contains="banco"
     ).exists()
+
+
+def test_intrinsic_teaching_without_definition_asks_what_it_is(pet, monkeypatch):
+    """Lo intrínseco se guarda y al final pregunta la definición del sujeto."""
+    api = client()
+    conv_id = create_conversation(api)
+    greyhound_payload = {
+        "scope": "global",
+        "language": "es",
+        "concepts": [{"ref": "galgo", "concept": "greyhound", "aliases": {"es": "galgo"}}],
+        "claims": [
+            {
+                "subject_ref": "galgo",
+                "relation": "has_property",
+                "object_value": "rápido",
+                "value_language": "es",
+                "claim_type": "fact",
+            }
+        ],
+        "confidence_hint": 0.9,
+    }
+    provider = canned_provider([greyhound_payload])
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: provider)
+
+    response = send(api, conv_id, "El galgo es rápido", key="i1")
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["assistant_message"]["outcome"] == "accepted"
+    assert "¿Me enseñas qué es «galgo»?" in body["assistant_message"]["follow_up_question"]
+    # La propiedad intrínseca sí quedó guardada.
+    assert KnowledgeClaim.objects.filter(
+        subject_concept__canonical_key="greyhound", relation="has_property"
+    ).exists()
+    pending = PendingQuestion.objects.get(conversation_id=conv_id)
+    assert pending.gap_type == curiosity.GAP_UNKNOWN_TERM
+
+    # Con definición en el mismo mensaje no hay hueco de definición.
+    conv_b = create_conversation(api)
+    defined_payload = {
+        "scope": "global",
+        "language": "es",
+        "concepts": [
+            {"ref": "galgo", "concept": "greyhound", "aliases": {"es": "galgo"}},
+            {"ref": "perro", "concept": "dog", "aliases": {"es": "perro"}},
+        ],
+        "claims": [
+            {
+                "subject_ref": "galgo",
+                "relation": "instance_of",
+                "object_ref": "perro",
+                "claim_type": "fact",
+            },
+            {
+                "subject_ref": "galgo",
+                "relation": "has_property",
+                "object_value": "rápido",
+                "value_language": "es",
+                "claim_type": "fact",
+            },
+        ],
+        "confidence_hint": 0.9,
+    }
+    provider2 = canned_provider([defined_payload])
+    monkeypatch.setattr("worldpet.views.create_ai_provider", lambda: provider2)
+    second = send(api, conv_b, "Un galgo es un perro rápido", key="i2")
+    assert second.status_code == 200, second.content
+    assert second.json()["assistant_message"]["follow_up_question"] is None
 
 
 def test_ambiguous_question_pending_and_answer_clarifies(pet, monkeypatch):
