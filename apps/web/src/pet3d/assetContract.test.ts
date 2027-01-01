@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PIP_V5, PIP_V5_RIG_MORPHS, VISEME_MORPHS } from "./expressions.js";
+import { PIP_V6, PIP_V6_RIG_MORPHS, VISEME_MORPHS } from "./expressions.js";
 import { CLIPS } from "./performance.js";
 
 const GLB_PATH = fileURLToPath(
-  new URL("../../public/pet/pip-baby-v5-rig.glb", import.meta.url),
+  new URL("../../public/pet/pip-baby-v6-rig.glb", import.meta.url),
 );
 
 interface GltfLike {
@@ -30,7 +30,7 @@ describe("contrato GLB ↔ runtime (Fase 7)", () => {
     for (const m of json.meshes ?? []) {
       for (const n of m.extras?.targetNames ?? []) morpNames.add(n);
     }
-    expect([...morpNames].sort()).toEqual([...PIP_V5_RIG_MORPHS].sort());
+    expect([...morpNames].sort()).toEqual([...PIP_V6_RIG_MORPHS].sort());
   });
 
   it("todas las acciones de CLIPS y los 23 clips faciales portables están en el GLB", () => {
@@ -43,10 +43,10 @@ describe("contrato GLB ↔ runtime (Fase 7)", () => {
     expect(anims.size).toBe(54);
   });
 
-  it("el esqueleto V5 tiene 52 joints cuadrúpedos y el rig de control no se exporta", () => {
+  it("el esqueleto V6 tiene 48 joints cuadrúpedos, sin twist inertes ni rig de control", () => {
     const { json } = readGlbJson();
     expect(json.skins?.length).toBe(1);
-    expect(json.skins?.[0].joints.length).toBe(52);
+    expect(json.skins?.[0].joints.length).toBe(48);
     const names = (json.nodes ?? []).map((n) => n.name ?? "");
     expect(names).toContain("PipV4_Orb");
     expect(names.some((n) => n.includes("ControlRig"))).toBe(false);
@@ -62,12 +62,10 @@ describe("contrato GLB ↔ runtime (Fase 7)", () => {
     ]) {
       expect(names).toContain(bone);
     }
-    for (const twist of ["arm_L_twist", "arm_R_twist", "leg_L_twist", "leg_R_twist"]) {
-      expect(names).toContain(twist);
-    }
+    expect(names.some((n) => n.endsWith("_twist"))).toBe(false);
   });
 
-  it("PIP_V5 apunta al GLB V5 versionado", () => {
-    expect(PIP_V5.url).toBe("/pet/pip-baby-v5-rig.glb?v=9");
+  it("PIP_V6 apunta al GLB V6 versionado", () => {
+    expect(PIP_V6.url).toBe("/pet/pip-baby-v6-rig.glb?v=1");
   });
 });

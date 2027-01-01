@@ -1,11 +1,11 @@
-# Contrato de gestos y animación de la mascota (Pip V5.1)
+# Contrato de gestos y animación de la mascota (Pip V6)
 
 Complemento de [`pet-architecture.md`](./pet-architecture.md) §6 y `PROJECT_SPEC.md` §11.
 
-> **Estado vigente (1 ene 2027):** el activo de runtime es **Pip V5.1** (V5
-> final + pasada de animación y contacto): `apps/web/public/pet/pip-baby-v5-rig.glb?v=9`,
-> 37 mallas, 52 joints, 30 morphs, 31 clips corporales + 16 `face_*` + 7
-> `viseme_*` = 54 animaciones y 5.425.236 bytes. La narrativa histórica de V4 (rig bípedo de 37 huesos,
+> **Estado vigente (1 ene 2027):** el activo de runtime es **Pip V6**
+> (arte + rig + optimización sobre V5.1): `apps/web/public/pet/pip-baby-v6-rig.glb?v=1`,
+> 31 mallas, 48 joints, 30 morphs, 31 clips corporales + 16 `face_*` + 7
+> `viseme_*` = 54 animaciones y 4.887.960 bytes. La narrativa histórica de V4 (rig bípedo de 37 huesos,
 > 28 clips, iteraciones anteriores) se conserva en
 > [`docs/archivo/pet-gestures-v4.md`](../archivo/pet-gestures-v4.md); **no es
 > el contrato vigente**.
@@ -24,10 +24,10 @@ Evento/interacción ──► Estado + Reacción ──► Director + IdleSchedu
 - **Gesto:** dato declarativo `{ face: pesos de morph, body: { tilt, hop } }`.
   La parte facial la aplica `rig.ts`; el cuerpo lo aportan los clips del GLB
   (el `hop`/`tilt` de `body` solo se usa en el fallback sin clips).
-- **Rig:** 52 huesos (`root`, `hips`, `spine_01/02`, `chest`, `neck`, `head`;
+- **Rig:** 48 huesos (`root`, `hips`, `spine_01/02`, `chest`, `neck`, `head`;
   orejas 2×2, antena 3, bufanda 3, cola 5; por lado `shoulder`, `arm_1/2`,
-  `hand`, `finger` (+ `in`/`out`), `leg_1/2`, `foot`, `toe` (+ `in`/`out`) y
-  4 twist helpers no deformantes) + 30 morphs.
+  `hand`, `finger` (+ `in`/`out`), `leg_1/2`, `foot`, `toe` (+ `in`/`out`)) +
+  30 morphs. Sin twist inertes ni ControlRig exportado.
 - **Quién decide:** la IA nunca elige gestos ni animaciones; `App.tsx` deriva el
   estado de `outcome/status` y `PetDirector` lo convierte en clip/acción.
 - **Personalidad y vitalidad:** bandas `low/medium/high` y `mood/energy` del
@@ -36,7 +36,7 @@ Evento/interacción ──► Estado + Reacción ──► Director + IdleSchedu
 ## 2. Vocabulario canónico de morphs
 
 `RIG_MORPHS` en `apps/web/src/pet3d/expressions.ts` es la única lista válida.
-`PIP_V5_RIG_MORPHS` declara los 30 morphs del GLB (los nombres internos de
+`PIP_V6_RIG_MORPHS` declara los 30 morphs del GLB (los nombres internos de
 nodos/materiales `PipV4_*` del GLB se conservan por compatibilidad):
 
 | Familia | Morphs |
@@ -65,7 +65,7 @@ nodos/materiales `PipV4_*` del GLB se conservan por compatibilidad):
 | `eat` | `o .5`, `smile .48`, `joy .35`, `perk .2` | `eat_chew` (loop) + reacción `delight` |
 | `play` | `open_happy .85`, `smile .5`, `joy .8`, `perk .4` | `play_jump` (loop) + reacción `delight` |
 | `affection` | `joy .95`, `smile .65`, `open_happy .35`, `brow_up .2`, `perk .3` | `affection_nuzzle` (loop) + reacción `delight` |
-| `sleep` | `blink .92`, `sleepy .1`, `tiny .45`, `droop .3`, `smile .08`, `gaze_down .35` | `sleep_enter` → `sleep_loop` → `wake_stretch` al salir |
+| `sleep` | `blink .92`, `sleepy .1`, `tiny .45`, `droop .72`, `smile .08`, `gaze_down .35` | `sleep_enter` → `sleep_loop` → `wake_stretch` al salir |
 | `error` | `frown .8`, `sad .7`, `droop .75`, `brow_inner_up .25`, `tiny .3`, `gaze_down .25` | `error_deflate` (hold) |
 
 `EXPRESSION_FOR_ACTION` se deriva de `GESTURES` (una sola fuente de verdad).
@@ -154,37 +154,40 @@ reproducirlos.
 
 | Dato | Valor |
 |---|---|
-| GLB runtime | `apps/web/public/pet/pip-baby-v5-rig.glb` (`?v=9`) |
-| SHA-256 GLB | `89136f660ff11abe8bf81f3cb486fba1bf6fa5bea4ed6df5b5a94fd10e577887` |
-| Tamaño | 5.425.236 bytes (presupuesto ≤ 5.500.000) |
-| Mallas / vértices / triángulos | 37 / 27.589 / 54.938 |
-| Esqueleto | 52 joints (47 deformantes + `root` + 4 twist inertes) |
+| GLB runtime | `apps/web/public/pet/pip-baby-v6-rig.glb` (`?v=1`) |
+| SHA-256 GLB | `a3c7df0f7512a057e706bc2be6cf9b69e9644ad562a0142ef4be9374b6251ccd` |
+| Tamaño | 4.887.960 bytes (presupuesto ≤ 5.500.000) |
+| Mallas / primitivas | 31 / 34 (V5.1: 37 / 39) |
+| Vértices / triángulos | 23.355 / 46.470 (V5.1: 27.589 / 54.938) |
+| Esqueleto | 48 joints (47 deformantes + `root`) |
 | Morphs | 30 canónicos (153 shape keys no-Basis en el `.blend`) |
 | Animaciones | 54 (31 corporales + 16 `face_*` + 7 `viseme_*`) |
-| Materiales / texturas | 19 / 5 imágenes embebidas |
-| Fuente única | `art/mascot-design/pip-baby-v5/sources/pip_baby_v5_character.blend` |
+| Materiales / texturas | 19 / 5 imágenes embebidas; 3 materiales a doble cara |
+| Fuente única | `art/mascot-design/pip-baby-v6/sources/pip_baby_v6_character.blend` |
 
-- **Build canónico:** `flatpak run org.blender.Blender -b -P art/mascot-design/pip-baby-v5/build_glb.py`
-  exporta el GLB desde `sources/pip_baby_v5_character.blend` (31 acciones
+- **Build canónico:** `flatpak run org.blender.Blender -b -P art/mascot-design/pip-baby-v6/build_glb.py`
+  exporta el GLB desde `sources/pip_baby_v6_character.blend` (31 acciones
   corporales V5.1), añade los 23 clips faciales desde `face_clips.py`,
   normaliza el fin de las pistas NLA y compacta `bufferViews` duplicados. Es
   determinista (mismo SHA-256 en dos ejecuciones).
-- **Procedencia:** el `.blend` canónico parte del máster con la geometría/pesos
-  finales; `sync_from_glb.py` le importó las 31 acciones del GLB golden
-  `607eb5…` y `author_v51.py` aplicó la pasada V5.1 (contacto, vida y gestos).
-  Frente al golden, los clips faciales tienen diferencia 0.
-- **Verificación:** `verify_glb_v5.py` (`valid: true`), `verify_sources.py`
-  (solo archivos versionados), `qa_v5.py` (31/31 clips OK con reglas V5.1,
-  `qa/qa_v5_report.json`), tests `pet3d` (146) y web (235).
-- **Arte 2D:** `pip-poster.png/.webp` y `avatars/pip-v5.png` regenerados desde
-  el `.blend` canónico con la cara `idle`; el avatar V4 ya no se sirve.
+- **Procedencia:** `author_v6.py` transformó la fuente V5.1 en la fuente V6
+  (`pip_anim_version = 6.0`): arte/anatomía, rig de 48 huesos y unión de
+  mallas. Los 31 clips corporales V5.1 se conservan; los 23 portables se
+  regeneran con `sleep.droop = 0.72`.
+- **Verificación:** `verify_glb_v6.py` (`valid: true`), `verify_sources.py`
+  (solo archivos versionados), `qa_v6.py` (31/31 clips OK,
+  `qa/qa_v6_report.json`), tests `pet3d` (146) y web (235).
+- **Arte 2D:** `pip-poster.png/.webp` y `avatars/pip-v6.png` regenerados desde
+  el `.blend` canónico V6 con la cara `idle`; los avatares/GLB V5 ya no se sirven.
 - **Publicación:** cualquier cambio de GLB exige actualizar
   `SOURCE_MANIFEST.json` y subir `?v=` en `expressions.ts`.
 
 ## 8. Legado y separación
 
-- **Activo vigente:** solo `art/mascot-design/pip-baby-v5/` (fuentes, build, QA,
-  manifiesto) y `apps/web/public/pet/` (GLB V5, póster y avatar V5).
+- **Activo vigente:** solo `art/mascot-design/pip-baby-v6/` (fuentes, build, QA,
+  manifiesto) y `apps/web/public/pet/` (GLB V6, póster y avatar V6). V5.1 se
+  conserva en `art/mascot-design/legado/pip-baby-v5-final/` y en el tag
+  `pip-v5.1-final`.
 - **Legado documental:** `art/mascot-design/legado/` (V4, V1–V3,
   `animation-reference`, histórico V5 y `CHARACTER_DESIGN_PLAN.md`). No se usa
   en runtime, build ni CI.
@@ -193,7 +196,7 @@ reproducirlos.
   `art/mascot-design/legado/README.md`.
 - **CI (`asset-qa`):** valida solo el GLB V5 final y su manifiesto de fuentes.
 
-## 9. V5.1 — pasada de animación y contacto (vigente)
+## 9. V5.1 — pasada de animación y contacto (incluida en V6)
 
 `author_v51.py` (una sola vez sobre la fuente V5) añadió capas aditivas
 deterministas sin cambiar huesos, morphs, nombres ni número de clips:
@@ -219,11 +222,35 @@ deterministas sin cambiar huesos, morphs, nombres ni número de clips:
   gesto; `verify_glb_v5.py` valida además que los bucles cierren tras
   normalizar el fin de pista NLA.
 
-## 10. Fuera del contrato final (backlog V6)
+## 10. V6 — arte, rig y optimización (vigente)
 
-V5.1 congela el contrato sin rediseño artístico ni limpieza profunda de rig.
-Quedan como mejoras separadas de V6: fidelidad de silueta a `ejemplo.png`
-(orejas erguidas, proporciones, peluche, cola/bufanda), unificación de malla,
-huesos inertes/twist y ControlRig, poda de canales/materiales y LOD. Ver
+`author_v6.py` (una sola vez sobre la fuente V5.1) produjo el activo final:
+
+- **Arte/anatomía:** orejas nuevas erguidas y puntiagudas (`PipV4_Ear_L/R`,
+  792 tris cada una, parche interno limpio, UV, `perk`/`droop`, pesos
+  `head/ear_1/ear_2`, huesos recolocados); cabeza +6 %; ojos +12 % solidarios
+  con párpados y brillos; cejas +10 %, nariz +7 %, boca +5 %; copete 1,55×;
+  cola +16/12/22 % y elevada 2 cm; bufanda de una vuelta (se eliminó el anillo
+  superior); paleta más clara lila-rosada; roughness 0,90–0,92 y sheen 0,92;
+  backface culling en 16 de 19 materiales.
+- **Rig:** eliminados `arm_L/R_twist` y `leg_L/R_twist` (1.240 f-curves
+  retiradas de las 31 acciones) y el `PipV5_ControlRig` del `.blend`.
+  **48 joints** (47 deformantes + `root`).
+- **Optimización:** `PipV4_CrownTufts` (4→1 malla) y `PipV4_Scarf` (3→1):
+  31 mallas / 34 primitivas (antes 37/39); 46.470 triángulos (antes 54.938);
+  GLB 4.887.960 B (antes 5.425.236); 4.766 canales (antes 5.138); 3 materiales
+  a doble cara (antes 19).
+- **Sueño:** `sleep.droop` 0,3 → 0,72 (runtime y `face_clips.py`), con orejas
+  nuevas más expresivas al dormir; la pose de dormir mantiene contacto
+  cabeza-patás 3,7 mm y sin penetración.
+- **QA:** `verify_glb_v6.py` (`valid: true`) y `qa_v6.py` (31/31 clips OK); la
+  cola se elevó 2 cm para no penetrar el suelo en las sentadas.
+
+## 11. Backlog opcional (V7)
+
+No hay bloqueantes funcionales. Ideas futuras: LOD móvil, atlas de materiales,
+texturas de peluche procedurales/bakeadas, más mechones de mejilla, huesos de
+mejilla/mandíbula, poda adicional de morphs redundantes en los brillos y
+pruebas visuales automatizadas en CI. Ver
 `art/mascot-design/legado/pip-baby-v5-historico/` para los informes que
 originaron V5.

@@ -77,13 +77,13 @@ export const VISEME_MORPHS = [
 export type VisemeId = (typeof VISEME_MORPHS)[number];
 
 /**
- * Morphs del rig facial y corporal de Pip V5 (heredados del rig facial V4 y
- * conservados en `pip-baby-v5-rig.glb`): párpados, cejas, boca, mirada,
+ * Morphs del rig facial y corporal de Pip V6 (heredados del rig facial V4/V5 y
+ * conservados desde V5 en el GLB de V6): párpados, cejas, boca, mirada,
  * bostezo y postura. 30 morphs: 22 base + 7 visemas + `jaw_open`.
  * Los nombres internos de nodos/materiales del GLB (`PipV4_*`) se mantienen
  * por compatibilidad con el runtime y la asimetría facial.
  */
-export const PIP_V5_RIG_MORPHS: readonly string[] = [
+export const PIP_V6_RIG_MORPHS: readonly string[] = [
   "blink",
   "half",
   "sleepy",
@@ -117,19 +117,19 @@ export const PIP_V5_RIG_MORPHS: readonly string[] = [
 ];
 
 /**
- * Única criatura del producto. Activo **V5.1** (V5 final + pasada de contacto
- * y expresividad): cuerpo cuadrúpedo orgánico, 4 patas articuladas, esqueleto
- * de 52 huesos y 31 clips corporales (más 16 `face_*` + 7 visemas portables).
- * `?v=9`: V5.1 — contactos por pata, respiración/escucha/habla/comida/nuzzle
- * con más vida, `think_paw` con pata levantada y zancada real en marcha/trote.
+ * Única criatura del producto. Activo **V6**: cuerpo cuadrúpedo orgánico,
+ * orejas erguidas puntiagudas, ojos más grandes, cola/pluma y bufanda de una
+ * vuelta, materiales de peluche, 48 huesos (sin twist inertes) y 31 clips
+ * corporales (más 16 `face_*` + 7 visemas portables = 54 animaciones).
+ * `?v=1`: primer GLB de V6 (`pip-baby-v6-rig.glb`).
  * El póster `/pet/pip-poster.png` es el fallback 2D y la carga previa.
  */
-export const PIP_V5: PetCreature = {
-  id: "pip-v5",
+export const PIP_V6: PetCreature = {
+  id: "pip-v6",
   label: "Meli",
-  url: "/pet/pip-baby-v5-rig.glb?v=9",
-  avatar: "/pet/avatars/pip-v5.png?v=1",
-  morphs: PIP_V5_RIG_MORPHS,
+  url: "/pet/pip-baby-v6-rig.glb?v=1",
+  avatar: "/pet/avatars/pip-v6.png?v=1",
+  morphs: PIP_V6_RIG_MORPHS,
 };
 
 /** Movimiento procedural de la raíz que acompaña a un gesto facial. */
@@ -260,7 +260,7 @@ export const GESTURES: Record<PetAction, GestureSpec> = {
   sleep: {
     // Ojos cerrados reales (blink) + boca pequeña cerrada (tiny) para una
     // sonrisita tranquila; cejas y cuerpo relajados como en la pose dormida.
-    face: { blink: 0.92, sleepy: 0.1, tiny: 0.45, droop: 0.3, smile: 0.08, gaze_down: 0.35 },
+    face: { blink: 0.92, sleepy: 0.1, tiny: 0.45, droop: 0.72, smile: 0.08, gaze_down: 0.35 },
     body: {},
   },
   error: {

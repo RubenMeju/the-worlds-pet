@@ -40,7 +40,7 @@ Este repositorio contiene el código, la documentación y las especificaciones
 necesarios para construir esa criatura. Están implementadas y probadas la Fase
 1 (base técnica), el ciclo local de enseñanza → persistencia → pregunta de la
 Fase 2, las cuentas y conversaciones privadas de la Fase 3, **Meli** (la
-mascota 3D Pip V5), los sprints **S0–S4** del producto vivo (conversación
+mascota 3D Pip V6), los sprints **S0–S4** del producto vivo (conversación
 natural, memoria privada, curiosidad, cuidados y director de animación) y la
 **voz autogestionada S5–S6** en es/en (ver
 [Estado actual del desarrollo](#estado-actual-del-desarrollo)). Lo restante
@@ -117,7 +117,7 @@ sin exponer datos personales de quien se lo enseñó.
 > manualmente desde la interfaz. También están implementadas y probadas las
 > cuentas con correo verificado, las conversaciones privadas, la memoria
 > privada por usuario con transparencia y borrado, el borrado de cuenta,
-> **Meli** (la criatura Pip V5 con rig facial y boca animada en modo texto), la
+> **Meli** (la criatura Pip V6 con rig facial y boca animada en modo texto), la
 > conversación natural con un único composer, la curiosidad acotada de Meli,
 > los cuidados (alimentar/acariciar/jugar) y el director de animación. El
 > composer unificado clasifica la intención y responde sin IA a saludos, estado
@@ -256,7 +256,7 @@ están disponibles en los 14 idiomas objetivo.
 
 **La Fase 1 (base), el ciclo local de enseñanza → persistencia → pregunta de
 la Fase 2, la Fase 3 (cuentas, conversaciones privadas y memoria privada),
-Meli (la mascota 3D Pip V5 con rig de producción y animación híbrida) y los
+Meli (la mascota 3D Pip V6 con rig de producción y animación híbrida) y los
 sprints S0–S4c del producto vivo están implementados y verificados como se
 describe abajo — solo en local, no es una
 beta pública:** no confundas el prototipo local con un producto multiusuario
@@ -283,7 +283,7 @@ validación más amplia · 🔜 aún no disponible.
 | Cuentas: registro, verificación/reset de correo, sesiones, CSRF, throttling por cuenta | ✅ Implementado 🧪 |
 | Conversaciones privadas por cuenta (historial, idempotencia, aislamiento de propiedad) | ✅ Implementado 🧪 |
 | Moderación determinista de primera capa (listas ES/EN, patrones de PII/URL/spam/manipulación) aplicada a enseñanzas, preguntas y transcripciones de voz (cuando existan) | ✅ Implementado 🧪 · ⏳ moderación completa (P-09) pendiente — **no exponer públicamente todavía** |
-| Meli — rig 3D Pip V5 (30 morphs, 52 huesos, 54 clips), gestos procedurales y fallback CSS — única criatura en runtime, sin selector de criaturas/evaluación | ✅ Implementado 🧪 |
+| Meli — rig 3D Pip V6 (30 morphs, 48 huesos, 54 clips), gestos procedurales y fallback CSS — única criatura en runtime, sin selector de criaturas/evaluación | ✅ Implementado 🧪 |
 | Boca que habla en modo texto (reloj de habla estimado, revelado progresivo del texto) | ✅ Implementado (S1) 🧪 · 🖐️ comprobación manual pendiente |
 | Shell frontend con i18n (ES/EN), páginas de acceso, página `/account`, historial de conversaciones, home responsive de una sola pantalla y composer unificado | ✅ Implementado 🧪 |
 | Docker: PostgreSQL para desarrollo; imágenes de producción preparadas (no desplegadas) | ✅ Preparado — **no desplegado** |
@@ -535,7 +535,7 @@ Solo pasos ya respaldados por la especificación
    tras un reinicio completo) y resolver P-03 antes de cualquier uso público de
    OpenCode Go.
 2. **Fase 3 — La mascota 3D:** implementada con Three.js vanilla y **Meli**
-   (el único activo rigado Pip V5, con boca que habla en modo texto). El
+   (el único activo rigado Pip V6, con boca que habla en modo texto). El
    director de animación (S4) también está implementado.
 3. **Fase 4 — Personalidad:** rasgos graduales y explicables y sus efectos;
    la preferencia de iniciativa/curiosidad por usuario (S3) ya está

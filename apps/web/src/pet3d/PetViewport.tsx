@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useRef, useState } from "react";
 import { PetRoamLayer } from "./PetRoamLayer.js";
-import { PIP_V5, type PersonalityBands } from "./expressions.js";
+import { PIP_V6, type PersonalityBands } from "./expressions.js";
 import { ZERO_LOCOMOTION, type LocomotionSignal } from "./locomotion.js";
 import type { WorldPhase } from "../world/useTimeOfDay.js";
 import type { SpeechAudioState } from "./speech.js";
@@ -110,7 +110,7 @@ export function PetViewport({
             }
           >
             <PetCanvas3D
-              creature={PIP_V5}
+              creature={PIP_V6}
               action={action}
               personality={personality}
               moodKey={moodKey}
